@@ -28,9 +28,17 @@ pub struct VNode {
     pub op: Option<usize>,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Part { pub mv: u64, pub rm: u64, pub files: u64 }
+pub struct Part {
+    pub mv: u64,
+    pub rm: u64,
+    pub files: u64,
+}
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Sum { pub out: u64, pub del: u64, pub inn: u64 }
+pub struct Sum {
+    pub out: u64,
+    pub del: u64,
+    pub inn: u64,
+}
 #[derive(Default)]
 pub struct Overlay {
     pub virt: HashMap<u64, VNode>,
@@ -63,13 +71,21 @@ impl Overlay {
     pub fn build(plan: &Plan, roots: &[String], trees: &Trees) -> Overlay {
         let mut o = Overlay { sum: vec![Sum::default(); roots.len()], ..Default::default() };
         for (i, op) in plan.ops.iter().enumerate() {
-            if op.kind == Kind::NewDir { continue }
+            if op.kind == Kind::NewDir {
+                continue;
+            }
             if let Some(d) = disk_of(roots, &op.src) {
-                if let Some(id) = trees[d].as_ref().and_then(|t| t.find(&op.src)).filter(|&id| id != ROOT) { o.mark.insert((d as u8, id), i); }
+                if let Some(id) = trees[d].as_ref().and_then(|t| t.find(&op.src)).filter(|&id| id != ROOT) {
+                    o.mark.insert((d as u8, id), i);
+                }
             }
         }
         // od najgłębszych: rodzic odejmuje to, co dzieci już zabrały
-        let mut marks: Vec<_> = o.mark.iter().map(|(&(d, id), &i)| (d, id, i, trees[d as usize].as_ref().unwrap().chain(id).len())).collect();
+        let mut marks: Vec<_> = o
+            .mark
+            .iter()
+            .map(|(&(d, id), &i)| (d, id, i, trees[d as usize].as_ref().unwrap().chain(id).len()))
+            .collect();
         marks.sort_by_key(|m| std::cmp::Reverse(m.3));
         for &(d, id, i, _) in &marks {
             let t = trees[d as usize].as_ref().unwrap();
@@ -78,26 +94,38 @@ impl Overlay {
             let net = (n.size - (p.mv + p.rm).min(n.size), (n.files as u64).saturating_sub(p.files));
             o.net.insert(i, net);
             let k = plan.ops[i].kind;
-            if !matches!(k, Kind::Move | Kind::Delete) { continue }
+            if !matches!(k, Kind::Move | Kind::Delete) {
+                continue;
+            }
             let mut at = id;
             while at != ROOT {
                 at = t.get(at).parent;
                 let q = o.part.entry((d, at)).or_default();
-                if k == Kind::Move { q.mv += net.0 } else { q.rm += net.0 }
+                if k == Kind::Move {
+                    q.mv += net.0
+                } else {
+                    q.rm += net.0
+                }
                 q.files += net.1;
             }
-            if k == Kind::Delete { o.sum[d as usize].del += net.0 }
+            if k == Kind::Delete {
+                o.sum[d as usize].del += net.0
+            }
         }
         for (i, op) in plan.ops.iter().enumerate() {
             let (path, src) = match op.kind {
                 Kind::NewDir => (&op.src, None),
-                Kind::Move | Kind::Copy => (&op.dst, disk_of(roots, &op.src).and_then(|d| Some((d as u8, trees[d].as_ref()?.find(&op.src)?)))),
+                Kind::Move | Kind::Copy => {
+                    (&op.dst, disk_of(roots, &op.src).and_then(|d| Some((d as u8, trees[d].as_ref()?.find(&op.src)?))))
+                }
                 _ => continue,
             };
             let Some(d) = disk_of(roots, path) else { continue };
             if op.kind != Kind::NewDir {
                 o.dst.insert(i, d as u8);
-                if !o.targets.contains(&(d as u8)) { o.targets.push(d as u8) }
+                if !o.targets.contains(&(d as u8)) {
+                    o.targets.push(d as u8)
+                }
             }
             let (size, files) = o.net.get(&i).copied().unwrap_or_default();
             if let Some((s, _)) = src {
@@ -105,7 +133,9 @@ impl Overlay {
                 let vol = |d: usize| roots[d].get(..2).map(|v| v.to_lowercase());
                 if vol(s as usize) != vol(d) || op.kind == Kind::Copy {
                     o.sum[d].inn += size;
-                    if op.kind == Kind::Move { o.sum[s as usize].out += size }
+                    if op.kind == Kind::Move {
+                        o.sum[s as usize].out += size
+                    }
                 }
             }
             let Some(t) = &trees[d] else { continue };
@@ -128,7 +158,10 @@ impl Overlay {
             let cur = *chain.last().unwrap();
             if let (RKey::Real(p), false) = (cur, leaf) {
                 let lc = c.to_lowercase();
-                if let Some(&k) = t.kids(p).iter().find(|&&k| !t.get(k).is_gone() && t.name(k).to_lowercase() == lc) { chain.push(RKey::Real(k)); continue }
+                if let Some(&k) = t.kids(p).iter().find(|&&k| !t.get(k).is_gone() && t.name(k).to_lowercase() == lc) {
+                    chain.push(RKey::Real(k));
+                    continue;
+                }
             }
             if !self.virt.contains_key(&h) {
                 self.virt.insert(h, VNode { name: c.to_string(), path: full.clone(), disk: d, ..Default::default() });
@@ -149,19 +182,33 @@ impl Overlay {
         }
         for k in chain {
             match k {
-                RKey::Real(p) => { let e = self.extra.entry((d, p)).or_default(); e.0 += size; e.1 += files }
-                RKey::Virt(h) => { let v = self.virt.get_mut(&h).unwrap(); v.size += size; v.files += files }
+                RKey::Real(p) => {
+                    let e = self.extra.entry((d, p)).or_default();
+                    e.0 += size;
+                    e.1 += files
+                }
+                RKey::Virt(h) => {
+                    let v = self.virt.get_mut(&h).unwrap();
+                    v.size += size;
+                    v.files += files
+                }
                 _ => {}
             }
         }
     }
     /// Najbliższa operacja nad węzłem (on sam albo przodek): (indeks, węzeł z operacją).
     pub fn op_of(&self, t: &Tree, d: u8, id: Id) -> Option<(usize, Id)> {
-        if self.mark.is_empty() { return None }
+        if self.mark.is_empty() {
+            return None;
+        }
         let mut at = id;
         loop {
-            if let Some(&i) = self.mark.get(&(d, at)) { return Some((i, at)) }
-            if at == ROOT { return None }
+            if let Some(&i) = self.mark.get(&(d, at)) {
+                return Some((i, at));
+            }
+            if at == ROOT {
+                return None;
+            }
             at = t.get(at).parent;
         }
     }
@@ -174,7 +221,12 @@ impl Overlay {
 }
 
 #[derive(Clone, Copy, PartialEq, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub enum Sort { #[default] Size, Name, Files }
+pub enum Sort {
+    #[default]
+    Size,
+    Name,
+    Files,
+}
 #[derive(Clone, Debug)]
 pub struct Row {
     pub key: Key,
@@ -190,17 +242,35 @@ pub struct Row {
     pub size: u64,
     pub files: u64,
 }
-pub struct Cx<'a> { pub trees: &'a Trees, pub ov: &'a Overlay, pub plan: &'a Plan }
+pub struct Cx<'a> {
+    pub trees: &'a Trees,
+    pub ov: &'a Overlay,
+    pub plan: &'a Plan,
+}
 #[derive(Default)]
-pub struct Hits { pub ids: HashSet<(u8, Id)>, pub up: HashSet<(u8, Id)>, pub list: Vec<(u8, Id)>, pub prot: HashMap<(u8, Id), String>, pub size: u64,
+pub struct Hits {
+    pub ids: HashSet<(u8, Id)>,
+    pub up: HashSet<(u8, Id)>,
+    pub list: Vec<(u8, Id)>,
+    pub prot: HashMap<(u8, Id), String>,
+    pub size: u64,
     /// foldery do rozwinięcia, od tych z największymi trafieniami; suma chronionych; ile niechronionych na dysku
-    pub show: Vec<(u8, Id)>, pub prot_size: u64, pub free: HashMap<u8, usize> }
+    pub show: Vec<(u8, Id)>,
+    pub prot_size: u64,
+    pub free: HashMap<u8, usize>,
+}
 
 impl<'a> Cx<'a> {
-    pub fn tree(&self, d: u8) -> &'a Tree { self.trees[d as usize].as_ref().expect("wiersz bez drzewa") }
+    pub fn tree(&self, d: u8) -> &'a Tree {
+        self.trees[d as usize].as_ref().expect("wiersz bez drzewa")
+    }
     /// Prawdziwy węzeł stojący za wierszem.
     pub fn real(&self, k: Key) -> Option<(u8, Id)> {
-        match k.1 { RKey::Real(i) => Some((k.0, i)), RKey::Ghost(d, i) => Some((d, i)), RKey::Virt(h) => self.ov.virt.get(&h)?.src }
+        match k.1 {
+            RKey::Real(i) => Some((k.0, i)),
+            RKey::Ghost(d, i) => Some((d, i)),
+            RKey::Virt(h) => self.ov.virt.get(&h)?.src,
+        }
     }
     pub fn size(&self, k: Key, after: bool) -> (u64, u64) {
         match k.1 {
@@ -214,29 +284,60 @@ impl<'a> Cx<'a> {
                     s = s.saturating_sub(p.mv + p.rm);
                     f = f.saturating_sub(p.files);
                 }
-                if let RKey::Real(_) = k.1 { let e = self.ov.extra.get(&(d, i)).copied().unwrap_or_default(); s += e.0; f += e.1 }
+                if let RKey::Real(_) = k.1 {
+                    let e = self.ov.extra.get(&(d, i)).copied().unwrap_or_default();
+                    s += e.0;
+                    f += e.1
+                }
                 (s, f)
             }
         }
     }
-    pub fn is_dir(&self, k: Key) -> bool { self.real(k).map_or(true, |(d, i)| self.tree(d).get(i).is_dir()) }
+    pub fn is_dir(&self, k: Key) -> bool {
+        self.real(k).map_or(true, |(d, i)| self.tree(d).get(i).is_dir())
+    }
     pub fn has_kids(&self, k: Key) -> bool {
         let r = self.real(k).is_some_and(|(d, i)| self.tree(d).get(i).has_kids());
-        r || match k.1 { RKey::Virt(h) => self.ov.virt.get(&h).is_some_and(|v| !v.kids.is_empty()), RKey::Real(i) => self.ov.kids.contains_key(&(k.0, i)), _ => false }
+        r || match k.1 {
+            RKey::Virt(h) => self.ov.virt.get(&h).is_some_and(|v| !v.kids.is_empty()),
+            RKey::Real(i) => self.ov.kids.contains_key(&(k.0, i)),
+            _ => false,
+        }
     }
     pub fn name(&self, k: Key) -> String {
-        match k.1 { RKey::Virt(h) => self.ov.virt.get(&h).map(|v| v.name.clone()).unwrap_or_default(), _ => { let (d, i) = self.real(k).unwrap(); self.tree(d).name(i).to_string() } }
+        match k.1 {
+            RKey::Virt(h) => self.ov.virt.get(&h).map(|v| v.name.clone()).unwrap_or_default(),
+            _ => {
+                let (d, i) = self.real(k).unwrap();
+                self.tree(d).name(i).to_string()
+            }
+        }
     }
     pub fn exists(&self, k: Key) -> bool {
         match k.1 {
             RKey::Virt(h) => self.ov.virt.contains_key(&h),
             _ => {
                 let (d, i) = self.real(k).unwrap();
-                let Some(t) = self.trees.get(d as usize).and_then(|t| t.as_ref()).filter(|t| (i as usize) < t.nodes.len() && !t.get(i).is_gone()) else { return false };
+                let Some(t) = self
+                    .trees
+                    .get(d as usize)
+                    .and_then(|t| t.as_ref())
+                    .filter(|t| (i as usize) < t.nodes.len() && !t.get(i).is_gone())
+                else {
+                    return false;
+                };
                 // duch istnieje tylko wewnątrz czegoś, co plan gdzieś przenosi
                 let RKey::Ghost(..) = k.1 else { return true };
                 let mut p = i;
-                loop { if self.ov.place.contains_key(&(d, p)) { return true } if p == ROOT { return false } p = t.get(p).parent }
+                loop {
+                    if self.ov.place.contains_key(&(d, p)) {
+                        return true;
+                    }
+                    if p == ROOT {
+                        return false;
+                    }
+                    p = t.get(p).parent
+                }
             }
         }
     }
@@ -253,7 +354,9 @@ impl<'a> Cx<'a> {
         let t = self.tree(d);
         let (i, a) = self.ov.op_of(t, d, id)?;
         let op = &self.plan.ops[i];
-        if !matches!(op.kind, Kind::Move | Kind::Copy) { return None }
+        if !matches!(op.kind, Kind::Move | Kind::Copy) {
+            return None;
+        }
         let (full, base) = (t.path(id), t.path(a));
         Some(op.dst.trim_end_matches('\\').to_string() + &full[base.len()..])
     }
@@ -275,8 +378,14 @@ impl<'a> Cx<'a> {
     /// Wiersz o podanej ścieżce: prawdziwy albo z planu.
     pub fn at(&self, path: &str) -> Option<Key> {
         let h = hash(path);
-        if let Some(v) = self.ov.virt.get(&h) { return Some((v.disk, RKey::Virt(h))) }
-        (0..self.trees.len()).filter_map(|d| Some((d, self.trees[d].as_ref()?))).filter(|(_, t)| px_core::inside(path, &t.root)).max_by_key(|(_, t)| t.root.len()).and_then(|(d, t)| Some((d as u8, RKey::Real(t.find(path)?))))
+        if let Some(v) = self.ov.virt.get(&h) {
+            return Some((v.disk, RKey::Virt(h)));
+        }
+        (0..self.trees.len())
+            .filter_map(|d| Some((d, self.trees[d].as_ref()?)))
+            .filter(|(_, t)| px_core::inside(path, &t.root))
+            .max_by_key(|(_, t)| t.root.len())
+            .and_then(|(d, t)| Some((d as u8, RKey::Real(t.find(path)?))))
     }
     pub fn kids(&self, k: Key, after: bool) -> Vec<RKey> {
         let mut v: Vec<RKey> = vec![];
@@ -284,39 +393,95 @@ impl<'a> Cx<'a> {
             let t = self.tree(d);
             let ghost = !matches!(k.1, RKey::Real(_));
             let hide = (ghost || after) && !self.ov.mark.is_empty();
-            v.extend(t.kids(i).iter().filter(|&&c| !t.get(c).is_gone() && !(hide && self.ov.mark.get(&(d, c)).is_some_and(|&o| matches!(self.plan.ops[o].kind, Kind::Move | Kind::Delete)))).map(|&c| if ghost { RKey::Ghost(d, c) } else { RKey::Real(c) }));
+            v.extend(
+                t.kids(i)
+                    .iter()
+                    .filter(|&&c| {
+                        !t.get(c).is_gone()
+                            && !(hide
+                                && self
+                                    .ov
+                                    .mark
+                                    .get(&(d, c))
+                                    .is_some_and(|&o| matches!(self.plan.ops[o].kind, Kind::Move | Kind::Delete)))
+                    })
+                    .map(|&c| if ghost { RKey::Ghost(d, c) } else { RKey::Real(c) }),
+            );
         }
         match k.1 {
-            RKey::Virt(h) => if let Some(x) = self.ov.virt.get(&h) { v.extend(x.kids.iter().map(|h| RKey::Virt(*h))) },
-            RKey::Real(i) => if let Some(x) = self.ov.kids.get(&(k.0, i)) { v.extend(x.iter().map(|h| RKey::Virt(*h))) },
+            RKey::Virt(h) => {
+                if let Some(x) = self.ov.virt.get(&h) {
+                    v.extend(x.kids.iter().map(|h| RKey::Virt(*h)))
+                }
+            }
+            RKey::Real(i) => {
+                if let Some(x) = self.ov.kids.get(&(k.0, i)) {
+                    v.extend(x.iter().map(|h| RKey::Virt(*h)))
+                }
+            }
             _ => {}
         }
         v
     }
 }
 
-pub struct Spec<'a> { pub open: &'a HashSet<Key>, pub full: &'a HashSet<Key>, pub sort: Sort, pub asc: bool, pub after: bool, /// bez miejsc, których jeszcze nie ma
-    pub now: bool, pub hits: Option<&'a Hits> }
+pub struct Spec<'a> {
+    pub open: &'a HashSet<Key>,
+    pub full: &'a HashSet<Key>,
+    pub sort: Sort,
+    pub asc: bool,
+    pub after: bool,
+    /// bez miejsc, których jeszcze nie ma
+    pub now: bool,
+    pub hits: Option<&'a Hits>,
+}
 pub fn flatten(cx: &Cx, roots: &[Key], s: &Spec) -> Vec<Row> {
     let mut out = vec![];
     for &r in roots {
-        if cx.trees.get(r.0 as usize).is_none_or(|t| t.is_none()) || !cx.exists(r) { continue }
+        if cx.trees.get(r.0 as usize).is_none_or(|t| t.is_none()) || !cx.exists(r) {
+            continue;
+        }
         let (size, files) = cx.size(r, s.after);
         let open = s.open.contains(&r);
-        out.push(Row { key: r, depth: 0, mask: 0, last: true, open, exp: cx.has_kids(r), more: 0, frac: 1.0, size, files });
-        if open { descend(cx, r, 1, 0, size, s, &mut out) }
+        out.push(Row {
+            key: r,
+            depth: 0,
+            mask: 0,
+            last: true,
+            open,
+            exp: cx.has_kids(r),
+            more: 0,
+            frac: 1.0,
+            size,
+            files,
+        });
+        if open {
+            descend(cx, r, 1, 0, size, s, &mut out)
+        }
     }
     out
 }
 fn descend(cx: &Cx, p: Key, depth: u16, mask: u128, total: u64, s: &Spec, out: &mut Vec<Row>) {
-    if depth > 120 { return }
-    let mut v: Vec<(RKey, u64, u64)> = cx.kids(p, s.after).into_iter().filter(|k| !s.now || !matches!(k, RKey::Virt(_))).map(|k| { let (a, b) = cx.size((p.0, k), s.after); (k, a, b) }).collect();
+    if depth > 120 {
+        return;
+    }
+    let mut v: Vec<(RKey, u64, u64)> = cx
+        .kids(p, s.after)
+        .into_iter()
+        .filter(|k| !s.now || !matches!(k, RKey::Virt(_)))
+        .map(|k| {
+            let (a, b) = cx.size((p.0, k), s.after);
+            (k, a, b)
+        })
+        .collect();
     match s.sort {
         Sort::Size => v.sort_by_key(|x| std::cmp::Reverse(x.1)),
         Sort::Files => v.sort_by_key(|x| std::cmp::Reverse(x.2)),
         Sort::Name => v.sort_by_cached_key(|x| (!cx.is_dir((p.0, x.0)), cx.name((p.0, x.0)).to_lowercase())),
     }
-    if s.asc { v.reverse() }
+    if s.asc {
+        v.reverse()
+    }
     // drobnica (poniżej 0,5 % folderu) zwija się w jeden wiersz, dopóki ktoś go nie kliknie
     let (mut rest, mut rs, mut rf) = (0u32, 0, 0);
     if s.sort == Sort::Size && !s.asc && !s.full.contains(&p) && v.len() > 14 {
@@ -324,10 +489,16 @@ fn descend(cx: &Cx, p: Key, depth: u16, mask: u128, total: u64, s: &Spec, out: &
         let mut i = 0;
         v.retain(|x| {
             i += 1;
-            let hit = s.hits.is_some_and(|h| cx.real((p.0, x.0)).is_some_and(|r| h.ids.contains(&r) || h.up.contains(&r)));
-            let marked = matches!(x.0, RKey::Virt(_)) || cx.real((p.0, x.0)).is_some_and(|r| cx.ov.mark.contains_key(&r) || cx.ov.part.contains_key(&r));
+            let hit =
+                s.hits.is_some_and(|h| cx.real((p.0, x.0)).is_some_and(|r| h.ids.contains(&r) || h.up.contains(&r)));
+            let marked = matches!(x.0, RKey::Virt(_))
+                || cx.real((p.0, x.0)).is_some_and(|r| cx.ov.mark.contains_key(&r) || cx.ov.part.contains_key(&r));
             let keep = i <= 12 || x.1 >= lim.max(1) && i <= 400 || hit || marked;
-            if !keep { rest += 1; rs += x.1; rf += x.2 }
+            if !keep {
+                rest += 1;
+                rs += x.1;
+                rf += x.2
+            }
             keep
         });
     }
@@ -338,9 +509,24 @@ fn descend(cx: &Cx, p: Key, depth: u16, mask: u128, total: u64, s: &Spec, out: &
         let last = i + 1 == n && rest == 0;
         let open = s.open.contains(&key);
         out.push(Row { key, depth, mask, last, open, exp: cx.has_kids(key), more: 0, frac: pct(size), size, files });
-        if open { descend(cx, key, depth + 1, if last { mask } else { mask | 1 << depth }, size, s, out) }
+        if open {
+            descend(cx, key, depth + 1, if last { mask } else { mask | 1 << depth }, size, s, out)
+        }
     }
-    if rest > 0 { out.push(Row { key: p, depth, mask, last: true, open: false, exp: false, more: rest, frac: pct(rs), size: rs, files: rf }) }
+    if rest > 0 {
+        out.push(Row {
+            key: p,
+            depth,
+            mask,
+            last: true,
+            open: false,
+            exp: false,
+            more: rest,
+            frac: pct(rs),
+            size: rs,
+            files: rf,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -362,11 +548,20 @@ pub mod tests {
         b.push(v, "stare", 10, 10, 0, 0);
         (vec!["C:\\".into(), "D:\\".into()], vec![Some(Arc::new(c)), Some(Arc::new(b.finish("D:\\")))])
     }
-    pub fn op(kind: Kind, src: &str, dst: &str) -> Op { Op { kind, src: src.into(), dst: dst.into(), task: String::new() } }
+    pub fn op(kind: Kind, src: &str, dst: &str) -> Op {
+        Op { kind, src: src.into(), dst: dst.into(), task: String::new() }
+    }
     #[test]
     fn overlay_moves_sizes_between_disks() {
         let (roots, trees) = two();
-        let plan = Plan { ops: vec![op(Kind::Move, "C:\\A\\proj", "D:\\dane\\Nowy\\proj"), op(Kind::Delete, "C:\\A\\proj\\node_modules", ""), op(Kind::NewDir, "D:\\Pusty", "")], tasks: vec![] };
+        let plan = Plan {
+            ops: vec![
+                op(Kind::Move, "C:\\A\\proj", "D:\\dane\\Nowy\\proj"),
+                op(Kind::Delete, "C:\\A\\proj\\node_modules", ""),
+                op(Kind::NewDir, "D:\\Pusty", ""),
+            ],
+            tasks: vec![],
+        };
         let ov = Overlay::build(&plan, &roots, &trees);
         let cx = Cx { trees: &trees, ov: &ov, plan: &plan };
         assert_eq!(ov.sum, [Sum { out: 100, del: 40, inn: 0 }, Sum { out: 0, del: 0, inn: 100 }]);
@@ -386,7 +581,19 @@ pub mod tests {
         open.insert((1, RKey::Real(ROOT)));
         open.insert(cx.at("D:\\Dane").unwrap());
         open.insert(cx.parent(p).unwrap());
-        let rows = flatten(&cx, &[(1, RKey::Real(ROOT))], &Spec { open: &open, full: &HashSet::new(), sort: Sort::Size, asc: false, now: false, after: false, hits: None });
+        let rows = flatten(
+            &cx,
+            &[(1, RKey::Real(ROOT))],
+            &Spec {
+                open: &open,
+                full: &HashSet::new(),
+                sort: Sort::Size,
+                asc: false,
+                now: false,
+                after: false,
+                hits: None,
+            },
+        );
         let names: Vec<_> = rows.iter().map(|r| cx.name(r.key)).collect();
         assert_eq!(names, ["D:", "Dane", "Nowy", "proj", "stare", "Pusty"]);
         assert_eq!(rows.iter().map(|r| r.depth).collect::<Vec<_>>(), [0, 1, 2, 3, 2, 1]);

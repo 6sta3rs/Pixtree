@@ -1,0 +1,3 @@
+# Lines stay readable, so the 300-line limit per file means something.
+max_width = 120
+use_small_heuristics = "Max"

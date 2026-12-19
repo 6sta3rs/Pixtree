@@ -1,5 +1,5 @@
 # Każde wysłanie zmian na main buduje nową wersję, którą pixtree pobiera z "Aktualizacje".
-name: wydanie
+name: release
 on:
   push:
     branches: [main]

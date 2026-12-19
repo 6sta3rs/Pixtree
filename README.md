@@ -7,7 +7,7 @@ Pokazuje, co zajmuje miejsce na dyskach, i pomaga zaplanować porządki. Windows
 - plan przenoszenia i usuwania: nic się nie rusza, dopóki nie klikniesz „Wykonaj plan"
 - kopia jest sprawdzana, dopiero potem znika oryginał; większość zmian da się cofnąć w Historii
 - szukanie, typy plików, duplikaty, eksport CSV, test prędkości dysków
-- agenci (MCP i wiersz poleceń) mogą szukać i proponować zmiany, ale ich nie wykonują: [docs/agenci.md](docs/agenci.md)
+- agenci (MCP i wiersz poleceń) mogą szukać i proponować zmiany, ale ich nie wykonują: [docs/agents.md](docs/agents.md)
 
 ## Budowanie
 
@@ -34,7 +34,7 @@ Szerokość kolumn zmienisz, przeciągając kreskę w nagłówku listy. Każdy d
 ## Aktualizacje
 Program przy starcie sprawdza, czy na GitHubie jest nowsza wersja. Instaluje ją dopiero po kliknięciu: Narzędzia, potem Sprawdź aktualizacje. Repozytorium jest prywatne, więc program korzysta z logowania Gita na tym komputerze.
 
-Nowa wersja powstaje sama po `git push` na `main` (`.github/workflows/wydanie.yml`). Numer to liczba commitów.
+Nowa wersja powstaje sama po `git push` na `main` (`.github/workflows/release.yml`). Numer to liczba commitów.
 
 ## Klawisze
 

@@ -23,9 +23,14 @@ fn main() {
     let u = time("ODŚWIEŻENIE z dziennika", || px_scan::update(&t, &p).unwrap().unwrap());
     time("ODŚWIEŻENIE drugi raz", || px_scan::update(&u, &p).unwrap().unwrap());
     time("clone drzewa", || t.clone());
-    for q in ["node_modules", "*.mp4", ">1GB", "e"] { let v = time(&format!("szukaj {q}"), || search(&t, q).unwrap()); println!("    {} trafień", v.len()) }
+    for q in ["node_modules", "*.mp4", ">1GB", "e"] {
+        let v = time(&format!("szukaj {q}"), || search(&t, q).unwrap());
+        println!("    {} trafień", v.len())
+    }
     time("typy plików", || types(&t, ROOT));
     time("największe 500", || largest(&t, ROOT, 500));
     time("treemapa 1430x750", || treemap(&t, ROOT, Rect { x: 0., y: 0., w: 1430., h: 750. }, 4.0));
-    time("ścieżki wszystkich folderów", || (0..t.nodes.len() as Id).filter(|&i| t.get(i).is_dir()).map(|i| t.path(i).len()).sum::<usize>());
+    time("ścieżki wszystkich folderów", || {
+        (0..t.nodes.len() as Id).filter(|&i| t.get(i).is_dir()).map(|i| t.path(i).len()).sum::<usize>()
+    });
 }

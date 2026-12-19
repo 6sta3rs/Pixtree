@@ -1,6 +1,15 @@
 use crate::{BenchProgress, BenchResult, Test, TESTS};
-use std::{fs::{File, OpenOptions}, io::{Error, ErrorKind}, os::windows::fs::{FileExt, OpenOptionsExt}, sync::atomic::Ordering::Relaxed, time::{Instant, SystemTime, UNIX_EPOCH}};
-use windows_sys::Win32::{Foundation::{GENERIC_READ, GENERIC_WRITE}, Storage::FileSystem::*};
+use std::{
+    fs::{File, OpenOptions},
+    io::{Error, ErrorKind},
+    os::windows::fs::{FileExt, OpenOptionsExt},
+    sync::atomic::Ordering::Relaxed,
+    time::{Instant, SystemTime, UNIX_EPOCH},
+};
+use windows_sys::Win32::{
+    Foundation::{GENERIC_READ, GENERIC_WRITE},
+    Storage::FileSystem::*,
+};
 
 const MB: u64 = 1 << 20;
 const BIG: u64 = 4 * MB;
@@ -10,41 +19,76 @@ const SECTOR: usize = 4096;
 /// `quick`: ok. 30 s, inaczej ok. 3 min. Przerwanie = Err("Przerwano"), gotowe wyniki zostają w `p.result`.
 pub fn bench(root: &str, quick: bool, p: &BenchProgress) -> Result<BenchResult, String> {
     // 4095 MB, bo FAT32 nie przyjmie większego pliku
-    if quick { run(root, 2048 * MB, 5.0, p) } else { run(root, 4095 * MB, 30.0, p) }
+    if quick {
+        run(root, 2048 * MB, 5.0, p)
+    } else {
+        run(root, 4095 * MB, 30.0, p)
+    }
 }
 
 /// Ile można zapisać, zostawiając wolne 10% dysku albo 5 GB (co mniejsze).
-fn room(free: u64, total: u64) -> u64 { free.saturating_sub((total / 10).min(5 << 30)) }
+fn room(free: u64, total: u64) -> u64 {
+    free.saturating_sub((total / 10).min(5 << 30))
+}
 fn space(dir: &str) -> Result<(u64, u64), Error> {
     let w: Vec<u16> = dir.encode_utf16().chain([0]).collect();
     let (mut free, mut total) = (0, 0);
     // SAFETY: tekst zakończony zerem, wskaźniki na zmienne lokalne
-    if unsafe { GetDiskFreeSpaceExW(w.as_ptr(), &mut free, &mut total, std::ptr::null_mut()) } == 0 { return Err(Error::last_os_error()) }
+    if unsafe { GetDiskFreeSpaceExW(w.as_ptr(), &mut free, &mut total, std::ptr::null_mut()) } == 0 {
+        return Err(Error::last_os_error());
+    }
     Ok((free, total))
 }
 /// System kasuje plik przy zamknięciu uchwytu, także gdy program zginie. Istniejącego nie ruszamy.
 fn create(path: &str) -> Result<File, String> {
-    OpenOptions::new().read(true).write(true).create_new(true).share_mode(0)
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .share_mode(0)
         .access_mode(GENERIC_READ | GENERIC_WRITE | DELETE)
         .custom_flags(FILE_FLAG_NO_BUFFERING | FILE_FLAG_WRITE_THROUGH | FILE_FLAG_DELETE_ON_CLOSE)
-        .open(path).map_err(|e| match e.kind() {
+        .open(path)
+        .map_err(|e| match e.kind() {
             ErrorKind::AlreadyExists => format!("Plik {path} już istnieje. Usuń go i spróbuj ponownie"),
             ErrorKind::PermissionDenied => format!("Brak prawa zapisu: {path}. Uruchom jako administrator"),
             _ => fail(e),
         })
 }
-fn fail(e: Error) -> String { format!("Test dysku przerwany: {e}") }
-fn rnd(s: &mut u64) -> u64 { *s ^= *s << 13; *s ^= *s >> 7; *s ^= *s << 17; *s }
-fn index(t: Test) -> usize { TESTS.iter().position(|&x| x == t).unwrap_or(0) }
+fn fail(e: Error) -> String {
+    format!("Test dysku przerwany: {e}")
+}
+fn rnd(s: &mut u64) -> u64 {
+    *s ^= *s << 13;
+    *s ^= *s >> 7;
+    *s ^= *s << 17;
+    *s
+}
+fn index(t: Test) -> usize {
+    TESTS.iter().position(|&x| x == t).unwrap_or(0)
+}
 
-struct Run<'a> { f: File, buf: &'a mut [u8], seed: u64, len: u64, secs: f64, t0: Instant, p: &'a BenchProgress }
+struct Run<'a> {
+    f: File,
+    buf: &'a mut [u8],
+    seed: u64,
+    len: u64,
+    secs: f64,
+    t0: Instant,
+    p: &'a BenchProgress,
+}
 impl Run<'_> {
     /// Zwraca (bajty, operacje, sekundy).
     fn test(&mut self, test: Test) -> Result<(u64, u64, f64), String> {
         let p = self.p;
         p.step.store(index(test) as u64, Relaxed);
         let write = matches!(test, Test::SeqWrite | Test::RandWrite4K);
-        let rand = match test { Test::Rand1M => MB, Test::Rand64K => 64 << 10, Test::Rand4K | Test::RandWrite4K => 4 << 10, _ => 0 };
+        let rand = match test {
+            Test::Rand1M => MB,
+            Test::Rand64K => 64 << 10,
+            Test::Rand4K | Test::RandWrite4K => 4 << 10,
+            _ => 0,
+        };
         // zapis ciągły tworzy plik dla reszty testów, więc wolny dysk dostaje więcej czasu
         let secs = if test == Test::SeqWrite { self.secs * 2.0 } else { self.secs };
         let s = Instant::now();
@@ -54,23 +98,53 @@ impl Run<'_> {
             let done = (el >= secs && sum > 0) || (test == Test::SeqWrite && at >= self.len);
             if el - last >= 0.1 || (done && last == 0.0) {
                 let v = (sum - last_sum) as f64 / 1e6 / (el - last).max(1e-6);
-                p.samples.lock().unwrap_or_else(|e| e.into_inner()).push((index(test) as u8, self.t0.elapsed().as_secs_f32(), v as f32));
+                p.samples.lock().unwrap_or_else(|e| e.into_inner()).push((
+                    index(test) as u8,
+                    self.t0.elapsed().as_secs_f32(),
+                    v as f32,
+                ));
                 // 4 MB dają pełną prędkość; przy bardzo wolnym dysku 1 MB, żeby Stop działał od razu
                 seq = if v > 40.0 { BIG } else { MB };
                 (last, last_sum) = (el, sum);
             }
-            if p.cancel.load(Relaxed) { return Err("Przerwano".into()) }
-            if done { if test == Test::SeqWrite { self.len = at } return Ok((sum, ops, el)) }
-            let n = if rand > 0 { at = rnd(&mut self.seed) % (self.len / rand) * rand; rand } else { if at >= self.len { at = 0 } seq.min(self.len - at) };
+            if p.cancel.load(Relaxed) {
+                return Err("Przerwano".into());
+            }
+            if done {
+                if test == Test::SeqWrite {
+                    self.len = at
+                }
+                return Ok((sum, ops, el));
+            }
+            let n = if rand > 0 {
+                at = rnd(&mut self.seed) % (self.len / rand) * rand;
+                rand
+            } else {
+                if at >= self.len {
+                    at = 0
+                }
+                seq.min(self.len - at)
+            };
             let b = &mut self.buf[..n as usize];
             let got = if write {
                 // każdy sektor inny, żeby dysk nie mógł niczego skleić
-                for c in b.chunks_mut(SECTOR) { c[..8].copy_from_slice(&rnd(&mut self.seed).to_le_bytes()) }
+                for c in b.chunks_mut(SECTOR) {
+                    c[..8].copy_from_slice(&rnd(&mut self.seed).to_le_bytes())
+                }
                 self.f.seek_write(b, at)
-            } else { self.f.seek_read(b, at) }.map_err(fail)?;
-            if got as u64 != n { return Err("Test dysku przerwany: niepełny odczyt albo zapis".into()) }
-            if write { p.written.fetch_add(n, Relaxed); }
-            if rand == 0 { at += n }
+            } else {
+                self.f.seek_read(b, at)
+            }
+            .map_err(fail)?;
+            if got as u64 != n {
+                return Err("Test dysku przerwany: niepełny odczyt albo zapis".into());
+            }
+            if write {
+                p.written.fetch_add(n, Relaxed);
+            }
+            if rand == 0 {
+                at += n
+            }
             sum += n;
             ops += 1;
         }
@@ -81,13 +155,17 @@ fn run(root: &str, want: u64, secs: f64, p: &BenchProgress) -> Result<BenchResul
     let root = format!("{}\\", root.trim_end_matches('\\'));
     let (free, total) = space(&root).map_err(|e| format!("Nie widzę dysku {root}: {e}"))?;
     let size = want.min(room(free, total)) / MB * MB;
-    if size < want.min(256 * MB) { return Err(format!("Za mało wolnego miejsca na test: wolne {}", px_core::fmt_size(free))) }
+    if size < want.min(256 * MB) {
+        return Err(format!("Za mało wolnego miejsca na test: wolne {}", px_core::fmt_size(free)));
+    }
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
     let mut seed = now.as_nanos() as u64 | 1;
     let mut mem = vec![0u8; BIG as usize + SECTOR];
     let o = mem.as_ptr().align_offset(SECTOR);
     let buf = &mut mem[o..][..BIG as usize];
-    for c in buf.chunks_exact_mut(8) { c.copy_from_slice(&rnd(&mut seed).to_le_bytes()) }
+    for c in buf.chunks_exact_mut(8) {
+        c.copy_from_slice(&rnd(&mut seed).to_le_bytes())
+    }
     let f = create(&format!("{root}pixtree-test.tmp"))?;
     f.set_len(size).map_err(fail)?;
     let mut r = Run { f, buf, seed, len: size, secs, t0: Instant::now(), p };
@@ -95,7 +173,9 @@ fn run(root: &str, want: u64, secs: f64, p: &BenchProgress) -> Result<BenchResul
     for t in [Test::SeqWrite, Test::SeqRead, Test::Rand1M, Test::Rand64K, Test::Rand4K, Test::RandWrite4K] {
         let (b, ops, s) = r.test(t)?;
         res.mbs[index(t)] = Some((b as f64 / 1e6 / s) as f32);
-        if t == Test::Rand64K { res.access_ms = Some((s * 1000.0 / ops as f64) as f32) }
+        if t == Test::Rand64K {
+            res.access_ms = Some((s * 1000.0 / ops as f64) as f32)
+        }
         *p.result.lock().unwrap_or_else(|e| e.into_inner()) = res.clone();
     }
     Ok(res)
@@ -111,7 +191,10 @@ mod tests {
         let (root, f) = (d.0.to_str().unwrap(), d.0.join("pixtree-test.tmp"));
         let p = BenchProgress::default();
         let r = run(root, 32 * MB, 0.15, &p).unwrap();
-        assert!(r.mbs.iter().all(|x| x.is_some_and(|v| v > 0.0 && v.is_finite())) && r.access_ms.unwrap() > 0.0, "{r:?}");
+        assert!(
+            r.mbs.iter().all(|x| x.is_some_and(|v| v > 0.0 && v.is_finite())) && r.access_ms.unwrap() > 0.0,
+            "{r:?}"
+        );
         assert!(!f.exists() && *p.result.lock().unwrap() == r && p.written.load(Relaxed) < 200 * MB);
         {
             let s = p.samples.lock().unwrap();
@@ -130,7 +213,10 @@ mod tests {
         });
         assert!(!f.exists());
 
-        let _ = std::panic::catch_unwind(|| { let _f = create(f.to_str().unwrap()).unwrap(); panic!("celowo") });
+        let _ = std::panic::catch_unwind(|| {
+            let _f = create(f.to_str().unwrap()).unwrap();
+            panic!("celowo")
+        });
         assert!(!f.exists());
 
         std::fs::write(&f, "cudze").unwrap();

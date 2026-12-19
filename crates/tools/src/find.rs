@@ -1,7 +1,14 @@
 use crate::{Cat, TypeRow};
 use px_core::{Id, Node, Tree, LINK, ROOT};
 use rayon::prelude::*;
-use std::{cmp::Reverse, collections::HashMap, sync::{atomic::{AtomicBool, Ordering::Relaxed}, OnceLock}};
+use std::{
+    cmp::Reverse,
+    collections::HashMap,
+    sync::{
+        atomic::{AtomicBool, Ordering::Relaxed},
+        OnceLock,
+    },
+};
 
 const EXT_MAX: usize = 20;
 /// Rozszerzenie bez kropki, w oryginalnej pisowni; "" gdy brak (".gitignore", "a. zdanie ze spacją").
@@ -39,24 +46,49 @@ fn par_walk<A: Default + Send>(t: &Tree, from: Id, visit: impl Fn(&mut A, Id, &N
     let (mut a, mut st, mut small) = (A::default(), vec![from], vec![]);
     while let Some(i) = st.pop() {
         let n = t.get(i);
-        if n.files < cut { small.push(i); continue }
-        if !n.is_gone() && visit(&mut a, i, n) && n.flags & LINK == 0 { st.extend(t.kids(i)) }
+        if n.files < cut {
+            small.push(i);
+            continue;
+        }
+        if !n.is_gone() && visit(&mut a, i, n) && n.flags & LINK == 0 {
+            st.extend(t.kids(i))
+        }
     }
     // paczki o podobnej liczbie plików, inaczej jeden wątek kończy długo po reszcie
     let (mut sum, part) = (0, t.get(from).files as u64 / 256 + 1);
-    let packs: Vec<&[Id]> = small.chunk_by(|&i, _| { sum += t.get(i).files as u64 + 1; let go = sum < part; if !go { sum = 0 } go }).collect();
-    let mut v: Vec<A> = packs.into_par_iter().with_max_len(1).map(|c| {
-        let mut a = A::default();
-        for &i in c { t.walk(i, &mut |i, n| visit(&mut a, i, n) && n.flags & LINK == 0) }
-        a
-    }).collect();
+    let packs: Vec<&[Id]> = small
+        .chunk_by(|&i, _| {
+            sum += t.get(i).files as u64 + 1;
+            let go = sum < part;
+            if !go {
+                sum = 0
+            }
+            go
+        })
+        .collect();
+    let mut v: Vec<A> = packs
+        .into_par_iter()
+        .with_max_len(1)
+        .map(|c| {
+            let mut a = A::default();
+            for &i in c {
+                t.walk(i, &mut |i, n| visit(&mut a, i, n) && n.flags & LINK == 0)
+            }
+            a
+        })
+        .collect();
     v.push(a);
     v
 }
 
 fn lower<'a>(s: &str, b: &'a mut String) -> &'a str {
     b.clear();
-    if s.is_ascii() { b.push_str(s); b.make_ascii_lowercase() } else { b.extend(s.chars().flat_map(char::to_lowercase)) }
+    if s.is_ascii() {
+        b.push_str(s);
+        b.make_ascii_lowercase()
+    } else {
+        b.extend(s.chars().flat_map(char::to_lowercase))
+    }
     b
 }
 fn contains(h: &str, n: &str) -> bool {
@@ -66,24 +98,60 @@ fn contains(h: &str, n: &str) -> bool {
 /// `*` = cokolwiek, `?` = jeden znak
 fn glob(p: &str, s: &str) -> bool {
     let (p, s) = (p.as_bytes(), s.as_bytes());
-    let next = |mut i: usize| { i += 1; while i < s.len() && s[i] & 0xC0 == 0x80 { i += 1 } i };
+    let next = |mut i: usize| {
+        i += 1;
+        while i < s.len() && s[i] & 0xC0 == 0x80 {
+            i += 1
+        }
+        i
+    };
     let (mut i, mut j, mut back) = (0, 0, None);
     while j < s.len() {
         match p.get(i) {
-            Some(b'*') => { i += 1; back = Some((i, j)) }
-            Some(b'?') => { i += 1; j = next(j) }
-            Some(&c) if c == s[j] => { i += 1; j += 1 }
-            _ => match back { Some((a, b)) => { i = a; j = next(b); back = Some((a, j)) } None => return false },
+            Some(b'*') => {
+                i += 1;
+                back = Some((i, j))
+            }
+            Some(b'?') => {
+                i += 1;
+                j = next(j)
+            }
+            Some(&c) if c == s[j] => {
+                i += 1;
+                j += 1
+            }
+            _ => match back {
+                Some((a, b)) => {
+                    i = a;
+                    j = next(b);
+                    back = Some((a, j))
+                }
+                None => return false,
+            },
         }
     }
     p[i..].iter().all(|&c| c == b'*')
 }
 
-struct Query { words: Vec<String>, globs: Vec<String>, exts: Vec<String>, lo: u64, hi: u64, dir: Option<bool> }
+struct Query {
+    words: Vec<String>,
+    globs: Vec<String>,
+    exts: Vec<String>,
+    lo: u64,
+    hi: u64,
+    dir: Option<bool>,
+}
 fn bytes(s: &str) -> Option<u64> {
     let s = s.trim_start_matches('=').replace(',', ".");
     let (n, u) = s.split_at(s.find(|c: char| !c.is_ascii_digit() && c != '.').unwrap_or(s.len()));
-    let k = match u { "" | "b" => 0, "k" | "kb" => 1, "m" | "mb" => 2, "g" | "gb" => 3, "t" | "tb" => 4, _ => return None };
+    let k = match u {
+        "" | "b" => 0,
+        "k" | "kb" => 1,
+        "m" | "mb" => 2,
+        "g" | "gb" => 3,
+        "t" | "tb" => 4,
+        _ => return None,
+    };
     Some((n.parse::<f64>().ok()? * 1024f64.powi(k)) as u64)
 }
 fn parse(q: &str) -> Result<Query, String> {
@@ -95,32 +163,58 @@ fn parse(q: &str) -> Result<Query, String> {
             let mut n = n.to_string();
             let digit = |c: char| c.is_ascii_digit();
             // "> 1 GB" = ">1GB"
-            if n.trim_start_matches('=').is_empty() { if let Some(x) = it.next_if(|x| x.starts_with(digit)) { n += x } }
-            if n.ends_with(digit) { if let Some(x) = it.next_if(|x| matches!(*x, "b" | "kb" | "mb" | "gb" | "tb")) { n += x } }
+            if n.trim_start_matches('=').is_empty() {
+                if let Some(x) = it.next_if(|x| x.starts_with(digit)) {
+                    n += x
+                }
+            }
+            if n.ends_with(digit) {
+                if let Some(x) = it.next_if(|x| matches!(*x, "b" | "kb" | "mb" | "gb" | "tb")) {
+                    n += x
+                }
+            }
             let b = bytes(&n).ok_or_else(|| format!("Zły rozmiar „{w}”. Wpisz np. >1GB albo <10MB"))?;
             let eq = n.starts_with('=') as u64;
-            if w.starts_with('>') { r.lo = r.lo.max(b.saturating_add(1 - eq)) }
-            else { r.hi = r.hi.min(b.saturating_add(eq).checked_sub(1).ok_or("Rozmiar musi być większy od zera")?) }
+            if w.starts_with('>') {
+                r.lo = r.lo.max(b.saturating_add(1 - eq))
+            } else {
+                r.hi = r.hi.min(b.saturating_add(eq).checked_sub(1).ok_or("Rozmiar musi być większy od zera")?)
+            }
             continue;
         }
         let w = match w.split_once(':') {
             None => w,
             Some(("ext", e)) => {
                 let n = r.exts.len();
-                r.exts.extend(e.split([',', ';']).map(|e| e.trim_start_matches(['*', '.'])).filter(|e| !e.is_empty()).map(String::from));
-                if r.exts.len() == n { return Err("Podaj rozszerzenie, np. ext:zip".into()) }
+                r.exts.extend(
+                    e.split([',', ';'])
+                        .map(|e| e.trim_start_matches(['*', '.']))
+                        .filter(|e| !e.is_empty())
+                        .map(String::from),
+                );
+                if r.exts.len() == n {
+                    return Err("Podaj rozszerzenie, np. ext:zip".into());
+                }
                 continue;
             }
             Some((k @ ("dir" | "file"), x)) => {
-                if r.dir.is_some_and(|d| d != (k == "dir")) { return Err("Wybierz dir: albo file:, nie oba".into()) }
+                if r.dir.is_some_and(|d| d != (k == "dir")) {
+                    return Err("Wybierz dir: albo file:, nie oba".into());
+                }
                 r.dir = Some(k == "dir");
                 x
             }
             Some((k, _)) if k.len() > 1 => return Err(format!("Nie znam „{k}:”. Użyj ext:, dir: albo file:")),
             _ => w,
         };
-        if w.contains([':', '\\', '/']) { return Err("Wpisz samą nazwę, bez ścieżki".into()) }
-        if w.contains(['*', '?']) { r.globs.push(w.into()) } else if !w.is_empty() { r.words.push(w.into()) }
+        if w.contains([':', '\\', '/']) {
+            return Err("Wpisz samą nazwę, bez ścieżki".into());
+        }
+        if w.contains(['*', '?']) {
+            r.globs.push(w.into())
+        } else if !w.is_empty() {
+            r.words.push(w.into())
+        }
     }
     Ok(r)
 }
@@ -129,10 +223,14 @@ fn parse(q: &str) -> Result<Query, String> {
 /// "dir:" / "file:"; człony łączone spacją = i. Trafienie w folder zatrzymuje szukanie w jego wnętrzu.
 /// Sam rozmiar (">1GB") dotyczy plików, bo inaczej wynikiem byłyby tylko C:\Users i C:\Windows; foldery: "dir: >1GB".
 pub fn search(t: &Tree, query: &str) -> Result<Vec<Id>, String> {
-    if query.trim().is_empty() { return Ok(vec![]) }
+    if query.trim().is_empty() {
+        return Ok(vec![]);
+    }
     let mut q = parse(query)?;
     if !q.exts.is_empty() || (q.dir.is_none() && q.words.is_empty() && q.globs.is_empty()) {
-        if q.dir == Some(true) { return Err("Folder nie ma rozszerzenia, usuń dir: albo ext:".into()) }
+        if q.dir == Some(true) {
+            return Err("Folder nie ma rozszerzenia, usuń dir: albo ext:".into());
+        }
         q.dir = Some(false);
     }
     let size = |n: &Node| n.size >= q.lo && n.size <= q.hi;
@@ -141,18 +239,29 @@ pub fn search(t: &Tree, query: &str) -> Result<Vec<Id>, String> {
     if let ([w], true, true) = (&q.words[..], q.globs.is_empty(), q.dir != Some(false)) {
         let seen = AtomicBool::new(false);
         v = par_walk(t, ROOT, |(b, v): &mut (String, V), i, n| {
-            if !n.is_dir() || i == ROOT || lower(t.name(i), b) != w { return true }
+            if !n.is_dir() || i == ROOT || lower(t.name(i), b) != w {
+                return true;
+            }
             seen.store(true, Relaxed);
-            if size(n) { v.push((Reverse(n.size), i)) }
+            if size(n) {
+                v.push((Reverse(n.size), i))
+            }
             !size(n)
         });
         exact = seen.into_inner();
     }
     if !exact {
         v = par_walk(t, ROOT, |(b, v): &mut (String, V), i, n| {
-            if i == ROOT || q.dir.is_some_and(|d| d != n.is_dir()) || !size(n) { return true }
+            if i == ROOT || q.dir.is_some_and(|d| d != n.is_dir()) || !size(n) {
+                return true;
+            }
             let s = lower(t.name(i), b);
-            if !(q.exts.is_empty() || q.exts.iter().any(|e| e == ext(s))) || !q.words.iter().all(|w| contains(s, w)) || !q.globs.iter().all(|g| glob(g, s)) { return true }
+            if !(q.exts.is_empty() || q.exts.iter().any(|e| e == ext(s)))
+                || !q.words.iter().all(|w| contains(s, w))
+                || !q.globs.iter().all(|g| glob(g, s))
+            {
+                return true;
+            }
             v.push((Reverse(n.size), i));
             false
         });
@@ -168,30 +277,57 @@ pub fn types(t: &Tree, from: Id) -> Vec<TypeRow> {
     let m = par_walk(t, from, |(b, m): &mut (String, M), i, n| {
         if !n.is_dir() && n.flags & LINK == 0 {
             let e = lower(ext(t.name(i)), b);
-            if let Some(x) = m.get_mut(e) { x.0 += n.size; x.1 += 1 } else { m.insert(e.into(), (n.size, 1)); }
+            if let Some(x) = m.get_mut(e) {
+                x.0 += n.size;
+                x.1 += 1
+            } else {
+                m.insert(e.into(), (n.size, 1));
+            }
         }
         true
-    }).into_par_iter().map(|x| x.1).reduce(M::new, |a, b| {
+    })
+    .into_par_iter()
+    .map(|x| x.1)
+    .reduce(M::new, |a, b| {
         let (mut a, b) = if a.len() < b.len() { (b, a) } else { (a, b) };
-        for (k, v) in b { let x = a.entry(k).or_default(); x.0 += v.0; x.1 += v.1 }
+        for (k, v) in b {
+            let x = a.entry(k).or_default();
+            x.0 += v.0;
+            x.1 += v.1
+        }
         a
     });
-    let mut v: Vec<_> = m.into_iter().map(|(ext, (size, files))| TypeRow { cat: category(&format!("x.{ext}")), ext, size, files }).collect();
+    let mut v: Vec<_> = m
+        .into_iter()
+        .map(|(ext, (size, files))| TypeRow { cat: category(&format!("x.{ext}")), ext, size, files })
+        .collect();
     v.sort_unstable_by(|a, b| b.size.cmp(&a.size).then_with(|| a.ext.cmp(&b.ext)));
     v
 }
 
 /// `n` największych plików.
 pub fn largest(t: &Tree, from: Id, n: usize) -> Vec<Id> {
-    if n == 0 { return vec![] }
-    let cut = |v: &mut V| if v.len() > n { v.select_nth_unstable(n - 1); v.truncate(n) };
+    if n == 0 {
+        return vec![];
+    }
+    let cut = |v: &mut V| {
+        if v.len() > n {
+            v.select_nth_unstable(n - 1);
+            v.truncate(n)
+        }
+    };
     let mut v: V = par_walk(t, from, |v: &mut V, i, x| {
         if !x.is_dir() && x.flags & LINK == 0 {
             v.push((Reverse(x.size), i));
-            if v.len() >= n.saturating_mul(2).max(1024) { cut(v) }
+            if v.len() >= n.saturating_mul(2).max(1024) {
+                cut(v)
+            }
         }
         true
-    }).into_iter().flatten().collect();
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     cut(&mut v);
     v.par_sort_unstable();
     v.into_iter().map(|x| x.1).collect()
@@ -218,7 +354,9 @@ mod tests {
         t.remove(old);
         t
     }
-    fn s(t: &Tree, q: &str) -> Vec<String> { search(t, q).unwrap().into_iter().map(|i| t.path(i)[3..].to_string()).collect() }
+    fn s(t: &Tree, q: &str) -> Vec<String> {
+        search(t, q).unwrap().into_iter().map(|i| t.path(i)[3..].to_string()).collect()
+    }
     #[test]
     fn queries() {
         let t = tree();
@@ -237,24 +375,51 @@ mod tests {
         assert_eq!(s(&t, "dir: >1GB"), ["Link", "Web"]);
         assert_eq!(s(&t, "stare"), none);
         assert_eq!(s(&t, "  "), none);
-        for q in [">", ">abc", "<0", "ext:", "size:1", "dir: file:", "C:\\Web", "a/b", "dir: ext:zip", ">1.2.3GB"] { assert!(search(&t, q).is_err(), "{q}") }
+        for q in [">", ">abc", "<0", "ext:", "size:1", "dir: file:", "C:\\Web", "a/b", "dir: ext:zip", ">1.2.3GB"] {
+            assert!(search(&t, q).is_err(), "{q}")
+        }
     }
     #[test]
     fn globs() {
-        assert!(glob("*", "") && glob("a*b*c", "axxbyyc") && glob("*.tar.*", "x.tar.tar.gz") && glob("?", "ż") && glob("*?ż", "aaż"));
+        assert!(
+            glob("*", "")
+                && glob("a*b*c", "axxbyyc")
+                && glob("*.tar.*", "x.tar.tar.gz")
+                && glob("?", "ż")
+                && glob("*?ż", "aaż")
+        );
         assert!(!glob("a*b", "abc") && !glob("??", "ż") && !glob("", "a"));
     }
     #[test]
     fn types_largest_category() {
         let t = tree();
         let r = types(&t, ROOT);
-        assert_eq!(r.iter().map(|x| (x.ext.as_str(), x.files)).collect::<Vec<_>>(), [("mp4", 2), ("js", 1), ("txt", 1)]);
+        assert_eq!(
+            r.iter().map(|x| (x.ext.as_str(), x.files)).collect::<Vec<_>>(),
+            [("mp4", 2), ("js", 1), ("txt", 1)]
+        );
         assert_eq!((r[0].cat, r[0].size), (Cat::Video, (3 << 30) + (5 << 20)));
         let l: Vec<_> = largest(&t, ROOT, 2).into_iter().map(|i| t.name(i)).collect();
         assert_eq!(l, ["Żółć Łąka.MP4", "klip.mp4"]);
         assert_eq!((largest(&t, ROOT, usize::MAX).len(), largest(&t, ROOT, 0).len()), (4, 0));
-        for (n, c) in [("a.MP4", Cat::Video), ("x.ts", Cat::Code), ("pagefile.sys", Cat::System), ("a.node", Cat::App), ("d.vhdx", Cat::Data), (".zip", Cat::Other), ("a", Cat::Other), ("a.żż", Cat::Other), ("a.Rar", Cat::Archive)] { assert_eq!(category(n), c, "{n}") }
+        for (n, c) in [
+            ("a.MP4", Cat::Video),
+            ("x.ts", Cat::Code),
+            ("pagefile.sys", Cat::System),
+            ("a.node", Cat::App),
+            ("d.vhdx", Cat::Data),
+            (".zip", Cat::Other),
+            ("a", Cat::Other),
+            ("a.żż", Cat::Other),
+            ("a.Rar", Cat::Archive),
+        ] {
+            assert_eq!(category(n), c, "{n}")
+        }
         let all: Vec<_> = CATS.iter().flat_map(|c| c.1.split(' ')).collect();
-        assert_eq!(all.len(), all.iter().collect::<std::collections::HashSet<_>>().len(), "rozszerzenie w dwóch kategoriach");
+        assert_eq!(
+            all.len(),
+            all.iter().collect::<std::collections::HashSet<_>>().len(),
+            "rozszerzenie w dwóch kategoriach"
+        );
     }
 }
