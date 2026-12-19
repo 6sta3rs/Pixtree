@@ -112,8 +112,7 @@ fn title_bar(a: &mut App, ui: &Ui, r: Rect) {
     let maxed = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
     if drag.double_clicked() { ctx.send_viewport_cmd(ViewportCommand::Maximized(!maxed)) }
     ic(p, Ic::Treemap, 20.0, cy, WH, 1.0);
-    let names: Vec<String> = a.shown().iter().map(|&d| a.disks[d as usize].letter()).collect();
-    let mut x = tb(p, 34.0, cy, &if names.is_empty() { "pixtree".into() } else { format!("{} pixtree", elide(&names.iter().map(|n| format!("[{n}]")).collect::<Vec<_>>().join(", "), 12.5, 280.0)) }, WH, 12.5) + 18.0;
+    let mut x = tb(p, 34.0, cy, "pixtree", WH, 12.5) + 18.0;
     for (i, l) in menu::TOP.iter().enumerate() {
         let b = r4(x, 3.0, w(l, 12.0) + 20.0, 24.0);
         let re = ui.interact(b, ui.scope_id().with(("top", i)), Sense::click());
@@ -127,6 +126,7 @@ fn title_bar(a: &mut App, ui: &Ui, r: Rect) {
         else if show { let mut m = menu::Menu::new(pos2(b.left(), TITLE), menu::top_items(a, i)); m.top = Some(i); a.menu = Some(m) }
         x = b.right();
     }
+    x = disk_buttons(a, ui, x + 12.0, r.right() - 260.0);
     if matches!(a.upd, update::State::Found(_) | update::State::Ready(_)) {
         let (l, b) = ("● Nowa wersja", r4(x + 8.0, 3.0, w("● Nowa wersja", 12.0) + 16.0, 24.0));
         let re = ui.interact(b, ui.scope_id().with("upd"), Sense::click());
@@ -148,6 +148,31 @@ fn title_bar(a: &mut App, ui: &Ui, r: Rect) {
         }
         if re.clicked() { ctx.send_viewport_cmd(match i { 0 => ViewportCommand::Close, 1 => ViewportCommand::Maximized(!maxed), _ => ViewportCommand::Minimized(true) }) }
     }
+}
+/// Przycisk na każdy zeskanowany dysk: pokazuje albo chowa jego panel. Zwraca, gdzie skończył.
+fn disk_buttons(a: &mut App, ui: &Ui, mut x: f32, end: f32) -> f32 {
+    let p = ui.painter();
+    let shown = a.shown();
+    for d in 0..a.disks.len() as u8 {
+        let disk = &a.disks[d as usize];
+        if a.trees[d as usize].is_none() && !disk.snap { continue }
+        let l = format!("[{}]", elide(&disk.letter(), 12.0, 110.0));
+        let b = r4(x, 3.0, w(&l, 12.0) + 14.0, 24.0);
+        if b.right() > end { break }
+        // przy jednym powiększonym panelu pozostałych nie widać, choć są w układzie
+        let open = shown.contains(&d);
+        let on = open && a.solo.is_none_or(|s| s == d);
+        let re = ui.interact(b, ui.scope_id().with(("disk", d)), Sense::click());
+        re.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, l.as_str()));
+        if on || re.hovered() { p.rect_filled(b, 3.0, if on { SELB } else { SOFT }); }
+        t(p, b.left() + 7.0, 15.0, &l, if on || re.hovered() { WH } else { DIM }, 12.0);
+        // ostatniego panelu się nie chowa, a z innego ekranu klik wraca do drzewa
+        if re.clicked() {
+            a.cmds.push(if !open { Cmd::Toggle(d) } else if a.page != Page::Tree { Cmd::Page(Page::Tree) } else if !on { Cmd::Only(d) } else if shown.len() > 1 { Cmd::Toggle(d) } else { continue })
+        }
+        x = b.right() + 4.0;
+    }
+    x
 }
 fn edges(ui: &Ui, r: Rect) {
     use ResizeDirection::*;
