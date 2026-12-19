@@ -10,7 +10,8 @@ const NO_WINDOW: u32 = 0x0800_0000;
 struct Asset { name: String, url: String, size: u64, digest: Option<String> }
 pub struct Release { pub build: u32, files: Vec<Asset> }
 #[derive(Default)]
-pub enum State { #[default] Idle, Checking, Latest, Found(Release), Installing(u32), Ready(u32), Failed(String) }
+pub enum State { #[default] Idle, Checking, Latest, Found(Release), /// (numer wersji, ile bajtów do pobrania)
+    Installing(u32, u64), Ready(u32), Failed(String) }
 
 /// Numer tej wersji: liczba commitów, wpisana przy budowaniu (build.rs).
 pub fn current() -> u32 { env!("PIXTREE_BUILD").parse().unwrap_or(0) }
@@ -72,6 +73,9 @@ fn sha256(p: &Path) -> Option<String> {
     let out = run(c, "").ok()?;
     String::from_utf8_lossy(&out.stdout).lines().map(|l| l.replace([' ', '\r'], "").to_lowercase()).find(|l| l.len() == 64 && l.bytes().all(|b| b.is_ascii_hexdigit()))
 }
+impl Release { pub fn size(&self) -> u64 { self.files.iter().map(|a| a.size).sum() } }
+/// Ile już pobrano: tyle, ile zajmują pliki `.new` obok programu.
+pub fn downloaded() -> u64 { dir().map_or(0, |d| FILES.iter().filter_map(|n| std::fs::metadata(d.join(format!("{n}.new"))).ok()).map(|m| m.len()).sum()) }
 /// Pobiera wszystko, sprawdza i dopiero wtedy podmienia pliki w `dir`.
 pub fn install(r: &Release, dir: &Path) -> Result<(), String> {
     let token = token();

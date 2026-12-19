@@ -49,7 +49,7 @@ fn icon() -> egui::IconData {
 impl eframe::App for App {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         if let Some(mut s) = self.script.take() {
-            s.busy = self.boot.is_some() || self.deleting || self.disks.iter().any(|d| d.job.is_some()) || self.dupjob.is_some() || self.bench.is_some() || matches!(self.upd, update::State::Checking | update::State::Installing(_)) || self.exec.as_ref().is_some_and(|e| e.report.is_none());
+            s.busy = self.boot.is_some() || self.deleting || self.disks.iter().any(|d| d.job.is_some()) || self.dupjob.is_some() || self.bench.is_some() || matches!(self.upd, update::State::Checking | update::State::Installing(..)) || self.exec.as_ref().is_some_and(|e| e.report.is_none());
             s.input(ctx, raw);
             self.script = Some(s);
         }

@@ -177,7 +177,7 @@ impl App {
     }
     fn check_update(&mut self, quiet: bool) {
         use update::State::*;
-        if matches!(self.upd, Checking | Installing(_) | Ready(_)) { return }
+        if matches!(self.upd, Checking | Installing(..) | Ready(_)) { return }
         self.upd = Checking;
         self.bg(move || Msg::Update(quiet, update::check()));
     }
@@ -384,7 +384,7 @@ impl App {
         }
         if self.drives_at.elapsed().as_secs() > 10 && self.exec.as_ref().is_none_or(|e| e.report.is_some()) && self.bench.is_none() { self.refresh_drives() }
         if self.toast.as_ref().is_some_and(|t| t.until < Instant::now()) { self.toast = None }
-        let busy = self.boot.is_some() || self.deleting || self.disks.iter().any(|d| d.job.is_some()) || self.bench.is_some() || self.dupjob.is_some() || self.exec.as_ref().is_some_and(|e| e.report.is_none());
+        let busy = matches!(self.upd, update::State::Installing(..)) || self.boot.is_some() || self.deleting || self.disks.iter().any(|d| d.job.is_some()) || self.bench.is_some() || self.dupjob.is_some() || self.exec.as_ref().is_some_and(|e| e.report.is_none());
         self.ctx.request_repaint_after(std::time::Duration::from_millis(if busy { 120 } else { 1000 }));
     }
     fn rebuild(&mut self) {
@@ -720,7 +720,7 @@ impl App {
             Cmd::Updates => { self.settings_tab = 5; self.run(Cmd::Page(Page::Settings)) }
             Cmd::CheckUpdate => { self.run(Cmd::Updates); self.check_update(false) }
             Cmd::InstallUpdate => match std::mem::take(&mut self.upd) {
-                update::State::Found(n) => { self.upd = update::State::Installing(n.build); self.bg(move || Msg::Installed(n.build, update::dir().and_then(|d| update::install(&n, &d)))) }
+                update::State::Found(n) => { self.upd = update::State::Installing(n.build, n.size()); self.bg(move || Msg::Installed(n.build, update::dir().and_then(|d| update::install(&n, &d)))) }
                 x => self.upd = x,
             },
             Cmd::Restart => {
