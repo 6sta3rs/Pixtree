@@ -66,15 +66,15 @@ pub(super) fn paint(
 }
 /// Linie łączące folder z zawartością i znak rozwinięcia.
 fn lines(a: &App, p: &Painter, g: &Geo, row: &Row, y: f32, x: f32, guide: Color32) {
-    let Geo { r, h, ind, ro, .. } = *g;
+    let Geo { h, ro, .. } = *g;
     let (cy, more) = (y + h / 2.0, row.more > 0);
     for l in 1..row.depth.min(126) {
         if row.mask >> l & 1 == 1 {
-            fill(p, r4(r.left() + 14.0 + ind * (l - 1) as f32, y, 1.0, h), guide)
+            fill(p, r4(g.lvl_x((l - 1) as f32), y, 1.0, h), guide)
         }
     }
     if row.depth > 0 {
-        let px = x - ind;
+        let px = g.lvl_x(row.depth as f32 - 1.0);
         fill(p, r4(px, y, 1.0, if row.last { (h / 2.0).round() } else { h }), guide);
         let to = if more {
             x + 8.0

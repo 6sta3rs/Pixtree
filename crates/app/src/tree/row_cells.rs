@@ -24,7 +24,7 @@ pub(super) fn row_cells(
     let (k, more, cy) = (row.key, row.more > 0, y + h / 2.0);
     // nazwa
     let nx = if flat { r.left() + 45.0 } else { x + 29.0 };
-    let end = r.left() + c.bar.map_or(c.pct - w("100,0%", s) - 6.0, |b| b.0 - 10.0);
+    let end = g.name_end();
     if more {
         tm(
             p,

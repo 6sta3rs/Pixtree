@@ -34,11 +34,31 @@ struct Geo {
     flat: bool,
     ro: bool,
     hits_on: bool,
+    /// Najdalej w prawo położony znak rozwinięcia: dalej nazwa weszłaby na kolumnę Udział.
+    max_x: f32,
 }
 impl Geo {
     fn exp_x(&self, row: &Row) -> f32 {
-        self.r.left() + 14.0 + self.ind * row.depth as f32
+        self.lvl_x(row.depth as f32)
     }
+    fn lvl_x(&self, d: f32) -> f32 {
+        (self.r.left() + 14.0 + self.ind * d).min(self.max_x)
+    }
+    /// Koniec miejsca na nazwę (początek kolumny Udział).
+    fn name_end(&self) -> f32 {
+        self.r.left() + self.c.bar.map_or(self.c.pct - w("100,0%", self.s) - 6.0, |b| b.0 - 10.0)
+    }
+}
+/// Najmniejsze miejsce na nazwę i najmniejsze wcięcie poziomu.
+const NAME_MIN: f32 = 90.0;
+const IND_MIN: f32 = 6.0;
+/// Głębokie drzewo: zwęża wcięcie (do `IND_MIN`), a znak rozwinięcia zatrzymuje przed `end`,
+/// żeby nazwa nigdy nie wchodziła na kolumnę Udział. Zwraca (wcięcie, największe x znaku).
+fn fit_indent(left: f32, end: f32, ind: f32, depth: u16) -> (f32, f32) {
+    let max_x = (end - 29.0 - NAME_MIN).max(left + 14.0);
+    let room = max_x - left - 14.0;
+    let ind = if depth == 0 { ind } else { (room / depth as f32).clamp(IND_MIN.min(ind), ind) };
+    (ind, max_x)
 }
 
 /// Wiersze drzewa. `after`: stan po planie (szkic w Strukturze). Widok `ST_L` jest tylko do czytania.
@@ -65,7 +85,9 @@ pub fn tree(a: &mut App, ui: &Ui, r: Rect, vid: u8, roots: &[Key], after: bool) 
     let body = Rect::from_min_max(pos2(r.left(), r.top() + 21.0), r.max);
     let (re, ptr, hov) = scroll(a, ui, body, vid, h, &mut v);
     let hits_on = a.hits.is_some() && vid < ST_L;
-    let g = Geo { r, h, f, s, ind, c, vid, after, flat, ro, hits_on };
+    let mut g = Geo { r, h, f, s, ind, c, vid, after, flat, ro, hits_on, max_x: f32::MAX };
+    let deepest = v.rows.iter().map(|r| r.depth).max().unwrap_or(0);
+    (g.ind, g.max_x) = fit_indent(r.left(), g.name_end(), ind, deepest);
     mouse(a, &ctx, &re, body, &g, &mut v);
     let (hover, drop, edit_at) = paint(a, ui, body, &g, &mut v, hov);
     let p = ui.painter().with_clip_rect(body);
@@ -94,5 +116,22 @@ pub fn tree(a: &mut App, ui: &Ui, r: Rect, vid: u8, roots: &[Key], after: bool) 
     }
     if let Some(q) = edit_at {
         edit(a, ui, q, f)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn deep_tree_never_reaches_share_column() {
+        // płytkie drzewo: wcięcie bez zmian
+        assert_eq!(fit_indent(0.0, 400.0, 20.0, 3).0, 20.0);
+        // głębokie drzewo w wąskiej kolumnie: nazwa zawsze ma NAME_MIN miejsca
+        for depth in [10u16, 30, 120] {
+            let (ind, max_x) = fit_indent(0.0, 250.0, 20.0, depth);
+            assert!(ind >= IND_MIN && ind <= 20.0);
+            let x = (14.0 + ind * depth as f32).min(max_x);
+            assert!(x + 29.0 + NAME_MIN <= 250.0, "depth {depth}: {x}");
+        }
     }
 }
