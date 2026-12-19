@@ -1,11 +1,11 @@
 //! Historia: plik tylko do dopisywania, jedna linia JSON na wpis. Nowsza linia z tym samym id zastępuje starszą.
-use crate::{path::*, plan::exists, run::{transfer, why, Fail}, sys, Entry, Exec, Undo};
+use crate::{path::*, plan::exists, run::{hook, transfer, why, Fail}, sys, Entry, Exec, Undo};
 use px_core::{fmt_size, norm};
 use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::{atomic::{AtomicU64, Ordering::Relaxed}, Mutex};
+use std::sync::{atomic::{AtomicU64, Ordering::Relaxed}, Mutex, RwLock, TryLockError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 fn now() -> Duration { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default() }
@@ -60,9 +60,15 @@ impl Book {
         let more = if self.n > 1 { format!(" i {} więcej", self.n - 1) } else { String::new() };
         let size = if self.bytes > 0 { format!(" ({})", fmt_size(self.bytes)) } else { String::new() };
         self.e.text = format!("{}: {}{more}{size}", self.verb, self.first);
-        (self.dirty, self.saved) = (false, Some(Instant::now()));
-        write(&self.e).err()
+        let r = write(&self.e).err();
+        (self.dirty, self.saved) = (r.is_some(), Some(Instant::now()));
+        r
     }
+    /// Zapis przed kopiowaniem, które może długo trwać i zostać przerwane awarią.
+    // ponytail: każdy zapis to cały wpis, więc powyżej 200 operacji czekamy z nim na kopię odpowiednio większą (64 KB na operację); inaczej zostaje zapis co sekundę
+    pub fn ahead(&mut self, (bytes, files): (u64, u64)) -> Option<String> { if self.n <= 200 || bytes + (files << 16) >= (self.n as u64) << 16 { self.flush() } else { None } }
+    /// Numer zapisanego wpisu, gdy jest co cofnąć.
+    pub fn id(&self) -> Option<u64> { (self.n > 0 && !self.dirty && matches!(self.e.undo, Undo::MoveBack(_) | Undo::Restore(_))).then_some(self.e.id) }
     /// Zapis najwyżej raz na sekundę.
     pub fn tick(&mut self) -> Option<String> { if self.saved.is_some_and(|t| t.elapsed() < Duration::from_secs(1)) { None } else { self.flush() } }
 }
@@ -102,10 +108,26 @@ fn restore(path: &str, when: u64) -> Result<(), String> {
     Ok(())
 }
 
+/// Wykonywanie planów trzyma odczyt, cofanie zapis: nigdy nie działają naraz.
+pub static BUSY: RwLock<()> = RwLock::new(());
 /// Cofa wpis. Gdy uda się tylko część, wpis zostaje z tym, czego jeszcze nie cofnięto.
 pub fn undo(id: u64) -> Result<(), String> {
+    static NOW: Mutex<Vec<u64>> = Mutex::new(vec![]);
+    let now = || NOW.lock().unwrap_or_else(|e| e.into_inner());
+    {
+        let mut v = now();
+        if v.contains(&id) { return Err("Ten wpis jest już cofany".into()) }
+        v.push(id);
+    }
+    let r = undo_one(id);
+    now().retain(|x| *x != id);
+    r
+}
+fn undo_one(id: u64) -> Result<(), String> {
     static ONE: Mutex<()> = Mutex::new(());
     let _g = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let _busy = match BUSY.try_write() { Err(TryLockError::WouldBlock) => return Err("Najpierw poczekaj na koniec planu".into()), Err(TryLockError::Poisoned(e)) => e.into_inner(), Ok(g) => g };
+    hook("cofanie");
     let mut e = history().into_iter().find(|e| e.id == id).ok_or("Nie ma takiego wpisu w historii")?;
     let mut errs = vec![];
     let left = match &e.undo {

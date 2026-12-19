@@ -31,6 +31,7 @@ impl Node {
     pub fn has_kids(&self) -> bool { self.kids_len > 0 }
 }
 
+#[derive(Default)]
 /// Składanie drzewa w dowolnej kolejności (rodzic może przyjść po dziecku), na końcu `finish`.
 pub struct Builder { nodes: Vec<Node>, names: Vec<u8>, map: Vec<Id> }
 impl Builder {
@@ -82,7 +83,7 @@ impl Builder {
             let p = &mut nodes[x.parent as usize];
             p.size += x.size; p.alloc += x.alloc; p.files += x.files;
         }
-        let mut t = Tree { root: root.to_string(), nodes, names, kids, denied: vec![], secs: 0.0, fast: false, scanned_at: 0 };
+        let mut t = Tree { root: root.to_string(), nodes, names, kids, denied: vec![], secs: 0.0, fast: false, scanned_at: 0, journal: (0, 0), dirs: vec![] };
         for i in 0..n as Id { t.sort_kids(i) }
         t
     }
@@ -100,6 +101,10 @@ pub struct Tree {
     pub fast: bool,
     /// sekundy od 1970
     pub scanned_at: u64,
+    /// dziennik zmian NTFS w chwili skanu: (numer dziennika, następny wpis); zera = odświeżyć się nie da
+    pub journal: (u64, i64),
+    /// foldery po numerze rekordu NTFS, posortowane
+    pub dirs: Vec<(u32, Id)>,
 }
 impl Tree {
     pub fn get(&self, id: Id) -> &Node { &self.nodes[id as usize] }
@@ -164,6 +169,9 @@ impl Tree {
             p = up;
         }
     }
+    fn root_rec(&self) -> u32 { self.dirs.iter().find(|x| x.1 == ROOT).map_or(u32::MAX, |x| x.0) }
+    /// Czy węzeł i wszystkie foldery nad nim nadal istnieją.
+    pub fn alive(&self, mut id: Id) -> bool { loop { if self.get(id).is_gone() { return false } if id == ROOT { return true } id = self.get(id).parent } }
     /// Wszystkie żywe węzły poddrzewa (z `id`). Zwrócenie false z `f` pomija wnętrze.
     pub fn walk(&self, id: Id, f: &mut impl FnMut(Id, &Node) -> bool) {
         let mut st = vec![id];
@@ -203,8 +211,10 @@ impl Tree {
                 b.push(at, name, n.size, n.alloc, n.mtime, n.flags & !GONE);
             }
         }
-        b.map = vec![];
+        let map = std::mem::take(&mut b.map);
         let mut t = b.finish(&self.root);
+        t.dirs = self.dirs.iter().map(|&(r, i)| (r, map[i as usize])).filter(|x| x.1 != ROOT || x.0 == self.root_rec()).collect();
+        t.journal = self.journal;
         (t.denied, t.secs, t.fast, t.scanned_at) = (self.denied.clone(), self.secs, self.fast, self.scanned_at);
         t
     }

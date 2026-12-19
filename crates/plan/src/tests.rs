@@ -4,13 +4,15 @@ use px_core::{Builder, DIR};
 use std::fs;
 use std::os::windows::{fs::{MetadataExt, OpenOptionsExt}, process::CommandExt};
 use std::path::{Path, PathBuf};
-use std::sync::{atomic::{AtomicU32, Ordering::Relaxed}, Arc, OnceLock};
+use std::sync::{atomic::{AtomicU32, Ordering::Relaxed}, Arc, Mutex, MutexGuard, OnceLock};
 use Kind::*;
 
 static N: AtomicU32 = AtomicU32::new(0);
-struct T(String, String);
-/// (folder na C:, folder na D:)
+struct T(String, String, #[allow(dead_code)] MutexGuard<'static, ()>);
+/// (folder na C:, folder na D:); testy na plikach idą po kolei, bo cofanie odmawia w trakcie cudzego planu
 fn tmp() -> T {
+    static ONE: Mutex<()> = Mutex::new(());
+    let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     static HOME: OnceLock<()> = OnceLock::new();
     let base = real(&std::env::temp_dir().to_string_lossy());
     let id = format!("pixtree-test-{}-{}", std::process::id(), N.fetch_add(1, Relaxed));
@@ -18,9 +20,13 @@ fn tmp() -> T {
     let c = format!("{base}\\{id}");
     let d = if sys::drive_exists('D') { format!("D:\\{id}") } else { format!("{base}\\{id}-d") };
     for x in [&c, &d] { fs::create_dir(x).unwrap() }
-    T(c, d)
+    T(c, d, one)
 }
 impl Drop for T { fn drop(&mut self) { for x in [&self.0, &self.1] { assert!(x.contains("pixtree-test-")); let _ = fs::remove_dir_all(vp(x)); } } }
+impl Removed {
+    fn ok(self) -> Option<u64> { assert!(self.err.is_none() && self.gone.iter().all(|g| *g), "{self:?}"); self.id }
+    fn bad(self) -> String { assert!(self.id.is_none() && !self.gone.contains(&true), "{self:?}"); self.err.unwrap() }
+}
 impl T {
     fn c(&self, p: &str) -> String { format!("{}\\{p}", self.0) }
     fn d(&self, p: &str) -> String { format!("{}\\{p}", self.1) }
@@ -78,7 +84,7 @@ fn text_old_format_and_errors() {
 #[test]
 fn add_remove_state() {
     let mut p = Plan::default();
-    for o in [op(Move, "C:\\A", "D:\\B"), op(Rename, "C:\\a\\Ż", "D:\\B\\ź"), op(Delete, "C:\\A\\nm", ""), op(Copy, "C:\\Q", "D:\\Q"), op(Move, "C:\\x", "C:\\A\\wew")] { p.add(o).unwrap() }
+    for o in [op(Move, "C:\\A", "D:\\B"), op(Move, "C:\\A\\1", "C:\\A\\2"), op(NewDir, "C:\\A\\n", ""), op(Rename, "C:\\a\\Ż", "D:\\B\\ź"), op(Delete, "C:\\A\\nm", ""), op(Copy, "C:\\Q", "D:\\Q"), op(Move, "C:\\x", "C:\\A\\wew")] { p.add(o).unwrap() }
     let ix = p.index();
     for (q, want) in [("C:\\A\\plik", "D:\\B\\plik"), ("c:\\a", "D:\\B"), ("C:\\A\\ż\\1", "D:\\B\\ź\\1"), ("C:\\Q\\1", "D:\\Q\\1"), ("C:\\x\\1", "D:\\B\\wew\\1")] {
         let s = p.state(q);
@@ -91,12 +97,26 @@ fn add_remove_state() {
     p.add(op(Move, "C:\\a", "D:\\C")).unwrap();
     assert_eq!(p.ops.iter().filter(|o| o.src.eq_ignore_ascii_case("C:\\A")).count(), 1);
     p.add(op(Delete, "C:/A/", "")).unwrap();
-    assert_eq!(p.ops.iter().map(|o| o.src.as_str()).collect::<Vec<_>>(), ["C:\\Q", "C:\\x", "C:\\A"]);
+    assert_eq!(p.ops.iter().map(|o| o.src.as_str()).collect::<Vec<_>>(), ["C:\\a\\Ż", "C:\\Q", "C:\\x", "C:\\A"]);
     p.add(op(Delete, "C:\\A\\b", "")).unwrap();
-    assert_eq!(p.ops.len(), 3);
+    assert_eq!(p.ops.len(), 4);
     assert!(p.add(op(Move, "C:\\k", "C:\\K\\w")).is_err() && p.add(op(Move, "C:\\k", "C:\\k")).is_err() && p.add(op(Move, "k", "C:\\k")).is_err() && p.add(op(NewDir, "C:\\A\\n", "")).is_err());
     p.remove("c:\\a\\");
-    assert_eq!(p.ops.len(), 2);
+    assert_eq!(p.ops.len(), 3);
+    // błąd w środku paczki niczego nie zmienia
+    let old = p.clone();
+    assert!(p.add_many(vec![op(Delete, "C:\\A", ""), op(NewDir, "C:\\A\\n", "")]).is_err() && p == old);
+}
+#[test]
+fn add_many_is_fast() {
+    let mut p = Plan::default();
+    let t = std::time::Instant::now();
+    p.add_many((0..10_000).map(|i| op(Delete, &format!("C:\\Users\\ktos\\Projekty\\{}\\numer {i}", i % 100), "")).collect()).unwrap();
+    assert_eq!(p.ops.len(), 10_000);
+    p.add(op(Delete, "C:\\Users\\ktos\\Projekty", "")).unwrap();
+    assert_eq!(p.ops.len(), 1);
+    eprintln!("10 tys. usunięć: {:?}", t.elapsed());
+    assert!(t.elapsed().as_secs_f32() < 1.0);
 }
 #[test]
 fn state_is_fast() {
@@ -205,7 +225,7 @@ fn cross_move_keeps_everything() {
     assert_eq!(entry("źródło 日本").undo, Undo::Undone);
     assert!(undo(h.id).is_err());
     // tylko-do-odczytu nie przeszkadza w usuwaniu na stałe, dowiązanie nie prowadzi na zewnątrz
-    delete_forever(&[s.clone()], "Ty").unwrap();
+    delete_forever(&[s.clone()], "Ty").ok();
     assert!(!there(&s));
     assert_eq!(get(&t.c("poza\\straznik")), "żyję");
     no_junk(&t.0);
@@ -251,6 +271,81 @@ fn failed_rescue_blocks_delete() {
     drop(lock);
     assert_eq!((r.done, r.failed.len()), (0, 4), "{:?}", r.failed);
     assert!(there(&t.c("a\\keep\\1")) && there(&t.c("a\\2")) && there(&t.c("k\\1")));
+}
+#[test]
+fn rescue_before_delete_in_any_order() {
+    for late in [false, true] { for locked in [false, true] {
+        let t = tmp();
+        for f in ["a\\keep\\1", "a\\2"] { put(&t.c(f), "x") }
+        let mut v = vec![op(Move, &t.c("a\\keep"), &t.d("keep")), op(Delete, &t.c("a"), "")];
+        if late { v.reverse() }
+        let mut p = Plan::default();
+        for o in v { p.add(o).unwrap() }
+        assert_eq!(errors(&p), Vec::<String>::new());
+        let lock = locked.then(|| fs::OpenOptions::new().read(true).share_mode(1).open(t.c("a\\keep\\1")).unwrap());
+        let r = execute(&p, H, &Exec::default());
+        drop(lock);
+        assert_eq!((r.done, there(&t.c("a\\2")), there(&t.c("a\\keep\\1")), there(&t.d("keep\\1"))), if locked { (0, true, true, false) } else { (2, false, false, true) }, "{:?}", r.failed);
+    } }
+    // operacja ratunkowa z niepoprawnym celem też wstrzymuje usunięcie
+    let t = tmp();
+    put(&t.c("a\\keep"), "x");
+    assert_eq!(go(vec![op(Delete, &t.c("a"), ""), op(Move, &t.c("a\\keep"), &t.c("x|y"))]).0.failed.len(), 2);
+    assert!(there(&t.c("a\\keep")));
+}
+/// Strumienie folderu jadą z nim; gdy dysk docelowy ich nie zna, oryginał zostaje.
+#[test]
+fn alternate_streams() {
+    let t = tmp();
+    put(&t.c("f\\1"), "x"); put(&t.c("p"), "x");
+    fs::write(t.c("f:dane"), "folder").unwrap(); fs::write(t.c("p:dane"), "plik").unwrap();
+    assert_eq!(sys::streams(&vp(&t.c("f"))).unwrap(), [(":dane:$DATA".into(), 6)]);
+    if !t.1.starts_with("D:") { return }
+    run::FAT.set(true);
+    for p in ["f", "p"] {
+        let (r, _) = go(vec![op(Move, &t.c(p), &t.d(p))]);
+        assert!(fails(&r).contains("nie zachowa dodatkowych danych (dane)") && there(&t.c(p)) && !there(&t.d(p)), "{r:?}");
+    }
+    run::FAT.set(false);
+    let (r, _) = go(vec![op(Move, &t.c("f"), &t.d("f")), op(Move, &t.c("p"), &t.d("p"))]);
+    assert_eq!((r.done, get(&t.d("f:dane")), get(&t.d("p:dane"))), (2, "folder".into(), "plik".into()), "{:?}", r.failed);
+}
+#[test]
+fn flush_keeps_attributes() {
+    let t = tmp();
+    put(&t.c("ro"), "x");
+    let p = vp(&t.c("ro"));
+    sys::set_attrs(&p, 1 | 2).unwrap();
+    sys::flush(&p).unwrap();
+    assert_eq!(fs::metadata(&p).unwrap().file_attributes() & 3, 3);
+}
+#[test]
+fn history_saved_before_copy() {
+    let t = tmp();
+    for f in ["a", "b", "k"] { put(&t.c(f), "x") }
+    let (seen, b) = (Arc::new(Mutex::new(false)), t.c("b"));
+    let s = seen.clone();
+    when("plik", move || *s.lock().unwrap() = history().iter().any(|h| matches!(&h.undo, Undo::MoveBack(v) if v.iter().any(|x| x.1 == b))));
+    let (r, _) = go(vec![op(Move, &t.c("a"), &t.c("a2")), op(Move, &t.c("b"), &t.c("b2")), op(Copy, &t.c("k"), &t.c("k2"))]);
+    HOOK.with(|h| *h.borrow_mut() = None);
+    assert!(r.done == 3 && *seen.lock().unwrap());
+}
+#[test]
+fn undo_waits_its_turn() {
+    let t = tmp();
+    for f in ["a", "b"] { put(&t.c(f), "x") }
+    go(vec![op(Move, &t.c("a"), &t.c("a2"))]);
+    let id = entry(&t.c("a")).id;
+    let got = Arc::new(Mutex::new(vec![]));
+    let g = got.clone();
+    when("operacja", move || g.lock().unwrap().push(undo(id).unwrap_err()));
+    go(vec![op(Move, &t.c("b"), &t.c("b2"))]);
+    let g = got.clone();
+    when("cofanie", move || g.lock().unwrap().push(undo(id).unwrap_err()));
+    undo(id).unwrap();
+    HOOK.with(|h| *h.borrow_mut() = None);
+    assert_eq!(*got.lock().unwrap(), ["Najpierw poczekaj na koniec planu", "Ten wpis jest już cofany"]);
+    assert!(there(&t.c("a")) && there(&t.c("b2")));
 }
 #[test]
 fn failed_inner_delete_does_not_break_move() {
@@ -346,6 +441,21 @@ fn stop_and_pause() {
         e.pause.store(false, Relaxed);
         assert_eq!(h.join().unwrap().done, 1);
     });
+    // pauza w trakcie kopiowania i w trakcie porównywania; z pauzy można też zatrzymać
+    for (at, stop) in [("bajty", false), ("skopiowane", false), ("bajty", true)] {
+        let e = Arc::new(Exec::default());
+        let (e2, e3, src, dst) = (e.clone(), e.clone(), t.c("s"), t.c("kopia"));
+        let h = std::thread::spawn(move || { when(at, move || e2.pause.store(true, Relaxed)); execute(&plan(vec![op(Copy, &src, &dst)]), H, &e3) });
+        while !e.pause.load(Relaxed) { std::thread::sleep(std::time::Duration::from_millis(5)) }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let n = e.done.load(Relaxed);
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(!h.is_finished() && e.done.load(Relaxed) == n && !there(&t.c("kopia")));
+        if stop { e.stop.store(true, Relaxed) } else { e.pause.store(false, Relaxed) }
+        assert_eq!(h.join().unwrap().done, !stop as usize);
+        assert_eq!(there(&t.c("kopia")), !stop);
+        if !stop { fs::remove_dir_all(t.c("kopia")).unwrap() }
+    }
 }
 #[test]
 fn recycle_and_undo() {
@@ -355,7 +465,7 @@ fn recycle_and_undo() {
         put(&format!("{f}\\a\\b.txt"), "treść");
         sys::set_attrs(&vp(&format!("{f}\\a\\b.txt")), 1).unwrap();
         junction(&format!("{f}\\link"), &t.c("poza"));
-        if i == 0 { recycle(&[f.clone(), format!("{f}\\a")], "Agent: test").unwrap() } else {
+        if i == 0 { let id = recycle(&[f.clone(), format!("{f}\\a")], "Agent: test").ok(); assert_eq!(id, Some(entry(f).id)) } else {
             let r = execute(&plan(vec![op(Delete, f, "")]), Opts { hash: false, permanent: false }, &Exec::default());
             assert_eq!((r.done, r.freed), (1, 0), "{:?}", r.failed);
         }
@@ -373,19 +483,25 @@ fn recycle_and_undo() {
     }
     // samo dowiązanie: znika link, nie cel
     junction(&t.c("l"), &t.c("poza"));
-    recycle(&[t.c("l")], "Ty").unwrap();
+    recycle(&[t.c("l")], "Ty").ok();
     assert!(!there(&t.c("l")) && there(&t.c("poza\\straznik")));
     undo(entry(&t.c("l")).id).unwrap();
-    delete_forever(&[t.c("l")], "Ty").unwrap();
+    assert_eq!(delete_forever(&[t.c("l")], "Ty").ok(), None);
     assert!(!there(&t.c("l")) && there(&t.c("poza\\straznik")));
     // plik w użyciu: zostaje w całości
     put(&t.c("uzywany\\1"), "1"); put(&t.c("uzywany\\2"), "2");
     let l = fs::OpenOptions::new().read(true).share_mode(1).open(t.c("uzywany\\2")).unwrap();
-    for e in [recycle(&[t.c("uzywany")], "Ty"), delete_forever(&[t.c("uzywany")], "Ty")] { assert!(e.unwrap_err().contains("jest używany przez")) }
+    for e in [recycle(&[t.c("uzywany")], "Ty"), delete_forever(&[t.c("uzywany")], "Ty")] { assert!(e.bad().contains("jest używany przez")) }
+    // częściowe niepowodzenie: wiadomo, co zniknęło, i da się to cofnąć
+    put(&t.c("wolny"), "w");
+    let r = recycle(&[t.c("uzywany"), t.c("wolny")], "Ty");
+    assert!(r.gone == [false, true] && r.err.is_some(), "{r:?}");
+    undo(r.id.unwrap()).unwrap();
+    assert_eq!(get(&t.c("wolny")), "w");
     drop(l);
     assert!(there(&t.c("uzywany\\1")) && there(&t.c("uzywany\\2")));
     // chronione odrzuca całą prośbę
-    assert!(recycle(&[t.c("uzywany"), "C:\\Windows\\System32".into()], "Ty").unwrap_err().contains("systemu"));
+    assert!(recycle(&[t.c("uzywany"), "C:\\Windows\\System32".into()], "Ty").bad().contains("systemu"));
     assert!(there(&t.c("uzywany")));
 }
 /// Plik większy niż Kosz (rzadki, więc nie zajmuje miejsca). Sama powłoka usunęłaby go na zawsze, więc nie wolno jej o to prosić.
@@ -396,9 +512,26 @@ fn too_big_for_bin() {
     fs::write(&f, "x").unwrap();
     assert!(std::process::Command::new("fsutil").args(["sparse", "setflag", &f]).output().unwrap().status.success());
     fs::File::options().write(true).open(&f).unwrap().set_len(2 << 40).unwrap();
-    let e = recycle(&[f.clone()], "Ty").unwrap_err();
+    let e = recycle(&[f.clone()], "Ty").bad();
     assert!(e.contains("nie zmieści się w Koszu"), "{e}");
     assert!(there(&f));
+}
+/// Liczy się wolne miejsce w Koszu, nie cała pojemność.
+#[test]
+fn bin_room_counts_used() {
+    let has = |r: Option<String>, s: &str| assert!(r.as_ref().is_some_and(|r| r.contains(s)), "{r:?}");
+    assert_eq!(run::refuse(40, 100, Some(50)), None);
+    has(run::refuse(60, 100, Some(50)), "Opróżnij Kosz");
+    has(run::refuse(1, 100, None), "nie mogę sprawdzić");
+    has(run::refuse(100, 100, Some(0)), "Usuń na stałe");
+    let t = tmp();
+    put(&t.c("x"), vec![1u8; 5 << 20]);
+    let v = sys::volume(&vp(&t.0)).unwrap();
+    let was = sys::bin_used(&v).unwrap();
+    let id = recycle(&[t.c("x")], "Ty").ok().unwrap();
+    let is = sys::bin_used(&v).unwrap();
+    undo(id).unwrap();
+    assert!(is >= was + (5 << 20), "{was} {is}");
 }
 /// Długie ścieżki w środku: w całości do Kosza i z powrotem, albo odmowa; nigdy na stałe.
 #[test]
@@ -407,12 +540,12 @@ fn recycle_deep_folder() {
     let s = t.c("gleboki");
     let deep = (0..20).fold(s.clone(), |a, i| format!("{a}\\bardzo długa nazwa folderu {i}"));
     put(&format!("{deep}\\x"), "x");
-    recycle(&[s.clone()], "Ty").unwrap();
+    recycle(&[s.clone()], "Ty").ok();
     assert!(!there(&s));
     undo(entry(&s).id).unwrap();
     assert_eq!(get(&format!("{deep}\\x")), "x");
-    assert!(recycle(&[deep.clone()], "Ty").unwrap_err().contains("za długa dla Kosza") && there(&deep));
-    delete_forever(&[deep.clone()], "Ty").unwrap();
+    assert!(recycle(&[deep.clone()], "Ty").bad().contains("za długa dla Kosza") && there(&deep));
+    delete_forever(&[deep.clone()], "Ty").ok();
     assert!(!there(&deep) && there(&s));
 }
 #[test]
@@ -449,7 +582,7 @@ fn protected_places() {
     let (r, _) = go(vec![op(Delete, &t.c("a"), ""), op(Delete, &t.c("w\\notepad.exe"), ""), op(Move, &t.c("j\\wazne"), &t.d("w"))]);
     let e = delete_forever(&[t.c("a")], "Ty");
     set_protected(vec![]);
-    assert!(r.done == 0 && r.failed.len() == 3 && e.is_err(), "{r:?}");
+    assert!(r.done == 0 && r.failed.len() == 3 && e.err.is_some(), "{r:?}");
     assert!(there(&t.c("a\\wazne\\x\\1")) && there("C:\\Windows\\notepad.exe"));
 }
 #[test]
@@ -461,7 +594,7 @@ fn history_survives_damage() {
     use std::io::Write;
     fs::File::options().append(true).open(px_core::data_dir().join("history.jsonl")).unwrap().write_all(b"{\"id\":1,\"when\":\xff\xfe urwane").unwrap();
     put(&t.c("h2"), "1");
-    delete_forever(&[t.c("h2")], "Agent: X").unwrap();
+    delete_forever(&[t.c("h2")], "Agent: X").ok();
     let b = entry(&t.c("h2"));
     assert!(entry(&t.c("h1")).id == a.id && b.id > a.id && b.who == "Agent: X" && b.freed == 1 && b.undo == Undo::Impossible);
     assert!(undo(b.id).is_err() && undo(5).is_err());

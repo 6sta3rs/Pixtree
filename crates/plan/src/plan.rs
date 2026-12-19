@@ -1,6 +1,6 @@
 use crate::{path::*, sys, Issue, Kind, Level, Op, Plan, State};
 use px_core::{fmt_size, inside, norm, Tree};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::{fs, path::Path};
 
 const KINDS: [(&str, Kind); 5] = [("move", Kind::Move), ("copy", Kind::Copy), ("rename", Kind::Rename), ("delete", Kind::Delete), ("add", Kind::NewDir)];
@@ -92,6 +92,34 @@ impl<'a> Index<'a> {
     }
 }
 
+fn add_one(all: &mut Vec<Option<Op>>, by: &mut BTreeMap<String, Vec<usize>>, mut op: Op) -> Result<(), String> {
+    op.src = clean(&op.src)?;
+    if matches!(op.kind, Kind::Delete | Kind::NewDir) { op.dst.clear() } else {
+        op.dst = clean(&op.dst)?;
+        if op.src == op.dst || op.kind == Kind::Copy && norm(&op.src) == norm(&op.dst) { return Err("Cel jest taki sam jak źródło".into()) }
+        if norm(&op.src) != norm(&op.dst) && inside(&op.dst, &op.src) { return Err("Nie można umieścić folderu w nim samym".into()) }
+    }
+    let k = norm(&op.src);
+    if matches!(op.kind, Kind::Delete | Kind::NewDir) && ups(&k).filter_map(|u| by.get(u)).flatten().any(|&i| all[i].as_ref().is_some_and(|o| o.kind == Kind::Delete)) {
+        return if op.kind == Kind::Delete { Ok(()) } else { Err("Ten folder jest w planie do usunięcia".into()) };
+    }
+    for i in by.remove(&k).into_iter().flatten() { all[i] = None }
+    if op.kind == Kind::Delete {
+        let dir = format!("{k}\\");
+        // wszystko, co zaczyna się od `dir`; `]` to następny znak po `\`
+        for v in by.range_mut(dir.clone()..format!("{k}]")).map(|x| x.1) {
+            v.retain(|&i| {
+                let rescue = all[i].as_ref().is_some_and(|o| !matches!(o.kind, Kind::Delete | Kind::NewDir) && !norm(&o.dst).starts_with(&dir));
+                if !rescue { all[i] = None }
+                rescue
+            });
+        }
+    }
+    by.insert(k, vec![all.len()]);
+    all.push(Some(op));
+    Ok(())
+}
+
 impl Plan {
     pub fn parse(text: &str, base: &Path) -> Result<Plan, String> {
         let b = std::path::absolute(base).map_err(|_| "Zły folder bazowy planu".to_string())?;
@@ -140,20 +168,15 @@ impl Plan {
         if let Some(d) = p.parent() { let _ = fs::create_dir_all(d); }
         fs::write(&tmp, self.to_text()).and_then(|_| fs::rename(&tmp, p)).map_err(|e| format!("Nie mogę zapisać planu: {}", crate::run::why(&e, &p.to_string_lossy())))
     }
-    /// Dodaje albo zastępuje operację na tej samej ścieżce; operacje wewnątrz usuwanego folderu znikają.
-    pub fn add(&mut self, mut op: Op) -> Result<(), String> {
-        op.src = clean(&op.src)?;
-        if matches!(op.kind, Kind::Delete | Kind::NewDir) { op.dst.clear() } else {
-            op.dst = clean(&op.dst)?;
-            if op.src == op.dst || op.kind == Kind::Copy && norm(&op.src) == norm(&op.dst) { return Err("Cel jest taki sam jak źródło".into()) }
-            if norm(&op.src) != norm(&op.dst) && inside(&op.dst, &op.src) { return Err("Nie można umieścić folderu w nim samym".into()) }
-        }
-        let over = self.ops.iter().any(|o| o.kind == Kind::Delete && norm(&o.src) != norm(&op.src) && inside(&op.src, &o.src));
-        if over && op.kind == Kind::Delete { return Ok(()) }
-        if over && op.kind == Kind::NewDir { return Err("Ten folder jest w planie do usunięcia".into()) }
-        let same = norm(&op.src);
-        self.ops.retain(|o| norm(&o.src) != same && !(op.kind == Kind::Delete && inside(&o.src, &op.src)));
-        self.ops.push(op);
+    /// Dodaje albo zastępuje operację na tej samej ścieżce. Z usuwanego folderu znikają operacje, które same nic z niego nie ratują.
+    pub fn add(&mut self, op: Op) -> Result<(), String> { self.add_many(vec![op]) }
+    /// Jak `add` po kolei dla każdej, tylko szybko. Przy błędzie plan zostaje bez zmian.
+    pub fn add_many(&mut self, ops: Vec<Op>) -> Result<(), String> {
+        let mut all: Vec<Option<Op>> = self.ops.iter().cloned().map(Some).collect();
+        let mut by: BTreeMap<String, Vec<usize>> = BTreeMap::new(); // źródło -> miejsca w `all`
+        for (i, o) in self.ops.iter().enumerate() { by.entry(norm(&o.src)).or_default().push(i) }
+        for op in ops { add_one(&mut all, &mut by, op)? }
+        self.ops = all.into_iter().flatten().collect();
         Ok(())
     }
     pub fn remove(&mut self, path: &str) {
@@ -229,7 +252,11 @@ pub fn graph(ops: &[Op]) -> Graph {
     let (mut hard, mut inner) = (vec![vec![]; n], vec![vec![]; n]);
     for i in 0..n {
         let o = &ops[i];
-        if bad[i] { continue }
+        if bad[i] {
+            // zepsuta operacja też miała coś uratować, więc folderu nad nią nie wolno usunąć
+            if !matches!(o.kind, Kind::Delete | Kind::NewDir) { for u in ups(&key(&o.src)) { if let Some(&j) = smap.get(u).filter(|&&j| ops[j].kind == Kind::Delete) { hard[j].push(i) } } }
+            continue;
+        }
         if let Some(s) = &src[i] {
             let mut near = true;
             for u in ups(s) { if let Some(&j) = smap.get(u) {

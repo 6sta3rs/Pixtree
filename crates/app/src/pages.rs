@@ -70,6 +70,7 @@ fn start(a: &mut App, ui: &Ui, r: Rect) {
     tb(&p, x + 62.0, y + 24.0, "pixtree", WH, 24.0);
     y += 88.0;
     tb(&p, x, y, "Które dyski przeskanować?", WH, 15.0);
+    if list.is_empty() { t(&p, x, y + 30.0, "Szukam dysków… Uśpiony dysk może potrzebować kilku sekund.", DIM, 12.0); y += 34.0 }
     y += 18.0;
     for &d in &list {
         let k = &a.disks[d as usize];
@@ -92,7 +93,7 @@ fn start(a: &mut App, ui: &Ui, r: Rect) {
     y += 30.0;
     tb(&p, x, y, "Sposób skanowania", WH, 15.0);
     y += 18.0;
-    for (i, (l, s)) in [("Szybki", if a.admin { "Czyta tabelę plików NTFS. Program ma już zgodę administratora." } else { "Czyta tabelę plików NTFS. Windows zapyta o zgodę administratora." }), ("Zwykły", "Bez zgody administratora. Wolniej i bez części folderów systemowych.")].iter().enumerate() {
+    for (i, (l, s)) in [("Szybki", if a.admin { "Czyta tabelę plików NTFS. Program ma już zgodę administratora." } else { "Czyta tabelę plików NTFS. Windows zapyta o zgodę administratora." }), ("Zwykły", "Bez zgody administratora. Wolniej i bez części folderów systemowych. Na dysku talerzowym nawet kilka minut.")].iter().enumerate() {
         let c = r4(x, y, wd, 50.0);
         let re = ui.interact(c, ui.scope_id().with(("sm", i)), Sense::click());
         re.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, a.start_mode == i as u8, *l));
@@ -107,7 +108,7 @@ fn start(a: &mut App, ui: &Ui, r: Rect) {
     }
     y += 14.0;
     let sel = a.start_list();
-    let l = match sel.len() { 0 => "Wybierz dysk".to_string(), 1 => format!("Skanuj {}", elide(&a.disks[sel[0] as usize].letter(), 12.0, 90.0)), n => format!("Skanuj {n} dyski") };
+    let l = match sel.len() { 0 => "Wybierz dysk".to_string(), 1 => format!("Skanuj {}", elide(&a.disks[sel[0] as usize].letter(), 12.0, 90.0)), n => format!("Skanuj {n} {}", plural(n as u64, "dysk", "dyski", "dysków")) };
     let bw = (wd - 20.0) / 3.0;
     if button(ui, r4(x, y, bw, 32.0), &l, Some(Ic::Scan), if sel.is_empty() { St::Off } else { St::Primary }) { a.cmds.push(Cmd::ScanShown(Some(a.start_mode == 0))) }
     if button(ui, r4(x + bw + 10.0, y, bw, 32.0), "Wybierz folder…", Some(Ic::Folder), St::Plain) { a.cmds.push(Cmd::PickDialog(Pick::Scan)) }
@@ -184,7 +185,7 @@ fn review(a: &mut App, ui: &Ui, r: Rect) {
     if rows.is_empty() { t(&p, l.left() + 34.0, l.top() + 70.0, "Plan jest pusty. Kliknij folder prawym przyciskiem i wybierz Przenieś do albo Usuń w planie.", DIM, 12.0); }
     else if let Some((i, rc)) = op_rows(a, ui, cut(l, 34.0), "rev", &rows) {
         let src = a.plan.ops[order[i]].src.clone();
-        if rc { if let Some(k) = a.cx().at(&src) { let d = k.0; a.show(d); a.select(d, k); let at = ui.ctx().pointer_interact_pos().unwrap_or(l.center()); a.menu = Some(menu::Menu::new(at, vec![menu::act(Ic::Open, "Pokaż w drzewie", "", Cmd::Reveal(k)), menu::act(Ic::Undo, "Wycofaj z planu", "", Cmd::PlanRemove)])) } } else { reveal(a, &src) }
+        if rc { if let Some(k) = a.cx().at(&src) { let d = k.0; a.show(d); a.select(d, k); let at = ui.ctx().pointer_interact_pos().unwrap_or(l.center()); a.menu = Some(menu::Menu::new(at, vec![menu::act(Ic::Open, "Pokaż w drzewie", "", Cmd::Reveal(k)), menu::act(Ic::Undo, "Wycofaj z planu", "", Cmd::PlanRemove)])) } else { let at = ui.ctx().pointer_interact_pos().unwrap_or(l.center()); a.menu = Some(menu::Menu::new(at, vec![menu::act(Ic::Undo, "Wycofaj z planu", "", Cmd::PlanDrop(src))])) } } else { reveal(a, &src) }
     }
     // prawa strona
     let (x, e) = (s.left() + 20.0, s.right() - 20.0);
@@ -420,19 +421,19 @@ fn types(a: &mut App, ui: &Ui, r: Rect) {
 }
 fn dups(a: &mut App, ui: &Ui, r: Rect) {
     let d = a.cur();
-    let waste: u64 = match (&a.dups, &a.trees[d as usize]) { (Some(g), Some(t)) => g.iter().map(|g| t.get(g[0]).size * (g.len() as u64 - 1)).sum(), _ => 0 };
-    let info = a.dups.as_ref().map(|g| format!("{} {} · do odzyskania {}", g.len(), plural(g.len() as u64, "grupa", "grupy", "grup"), fmt_size(waste))).unwrap_or_default();
+    let waste: u64 = match (&a.dups, &a.trees[d as usize]) { (Some((x, g)), Some(t)) if *x == d => g.iter().map(|g| t.get(g[0]).size * (g.len() as u64 - 1)).sum(), _ => 0 };
+    let info = a.dups.as_ref().filter(|g| g.0 == d).map(|(_, g)| format!("{} {} · do odzyskania {}", g.len(), plural(g.len() as u64, "grupa", "grupy", "grup"), fmt_size(waste))).unwrap_or_default();
     tabs(a, ui, r, 2, &info);
     let p = ui.painter().with_clip_rect(r);
     let b = cut(r, 34.0);
-    if let Some(j) = a.dupjob.clone() {
+    if let Some((_, j)) = a.dupjob.clone() {
         let (x, y) = (j.done.load(Relaxed), j.total.load(Relaxed));
         t(&p, b.left() + 34.0, b.top() + 34.0, &format!("Porównuję zawartość plików: {} z {}", fmt_size(x), fmt_size(y)), TX, 12.0);
         bar(&p, b.left() + 34.0, b.top() + 56.0, x as f32 / y.max(1) as f32, WH, 100, 10.0);
         if button(ui, r4(b.left() + 34.0, b.top() + 74.0, 100.0, 26.0), "Stop", Some(Ic::Cross), St::Plain) { j.cancel.store(true, Relaxed) }
         return;
     }
-    let (Some(g), Some(tree)) = (a.dups.take(), a.trees[d as usize].clone()) else {
+    let (Some((_, g)), Some(tree)) = (a.dups.take_if(|g| g.0 == d), a.trees[d as usize].clone()) else {
         t(&p, b.left() + 34.0, b.top() + 34.0, &format!("Szuka plików o identycznej zawartości na {}, od 1 MB w górę. Tylko czyta.", a.disks[d as usize].letter()), DIM, 12.0);
         if button(ui, r4(b.left() + 34.0, b.top() + 54.0, 160.0, 28.0), "Szukaj duplikatów", Some(Ic::Search), if a.trees[d as usize].is_some() { St::Primary } else { St::Off }) { a.cmds.push(Cmd::DupScan) }
         return;
@@ -482,7 +483,7 @@ fn dups(a: &mut App, ui: &Ui, r: Rect) {
     if button(ui, r4(f.right() - 494.0, f.top() + 9.0, 210.0, 26.0), "Zaznacz nadmiarowe kopie", Some(Ic::Check), St::Plain) { a.cmds.push(Cmd::DupSelect) }
     if button(ui, r4(f.right() - 276.0, f.top() + 9.0, 140.0, 26.0), "Dodaj do planu", Some(Ic::Plus), ok) { a.cmds.push(Cmd::PlanDel) }
     if button(ui, r4(f.right() - 128.0, f.top() + 9.0, 116.0, 26.0), "Do Kosza", Some(Ic::Trash), ok) { a.cmds.push(Cmd::Recycle) }
-    a.dups = Some(g);
+    a.dups = Some((d, g));
 }
 
 // ---------- test wydajności ----------
@@ -661,7 +662,7 @@ fn bench_run(a: &mut App, ui: &Ui, r: Rect) {
 }
 
 // ---------- rozdzielanie na dyski ----------
-const RULES: [(&str, &str); 4] = [("wideo i media", "Wideo"), ("kopie zapasowe", "Kopie"), ("projekty i kod", "Projekty"), ("archiwa", "Archiwum")];
+pub const RULES: [(&str, &str); 4] = [("wideo i media", "Wideo"), ("kopie zapasowe", "Kopie"), ("projekty i kod", "Projekty"), ("archiwa", "Archiwum")];
 /// Do której reguły pasuje folder: po nazwie, znanych plikach projektu i przeważającym typie.
 pub fn class(a: &App, src: &str) -> Option<usize> {
     let n = src.rsplit('\\').next().unwrap_or("").to_lowercase();
@@ -693,7 +694,7 @@ fn table(a: &mut App, ui: &Ui, r: Rect) {
     title(&p, l, None, &format!("Rozdziel {} {} na dyski", ids.len(), plural(ids.len() as u64, "element", "elementy", "elementów")), "");
     let rules = !a.s.rules.is_empty() && !ids.is_empty();
     if button(ui, r4(l.right() - 212.0, l.top() + 5.0, 200.0, 24.0), "Podziel według reguł", Some(Ic::Model), if rules { St::Plain } else { St::Off }) {
-        let new: Vec<(usize, String)> = ids.iter().filter_map(|&i| { let c = class(a, &a.plan.ops[i].src)?; let d = &a.s.rules.iter().find(|r| r.0 == RULES[c].0)?.1; Some((i, format!("{}\\{}", d.trim_end_matches('\\'), a.plan.ops[i].dst.rsplit('\\').next().unwrap_or("")))) }).collect();
+        let new: Vec<(usize, String)> = ids.iter().filter_map(|&i| { let c = class(a, &a.plan.ops[i].src)?; let d = &a.s.rules.iter().find(|r| r.0 == RULES[c].0 && !r.1.is_empty())?.1; Some((i, format!("{}\\{}", d.trim_end_matches('\\'), a.plan.ops[i].dst.rsplit('\\').next().unwrap_or("")))) }).collect();
         a.edit_plan(|p| { for (i, d) in new { p.ops[i].dst = d } Ok(()) });
     }
     // dyski do wyboru: wszystkie oprócz źródła
@@ -799,7 +800,7 @@ fn table(a: &mut App, ui: &Ui, r: Rect) {
         let re = ui.interact(c, ui.scope_id().with(("rule", i)), Sense::click());
         boxed(&p, c, if re.hovered() { SOFT } else { BG }, EDGE);
         tm(&p, c.left() + 8.0, y, &v.clone().map_or("wybierz folder…".into(), |v| format!("→ {v}")), if v.is_some() { WH } else { DIM }, 12.0, c.width() - 14.0);
-        if re.clicked() { let at = at.unwrap_or_else(|| { a.s.rules.push((n.to_string(), String::new())); a.s.rules.len() - 1 }); if a.s.rules[at].1.is_empty() { if let Some(d) = dd.iter().find(|&&d| a.ov.targets.contains(&d)) { a.s.rules[at].1 = format!("{}{def}", a.disks[*d as usize].d.root) } } a.cmds.push(Cmd::PickDialog(Pick::Rule(at))) }
+        if re.clicked() { if let (None, Some(d)) = (at, dd.iter().find(|&&d| a.ov.targets.contains(&d))) { a.s.rules.push((n.to_string(), format!("{}{def}", a.disks[*d as usize].d.root))) } a.cmds.push(Cmd::PickDialog(Pick::Rule(i))) }
         if let Some(k) = at { let z = r4(e - 24.0, y - 11.0, 24.0, 22.0); let re = ui.interact(z, ui.scope_id().with(("rx", i)), Sense::click()); ic(&p, Ic::Cross, z.center().x, y, if re.hovered() { WH } else { DIM }, 1.0); if re.clicked() { a.s.rules.remove(k); } }
         y += 28.0;
     }
@@ -924,7 +925,7 @@ fn settings(a: &mut App, ui: &Ui, r: Rect) {
         }
         2 => {
             if let Some(i) = opt(ui, &mut y, "Tryb skanowania", "Szybki wymaga zgody administratora i dysku NTFS", &["pytaj", "szybki", "zwykły"], a.s.scan as usize) { a.s.scan = i as u8 }
-            t(&p, x, y + 14.0, &format!("Program działa teraz {} uprawnień administratora.", if a.admin { "z dodatkiem" } else { "bez" }), DIM, 12.0);
+            t(&p, x, y + 14.0, if a.admin { "Program działa teraz z uprawnieniami administratora." } else { "Program działa teraz bez uprawnień administratora." }, DIM, 12.0);
             y += 44.0;
             tb(&p, x, y, "Dodane foldery", WH, 13.0);
             y += 24.0;
@@ -1017,7 +1018,7 @@ pub fn plan_panel(a: &mut App, ui: &Ui, area: Rect) {
 pub fn agents(a: &mut App, ui: &Ui, area: Rect) {
     let ctx = ui.ctx().clone();
     let prop = a.props.first().cloned();
-    let n = prop.as_ref().map_or(0, |p| p.items.len().min(8));
+    let n = prop.as_ref().map_or(0, |p| p.items.len().min(((area.height() - 330.0) / 42.0).clamp(2.0, 8.0) as usize));
     let log: Vec<_> = a.alog.iter().rev().take(5).cloned().collect();
     let h = 34.0 + if prop.is_some() { 30.0 + n as f32 * 42.0 + 80.0 } else { 34.0 } + 34.0 + log.len().max(1) as f32 * 19.0 + 44.0;
     let w0 = 468.0;
@@ -1041,9 +1042,18 @@ pub fn agents(a: &mut App, ui: &Ui, area: Rect) {
             y += 17.0;
             line(&p, r.left() + 1.0, y, w0 - 2.0);
             y += 18.0;
+            let z = r4(x - 4.0, y - 14.0, e - x + 8.0, n as f32 * 42.0);
+            let off = scroll(a, ui, z, "prop", q.items.len() as f32 * 42.0);
+            let end = z.bottom() + 14.0;
+            let top = y;
+            let e0 = e;
+            let e = if q.items.len() > n { e - 8.0 } else { e };
             let pick = a.picks.entry(q.id.clone()).or_insert_with(|| (0..q.items.len()).collect());
-            for (i, it) in q.items.iter().take(8).enumerate() {
-                let re = ui.interact(r4(x, y - 11.0, e - x, 40.0), ui.scope_id().with(("it", i)), Sense::click());
+            let all = p.clone();
+            let p = p.with_clip_rect(z);
+            for (i, it) in q.items.iter().enumerate().skip((off / 42.0) as usize).take(n + 1) {
+                let mut y = top + i as f32 * 42.0 - off;
+                let re = ui.interact(r4(x, y - 11.0, e - x, 40.0).intersect(z), ui.scope_id().with(("it", i)), Sense::click());
                 re.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, pick.contains(&i), &it.op.src));
                 if re.clicked() && !pick.remove(&i) { pick.insert(i); }
                 check(&p, x, y, pick.contains(&i));
@@ -1051,13 +1061,15 @@ pub fn agents(a: &mut App, ui: &Ui, area: Rect) {
                 ic(&p, k, x + 28.0, y, c, 1.0);
                 t(&p, x + 44.0, y, &tail(&short(&it.op.src), 44), c, 12.0);
                 if it.size > 0 { tr(&p, e, y, &fmt_size(it.size), WH, 12.0); }
-                tm(&p, x + 44.0, y + 16.0, &if it.op.dst.is_empty() { it.why.clone() } else { format!("→ {}  {}", it.op.dst, it.why) }, DIM, 11.0, e - x - 50.0);
+                tm(&p, x + 44.0, y + 16.0, &if it.op.dst.is_empty() { it.why.clone() } else { format!("→ {}  {}", tail(&short(&it.op.dst), 40), it.why) }, DIM, 11.0, e - x - 50.0);
                 re.on_hover_text(format!("{}\n{}", it.op.src, it.op.dst));
                 y += 42.0;
+                let _ = y;
             }
+            let (p, e) = (all, e0);
+            y = end;
             let sum: u64 = q.items.iter().enumerate().filter(|(i, _)| pick.contains(i)).map(|x| x.1.size).sum();
-            let more = q.items.len().saturating_sub(8);
-            t(&p, x, y, &format!("{}Razem {}. Nic się nie zmieni, dopóki nie wykonasz planu.", if more > 0 { format!("i {more} więcej. ") } else { String::new() }, fmt_size(sum)), TX, 11.0);
+            tm(&p, x, y, &format!("Zaznaczone {} z {c}, {}. Dysk bez zmian do wykonania planu.", pick.len(), fmt_size(sum)), TX, 11.0, e - x);
             y += 16.0;
             let mut v: Vec<usize> = pick.iter().copied().collect();
             v.sort();

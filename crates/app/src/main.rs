@@ -48,7 +48,7 @@ fn icon() -> egui::IconData {
 impl eframe::App for App {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         if let Some(mut s) = self.script.take() {
-            s.busy = self.disks.iter().any(|d| d.job.is_some()) || self.dupjob.is_some() || self.bench.is_some() || self.exec.as_ref().is_some_and(|e| e.report.is_none());
+            s.busy = self.boot.is_some() || self.deleting || self.disks.iter().any(|d| d.job.is_some()) || self.dupjob.is_some() || self.bench.is_some() || self.exec.as_ref().is_some_and(|e| e.report.is_none());
             s.input(ctx, raw);
             self.script = Some(s);
         }
@@ -76,6 +76,10 @@ impl eframe::App for App {
         if a.page == Page::Tree && a.s.plan_open && !a.map_full && a.s.plan_pos != 4 { let mut z = body; if a.s.map_open { z.max.y -= (body.height() * a.s.map_h).round() } if a.hits.is_some() { z.max.y -= 48.0 } pages::plan_panel(a, ui, z) }
         if a.agents_open && !full { pages::agents(a, ui, body) }
         menu::draw(a, ui);
+        if ctx.input(|i| i.viewport().close_requested()) && (a.deleting || a.exec.as_ref().is_some_and(|e| e.report.is_none())) {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            a.note("Jeszcze pracuję na plikach", if a.deleting { "Zamknij okno, gdy usuwanie się skończy." } else { "Zatrzymaj wykonywanie planu albo poczekaj na koniec." }, true);
+        }
         toast(a, &ctx, r);
         if !ctx.input(|i| i.viewport().maximized.unwrap_or(false)) { edges(ui, r); if a.script.is_none() { a.s.size = (r.width(), r.height()) } }
         // układ i pokazane dyski zapamiętują się same
@@ -192,8 +196,7 @@ fn strip(a: &mut App, ui: &Ui, r: Rect) {
     let room = r.right() - x - 60.0;
     let sel = a.targets();
     if sel.len() > 1 {
-        let cx = a.cx();
-        let s: u64 = sel.iter().map(|&k| cx.size(k, false).0).sum();
+        let s = a.target_sum().0;
         ic(p, Ic::Check, x + 6.0, 45.0, WH, 1.0);
         tb(p, x + 20.0, 45.0, &format!("{} {}", sel.len(), plural(sel.len() as u64, "zaznaczony", "zaznaczone", "zaznaczonych")), WH, 12.0);
         t(p, x, 62.0, &fmt_size(s), TX, 12.0);
@@ -257,7 +260,11 @@ fn path_bar(a: &mut App, ui: &mut Ui, r: Rect) {
     let e = ui2.put(Rect::from_min_max(s.min + vec2(28.0, 2.0), s.max - vec2(58.0, 2.0)), TextEdit::singleline(&mut a.query).id(egui::Id::unique("q")).frame(egui::Frame::NONE).margin(Margin::ZERO).font(egui::FontId::monospace(12.0)).text_color(WH).desired_width(sw - 90.0).align(egui::Align2::LEFT_CENTER).hint_text(egui::RichText::new("Szukaj, np. node_modules").color(GREY).monospace().size(12.0)));
     if std::mem::take(&mut a.qfocus) { e.request_focus() }
     if e.has_focus() && a.page != Page::Tree && on { a.page = Page::Tree }
-    if e.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) { let d = a.cur(); if let Some(h) = &a.hits { if let Some(&(d, i)) = h.list.iter().find(|h| h.0 == d) { a.cmds.push(Cmd::Reveal((d, RKey::Real(i)))) } } }
+    if e.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) { 
+        // kolejny Enter idzie do następnego trafienia
+        let d = a.cur();
+        if let Some(h) = &a.hits { let n = h.list.iter().filter(|h| h.0 == d).count(); if n > 0 { let &(d, i) = h.list.iter().filter(|h| h.0 == d).nth(a.hit_at % n).unwrap(); a.hit_at += 1; a.cmds.push(Cmd::Reveal((d, RKey::Real(i)))); a.qfocus = true } }
+    }
     if on { let b = r4(s.right() - 24.0, s.top(), 24.0, s.height()); let re = ui.interact(b, ui.scope_id().with("qx"), Sense::click()); ic(p, Ic::Cross, b.center().x, cy, if re.hovered() { WH } else { DIM }, 1.0); if re.clicked() { a.end_search() } } else { tr(p, s.right() - 10.0, cy, "Ctrl+F", DIM, 11.0); }
 }
 
@@ -311,7 +318,7 @@ fn hit_bar(a: &mut App, ui: &Ui, r: Rect) {
     let n = h.list.len() as u64;
     tb(p, 12.0, cy, &format!("{} {} · {}", fmt_num(n), plural(n, "trafienie", "trafienia", "trafień"), fmt_size(h.size)), HIT, 12.5);
     let c = a.cur();
-    let free = h.list.iter().filter(|x| x.0 == c && !h.prot.contains_key(x)).count();
+    let free = h.free.get(&c).copied().unwrap_or(0);
     let segs = ["reszta na szaro", "tylko trafienia", "zaznaczone"];
     let sw: f32 = segs.iter().map(|s| (w(s, 12.0) + 18.0).round() + 4.0).sum();
     let x = r.right() - 12.0 - sw;
@@ -327,12 +334,11 @@ fn bulk(a: &mut App, ui: &Ui, r: Rect) {
     fill(p, r, PAN);
     line(p, r.left(), r.top(), r.width());
     let sel = a.views.get(&a.cur()).map_or(0, |v| v.sel.len());
-    let v = if sel > 0 { a.targets() } else { vec![] };
-    let cx = a.cx();
-    let (s, f) = v.iter().fold((0, 0), |x, &k| { let y = cx.size(k, false); (x.0 + y.0, x.1 + y.1) });
+    let v = if sel > 0 { a.targets() } else { Default::default() };
+    let (s, f) = if sel > 0 { a.target_sum() } else { (0, 0) };
     let n = v.len() as u64;
     tb(p, 12.0, r.top() + 15.0, &if n == 0 { "Nic nie zaznaczono".into() } else { format!("Zaznaczone: {n} {} · {}", plural(n, "element", "elementy", "elementów"), fmt_size(s)) }, WH, 12.0);
-    let sub = match &a.hits { Some(h) if !h.prot.is_empty() => { let q: u64 = h.prot.keys().map(|&(d, i)| cx.tree(d).get(i).size).sum(); format!("{} {} ({}) zostaje na miejscu", fmt_num(h.prot.len() as u64), plural(h.prot.len() as u64, "chroniony", "chronione", "chronionych"), fmt_size(q)) } _ if n > 0 => format!("{} {}", fmt_num(f), plural(f, "plik", "pliki", "plików")), _ => String::new() };
+    let sub = match &a.hits { Some(h) if !h.prot.is_empty() => { let n = h.prot.len() as u64; format!("{} {} ({})", fmt_num(n), plural(n, "chroniony zostaje na miejscu", "chronione zostają na miejscu", "chronionych zostaje na miejscu"), fmt_size(h.prot_size)) } _ if n > 0 => format!("{} {}", fmt_num(f), plural(f, "plik", "pliki", "plików")), _ => String::new() };
     t(p, 12.0, r.top() + 31.0, &sub, DIM, 11.0);
     let on = n > 0;
     let y = r.top() + 9.0;

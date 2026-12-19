@@ -1,7 +1,9 @@
 //! Skan dysku: szybki (tabela MFT, wymaga administratora) i zwykły (wielowątkowy).
 mod mft;
 mod sys;
+mod usn;
 mod walk;
+pub use usn::update;
 pub use sys::{drives, is_admin, relaunch_as_admin};
 
 use px_core::{Tree, ROOT};
@@ -48,13 +50,18 @@ pub fn scan(root: &str, mode: Mode, p: &Progress) -> Result<Tree, String> {
     p.files.store(0, Relaxed);
     p.bytes.store(0, Relaxed);
     p.top.lock().unwrap().clear();
+    let journal = usn::position(&root); // przed skanem, żeby zmiany w trakcie trafiły do następnego odświeżenia
     let mut t = if mode == Mode::Fast { mft::scan(&root, p)? } else { walk::scan(&root, p)? };
     if p.cancel.load(Relaxed) { return Err(STOP.into()) }
-    *p.top.lock().unwrap() = t.kids(ROOT).iter().filter(|&&k| t.get(k).is_dir()).map(|&k| (t.name(k).to_string(), t.get(k).alloc, t.get(k).files as u64)).collect();
+    finish(&mut t, p, t0, journal);
     t.fast = mode == Mode::Fast;
+    Ok(t)
+}
+fn finish(t: &mut Tree, p: &Progress, t0: std::time::Instant, journal: Option<(u64, i64)>) {
+    if let Some(j) = journal { t.journal = j } else { t.dirs.clear() }
+    *p.top.lock().unwrap() = t.kids(ROOT).iter().filter(|&&k| t.get(k).is_dir()).map(|&k| (t.name(k).to_string(), t.get(k).alloc, t.get(k).files as u64)).collect();
     t.secs = t0.elapsed().as_secs_f32();
     t.scanned_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    Ok(t)
 }
 
 // --- wspólne dla obu trybów ---

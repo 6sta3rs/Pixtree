@@ -1,12 +1,13 @@
 //! Wykonanie. Zasada: oryginał znika dopiero, gdy sprawdzona kopia stoi pod docelową nazwą.
-use crate::{hist::Book, path::*, plan::{exists, graph, standing, vol_of}, sys, Exec, Kind, Level, Op, Opts, Plan, Report, Status, Undo};
+use crate::{hist::{Book, BUSY}, path::*, plan::{exists, graph, standing, vol_of}, sys, Exec, Kind, Level, Op, Opts, Plan, Removed, Report, Status, Undo};
 use px_core::{fmt_size, inside, norm};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
+use std::ffi::OsString;
 use std::fs::{self, Metadata, OpenOptions};
 use std::io::{self, Read};
 use std::os::windows::fs::{symlink_dir, symlink_file, FileTypeExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering::Relaxed;
+use std::sync::{atomic::Ordering::Relaxed, Mutex};
 use std::time::{Duration, Instant};
 
 #[derive(Debug, PartialEq)]
@@ -15,11 +16,20 @@ impl From<String> for Fail { fn from(s: String) -> Self { Fail::Msg(s) } }
 type Res<T> = Result<T, Fail>;
 
 #[cfg(test)]
-thread_local! { pub static HOOK: std::cell::RefCell<Option<Box<dyn FnMut(&str)>>> = const { std::cell::RefCell::new(None) } }
+thread_local! {
+    pub static HOOK: std::cell::RefCell<Option<Box<dyn FnMut(&str)>>> = const { std::cell::RefCell::new(None) };
+    /// udaje, że dysk docelowy to FAT
+    pub static FAT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 #[cfg(test)]
-fn hook(s: &str) { HOOK.with(|h| if let Some(f) = h.borrow_mut().as_mut() { f(s) }) }
+pub fn hook(s: &str) { HOOK.with(|h| if let Some(f) = h.borrow_mut().as_mut() { f(s) }) }
 #[cfg(not(test))]
-fn hook(_: &str) {}
+pub fn hook(_: &str) {}
+/// Przeczekuje pauzę; błąd, gdy kazano przerwać.
+fn wait(p: &Exec) -> Res<()> {
+    while p.pause.load(Relaxed) && !p.stop.load(Relaxed) { std::thread::sleep(Duration::from_millis(50)) }
+    if p.stop.load(Relaxed) { Err(Fail::Stopped) } else { Ok(()) }
+}
 
 /// Błąd systemu prostymi słowami, z nazwą pliku i programem, który go trzyma.
 pub fn why(e: &io::Error, path: &str) -> String {
@@ -44,7 +54,8 @@ fn bad(e: io::Error, p: &Path) -> Fail { Fail::Msg(why(&e, &p.to_string_lossy())
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum K { Dir, File, /// true: dowiązanie do folderu
     Link(bool) }
-pub struct Ent { pub rel: PathBuf, pub kind: K, pub size: u64, mtime: u64, meta: Metadata, link: Vec<u8> }
+pub struct Ent { pub rel: PathBuf, pub kind: K, pub size: u64, mtime: u64, meta: Metadata, link: Vec<u8>, /// strumienie, których nie przeniesie zwykłe kopiowanie
+    ads: Vec<(OsString, u64)> }
 impl Ent { fn at(&self, root: &Path) -> PathBuf { if self.rel.as_os_str().is_empty() { root.into() } else { root.join(&self.rel) } } }
 const SYMLINK: [u8; 4] = [0x0c, 0, 0, 0xa0];
 
@@ -52,7 +63,7 @@ const SYMLINK: [u8; 4] = [0x0c, 0, 0, 0xa0];
 pub fn list(root: &Path, p: &Exec) -> Res<Vec<Ent>> {
     let (mut out, mut st) = (vec![], vec![PathBuf::new()]);
     while let Some(rel) = st.pop() {
-        if p.stop.load(Relaxed) { return Err(Fail::Stopped) }
+        wait(p)?;
         let at = if rel.as_os_str().is_empty() { root.to_path_buf() } else { root.join(&rel) };
         let fail = |e| bad(e, &at);
         let meta = fs::symlink_metadata(&at).map_err(fail)?;
@@ -70,7 +81,7 @@ pub fn list(root: &Path, p: &Exec) -> Res<Vec<Ent>> {
         } else {
             (size, mtime) = (meta.len(), meta.last_write_time());
         }
-        out.push(Ent { rel, kind, size, mtime, meta, link });
+        out.push(Ent { rel, kind, size, mtime, meta, link, ads: vec![] });
     }
     Ok(out)
 }
@@ -95,11 +106,12 @@ pub fn measure(path: &str) -> (u64, u64) {
     (b, n)
 }
 
-/// Zmiana nazwy z krótkim ponawianiem (antywirus i indeksowanie chwilowo trzymają świeże pliki).
-fn mv(a: &Path, b: &Path, tries: u32) -> io::Result<()> {
+/// Krótkie ponawianie (antywirus i indeksowanie chwilowo trzymają świeże pliki).
+fn mv(a: &Path, b: &Path, tries: u32) -> io::Result<()> { again(tries, || sys::rename(a, b)) }
+fn again(tries: u32, f: impl Fn() -> io::Result<()>) -> io::Result<()> {
     let mut n = 0;
     loop {
-        let r = sys::rename(a, b);
+        let r = f();
         n += 1;
         match &r { Err(e) if n < tries && matches!(e.raw_os_error(), Some(5 | 32 | 33)) => std::thread::sleep(Duration::from_millis(150)), _ => return r }
     }
@@ -155,17 +167,19 @@ fn scrapped(f: Fail, part: &Path) -> Fail {
     match (scrap(part), f) { (Some(n), Fail::Msg(m)) => Fail::Msg(format!("{m}. {n}")), (Some(n), _) => Fail::Msg(format!("Zatrzymano. {n}")), (_, f) => f }
 }
 
-fn copy_all(l: &[Ent], src: &Path, part: &Path, p: &Exec) -> Res<()> {
+fn copy_all(l: &[Ent], src: &Path, part: &Path, keep: bool, p: &Exec) -> Res<()> {
     for e in l {
-        if p.stop.load(Relaxed) { return Err(Fail::Stopped) }
+        wait(p)?;
         let (a, b) = (e.at(src), e.at(part));
         match e.kind {
             K::Dir => fs::create_dir(&b).map_err(|x| bad(x, &b))?,
             K::File => {
                 *p.current.lock().unwrap() = show(&a);
-                let r = sys::copy_file(&a, &b, &mut |n| { p.done.fetch_add(n, Relaxed); hook("bajty"); !p.stop.load(Relaxed) });
+                let r = sys::copy_file(&a, &b, &mut |n| { p.done.fetch_add(n, Relaxed); hook("bajty"); wait(p).is_ok() });
                 if p.stop.load(Relaxed) { return Err(Fail::Stopped) }
                 r.map_err(|x| bad(x, &a))?;
+                // oryginał zniknie, więc kopia nie może zostać tylko w pamięci podręcznej
+                if !keep { again(8, || sys::flush(&b)).map_err(|x| bad(x, &b))? }
                 sys::set_times(&b, &e.meta).map_err(|x| bad(x, &b))?;
                 p.files.fetch_add(1, Relaxed);
             }
@@ -185,6 +199,7 @@ fn copy_all(l: &[Ent], src: &Path, part: &Path, p: &Exec) -> Res<()> {
     // foldery na końcu: dopisywanie plików zmienia ich daty
     for e in l.iter().rev().filter(|e| e.kind == K::Dir) {
         let b = e.at(part);
+        for (n, _) in &e.ads { sys::copy_stream(&e.at(src), &b, n).map_err(|x| bad(x, &b))? }
         let a = e.meta.file_attributes() & 0x2027; // tylko do odczytu, ukryty, systemowy, archiwalny, bez indeksowania
         if a != 0 { let _ = sys::set_attrs(&b, a); }
         let _ = sys::set_times(&b, &e.meta);
@@ -202,7 +217,7 @@ fn same_bytes(a: &Path, b: &Path, size: u64, p: &Exec) -> Res<bool> {
     let y = &mut y[o..o + N];
     let mut at = 0u64;
     while at < size {
-        if p.stop.load(Relaxed) { return Err(Fail::Stopped) }
+        wait(p)?;
         let n = match fb.read(y) {
             Err(e) if at == 0 && e.raw_os_error() == Some(87) => { fb = plain().map_err(|x| bad(x, b))?; fb.read(y) }
             r => r,
@@ -244,6 +259,10 @@ pub fn transfer(src: &str, dst: &str, hash: bool, keep: bool, p: &Exec) -> Res<M
     if r.is_err() { drop_dirs(&made) }
     r
 }
+fn lost(at: &Path, ads: &[(OsString, u64)]) -> Fail {
+    let n = ads.iter().map(|x| x.0.to_string_lossy().trim_start_matches(':').trim_end_matches(":$DATA").to_string()).collect::<Vec<_>>().join(", ");
+    Fail::Msg(format!("dysk docelowy nie zachowa dodatkowych danych ({n}) zapisanych w: {}. Przenieś to na dysk NTFS", show(at)))
+}
 fn transfer_in(src: &str, dst: &str, hash: bool, keep: bool, p: &Exec) -> Res<Moved> {
     let (s, d) = (vp(src), vp(dst));
     if !keep {
@@ -255,23 +274,36 @@ fn transfer_in(src: &str, dst: &str, hash: bool, keep: bool, p: &Exec) -> Res<Mo
         }
     }
     *p.current.lock().unwrap() = format!("Liczenie plików: {src}");
-    let l = list(&s, p)?;
-    for e in &l {
+    let mut l = list(&s, p)?;
+    let up = standing(parent(dst).unwrap_or(dst));
+    let (ntfs, named) = vol_of(&up).and_then(|v| sys::fs_kind(&v.root)).unwrap_or((false, true));
+    #[cfg(test)]
+    let (ntfs, named) = if FAT.get() { (false, false) } else { (ntfs, named) };
+    for e in &mut l {
         let at = e.at(&s);
         if e.kind == K::File && e.meta.file_attributes() & 0x0044_1000 != 0 { return Err(format!("plik jest tylko w chmurze, najpierw pobierz go na dysk: {}", show(&at)).into()) }
         // lepiej dowiedzieć się o blokadzie przed kopiowaniem niż po godzinie
         if !keep { sys::probe(&at).map_err(|x| bad(x, &at))? }
+        // na NTFS strumienie plików kopiuje sam system, strumienie folderów zawsze my
+        if e.kind == K::Dir && (named || !keep) || e.kind == K::File && !ntfs && !keep {
+            e.ads = sys::streams(&at).map_err(|x| bad(x, &at))?;
+            if !named && !e.ads.is_empty() { return Err(lost(&at, &e.ads)) }
+        }
     }
     let (bytes, files) = sums(&l);
-    let up = standing(parent(dst).unwrap_or(dst));
     if let Some(free) = sys::free_space(&vp(&up)) { if free < bytes + l.len() as u64 * 1024 { return Err(format!("za mało miejsca na dysku docelowym: potrzeba {}, wolne {}", fmt_size(bytes), fmt_size(free)).into()) } }
     let part = free_name(dst, "pixtree-part");
 
     let work = || -> Res<()> {
-        copy_all(&l, &s, &part, p)?;
+        copy_all(&l, &s, &part, keep, p)?;
         hook("skopiowane");
         *p.current.lock().unwrap() = format!("Sprawdzanie kopii: {dst}");
         if let Some(x) = diff(&l, &list(&part, p)?, false) { return Err(format!("kopia różni się od oryginału: {x}").into()) }
+        for e in l.iter().filter(|e| !e.ads.is_empty()) {
+            let b = e.at(&part);
+            let got = sys::streams(&b).map_err(|x| bad(x, &b))?;
+            if !e.ads.iter().all(|x| got.contains(x)) { return Err(lost(&e.at(&s), &e.ads)) }
+        }
         if hash {
             for e in l.iter().filter(|e| e.kind == K::File) {
                 let a = e.at(&s);
@@ -323,6 +355,12 @@ pub fn destroy(path: &str, p: &Exec) -> Res<(u64, u64)> {
     if let Some(e) = del_listed(&old, &l) { return Err(format!("usunięto tylko część, reszta jest w {}: {e}", show(&old)).into()) }
     Ok(sums(&l))
 }
+/// Powód, dla którego Kosz tego nie przyjmie. Gdy brakuje miejsca, powłoka po cichu kasuje z niego najstarsze rzeczy.
+pub fn refuse(room: u64, cap: u64, used: Option<u64>) -> Option<String> {
+    if room >= cap { return Some(format!("nie zmieści się w Koszu ({}, a Kosz mieści {}). Usuń na stałe, jeśli na pewno tego chcesz", fmt_size(room), fmt_size(cap))) }
+    let Some(used) = used else { return Some("nie mogę sprawdzić, ile miejsca zostało w Koszu. Opróżnij Kosz albo usuń na stałe, jeśli na pewno tego chcesz".into()) };
+    (used.saturating_add(room) >= cap).then(|| format!("nie zmieści się w Koszu ({}, a w Koszu zajęte jest {} z {}). Opróżnij Kosz albo usuń na stałe, jeśli na pewno tego chcesz", fmt_size(room), fmt_size(used), fmt_size(cap)))
+}
 /// Do Kosza; nigdy po cichu na stałe.
 pub fn bin(path: &str, p: &Exec) -> Res<(u64, u64)> {
     let l = doomed(&vp(path), p)?;
@@ -331,8 +369,14 @@ pub fn bin(path: &str, p: &Exec) -> Res<(u64, u64)> {
     let room = l.iter().map(|e| e.size.next_multiple_of(4096) + 4096).sum::<u64>() / 100 * 102;
     let v = parent(path).and_then(vol_of).ok_or(format!("nie mogę rozpoznać dysku: {path}"))?;
     let cap = sys::bin_capacity(&v).ok_or(format!("dysk {} nie ma Kosza. Usuń na stałe, jeśli na pewno tego chcesz: {path}", v.root))?;
-    if room >= cap { return Err(format!("nie zmieści się w Koszu ({}, a Kosz mieści {}). Usuń na stałe, jeśli na pewno tego chcesz: {path}", fmt_size(size), fmt_size(cap)).into()) }
     if path.encode_utf16().count() >= 260 { return Err(format!("ścieżka jest za długa dla Kosza: {path}").into()) }
+    // zajętość Kosza: odczyt trwa przy pełnym Koszu, więc pamiętamy go chwilę i doliczamy własne elementy; blokada, bo paczek może być kilka naraz
+    static USED: Mutex<BTreeMap<String, (Instant, u64)>> = Mutex::new(BTreeMap::new());
+    let mut m = USED.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut at, mut used) = m.get(&v.id).filter(|x| x.0.elapsed() < Duration::from_secs(5)).map_or((Instant::now(), None), |x| (x.0, Some(x.1)));
+    if refuse(room, cap, used).is_some() { (at, used) = (Instant::now(), sys::bin_used(&v)) }
+    if let Some(w) = refuse(room, cap, used) { return Err(format!("{w}: {path}").into()) }
+    m.insert(v.id, (at, used.unwrap_or(0) + room));
     sys::to_bin(path).map_err(|e| match e {
         sys::BinErr::Refused => format!("Windows nie może dać tego do Kosza, nic nie usunięto: {path}"),
         sys::BinErr::Gone => format!("zniknęło, ale Windows nie potwierdził, że trafiło do Kosza: {path}"),
@@ -341,17 +385,24 @@ pub fn bin(path: &str, p: &Exec) -> Res<(u64, u64)> {
     Ok((size, files))
 }
 
-fn each(paths: &[String], who: &str, forever: bool) -> Result<(), String> {
+fn each(paths: &[String], who: &str, forever: bool) -> Removed {
+    let mut b = Book::new(who);
+    let err = each_in(paths, &mut b, forever).err();
+    // brak odpowiedzi dysku to nie to samo co brak pliku
+    let gone = |p: &String| clean(p).is_ok_and(|c| exists(&c[..3]) && fs::symlink_metadata(vp(&c)).is_err_and(|e| e.kind() == io::ErrorKind::NotFound));
+    Removed { gone: paths.iter().map(gone).collect(), id: b.id(), err }
+}
+fn each_in(paths: &[String], b: &mut Book, forever: bool) -> Result<(), String> {
+    let mut keys = HashSet::new();
     let mut v: Vec<String> = vec![];
     for p in paths {
         let c = clean(p)?;
         if let Some(w) = protected(&c, &[]) { return Err(format!("Nie można usunąć {c}: {w}")) }
         if !exists(&c) { return Err(format!("Nie ma już: {c}")) }
-        if !v.iter().any(|x| norm(x) == norm(&c)) { v.push(c) }
+        if keys.insert(norm(&c)) { v.push(c) }
     }
-    let all = v.clone();
-    v.retain(|p| !all.iter().any(|q| norm(p) != norm(q) && inside(p, q)));
-    let (p, mut b, mut errs) = (Exec::default(), Book::new(who), vec![]);
+    v.retain(|p| !ups(&norm(p)).any(|u| keys.contains(u)));
+    let (p, mut errs) = (Exec::default(), vec![]);
     for x in &v {
         match if forever { destroy(x, &p) } else { bin(x, &p) } {
             Ok((n, _)) => b.add(x, "", n, if forever { Undo::Impossible } else { Undo::Restore(vec![x.clone()]) }, if forever { n } else { 0 }),
@@ -363,8 +414,8 @@ fn each(paths: &[String], who: &str, forever: bool) -> Result<(), String> {
     errs.extend(b.flush());
     if errs.is_empty() { Ok(()) } else { Err(errs.join("\n")) }
 }
-pub fn recycle(paths: &[String], who: &str) -> Result<(), String> { each(paths, who, false) }
-pub fn delete_forever(paths: &[String], who: &str) -> Result<(), String> { each(paths, who, true) }
+pub fn recycle(paths: &[String], who: &str) -> Removed { each(paths, who, false) }
+pub fn delete_forever(paths: &[String], who: &str) -> Removed { each(paths, who, true) }
 
 /// Najpierw kopia, potem sprawdzenie, dopiero potem usunięcie oryginału. Błąd jednej operacji nie przerywa reszty.
 pub fn execute(plan: &Plan, o: Opts, p: &Exec) -> Report {
@@ -375,6 +426,7 @@ pub fn execute(plan: &Plan, o: Opts, p: &Exec) -> Report {
     let set = |i: usize, s: Status| p.status.lock().unwrap()[i] = s;
     *p.status.lock().unwrap() = vec![Status::Waiting; n];
     *p.current.lock().unwrap() = "Sprawdzanie planu".into();
+    let _busy = BUSY.read().unwrap_or_else(|e| e.into_inner()); // czeka na koniec cofania
     for c in [&p.total, &p.done, &p.files, &p.errors] { c.store(0, Relaxed) }
     let g = graph(ops);
     let mut broken: Vec<Option<String>> = vec![None; n];
@@ -385,22 +437,21 @@ pub fn execute(plan: &Plan, o: Opts, p: &Exec) -> Report {
         rep.failed.push((ops[i].src.clone(), m.clone()));
         set(i, Status::Failed(m));
     };
-    let weight: Vec<u64> = ops.iter().enumerate().map(|(i, o)| {
-        if broken[i].is_some() || p.stop.load(Relaxed) { return 0 }
+    let weight: Vec<(u64, u64)> = ops.iter().enumerate().map(|(i, o)| {
+        if broken[i].is_some() || p.stop.load(Relaxed) { return (0, 0) }
         match o.kind {
-            Kind::NewDir => 0,
-            Kind::Move | Kind::Rename if matches!((vol_of(&o.src), vol_of(&o.dst)), (Some(a), Some(b)) if a.id == b.id) => 0,
-            _ => measure(&o.src).0,
+            Kind::NewDir => (0, 0),
+            Kind::Move | Kind::Rename if matches!((vol_of(&o.src), vol_of(&o.dst)), (Some(a), Some(b)) if a.id == b.id) => (0, 0),
+            _ => measure(&o.src),
         }
     }).collect();
-    p.total.store(weight.iter().sum(), Relaxed);
+    p.total.store(weight.iter().map(|w| w.0).sum(), Relaxed);
     let (mut ok, mut went): (HashSet<usize>, Vec<(String, String)>) = Default::default();
     let mut books: Vec<Book> = (0..4).map(|_| Book::new("Ty")).collect(); // kopie i foldery, usunięte na stałe, Kosz, przeniesienia
     for (i, b) in broken.iter().enumerate() { if let Some(m) = b { fail(i, m.clone(), &mut rep) } }
     for &i in g.order.iter().filter(|&&i| broken[i].is_none()) {
         if p.pause.load(Relaxed) { *p.current.lock().unwrap() = "Pauza".into() }
-        while p.pause.load(Relaxed) && !p.stop.load(Relaxed) { std::thread::sleep(Duration::from_millis(50)) }
-        if p.stop.load(Relaxed) { break }
+        if wait(p).is_err() { break }
         if let Some(&j) = g.hard[i].iter().find(|j| !ok.contains(j)) { fail(i, format!("pominięto {}, bo nie udała się wcześniejsza operacja na {}", ops[i].src, ops[j].src), &mut rep); continue }
         set(i, Status::Running);
         // gdzie źródło jest teraz, po już wykonanych przeniesieniach
@@ -408,6 +459,7 @@ pub fn execute(plan: &Plan, o: Opts, p: &Exec) -> Report {
         let Op { kind, dst, .. } = &ops[i];
         *p.current.lock().unwrap() = src.clone();
         let base = p.done.load(Relaxed);
+        if *kind != Kind::Delete && weight[i] != (0, 0) { for b in &mut books { if let Some(e) = b.ahead(weight[i]) { say(e, true) } } }
         hook("operacja");
         let guard = |path: &str| protected(path, &[]).map_or(Ok(()), |w| Err(Fail::Msg(format!("miejsce chronione, {w}: {path}"))));
         // (opis, bajty, pliki do doliczenia, zwolnione miejsce)
@@ -438,7 +490,7 @@ pub fn execute(plan: &Plan, o: Opts, p: &Exec) -> Report {
                 Ok((format!("{}: {src} -> {dst}", if keep { "Skopiowano" } else { "Przeniesiono" }), m.bytes, if m.cross || keep { 0 } else { m.files }, freed))
             }
         })();
-        let mut real = weight[i];
+        let mut real = weight[i].0;
         match r {
             Ok((t, b, f, freed)) => {
                 rep.done += 1;
@@ -454,7 +506,7 @@ pub fn execute(plan: &Plan, o: Opts, p: &Exec) -> Report {
         }
         // rozmiary mogły się zmienić od początku (np. usunięty wcześniej podfolder)
         p.total.fetch_add(real, Relaxed);
-        p.total.fetch_sub(weight[i], Relaxed);
+        p.total.fetch_sub(weight[i].0, Relaxed);
         p.done.store(base + real, Relaxed);
         for b in &mut books { if let Some(e) = b.tick() { say(e, true) } }
     }

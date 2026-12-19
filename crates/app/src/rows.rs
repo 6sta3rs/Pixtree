@@ -192,7 +192,9 @@ pub struct Row {
 }
 pub struct Cx<'a> { pub trees: &'a Trees, pub ov: &'a Overlay, pub plan: &'a Plan }
 #[derive(Default)]
-pub struct Hits { pub ids: HashSet<(u8, Id)>, pub up: HashSet<(u8, Id)>, pub list: Vec<(u8, Id)>, pub prot: HashMap<(u8, Id), String>, pub size: u64 }
+pub struct Hits { pub ids: HashSet<(u8, Id)>, pub up: HashSet<(u8, Id)>, pub list: Vec<(u8, Id)>, pub prot: HashMap<(u8, Id), String>, pub size: u64,
+    /// foldery do rozwinięcia, od tych z największymi trafieniami; suma chronionych; ile niechronionych na dysku
+    pub show: Vec<(u8, Id)>, pub prot_size: u64, pub free: HashMap<u8, usize> }
 
 impl<'a> Cx<'a> {
     pub fn tree(&self, d: u8) -> &'a Tree { self.trees[d as usize].as_ref().expect("wiersz bez drzewa") }
@@ -228,7 +230,14 @@ impl<'a> Cx<'a> {
     pub fn exists(&self, k: Key) -> bool {
         match k.1 {
             RKey::Virt(h) => self.ov.virt.contains_key(&h),
-            _ => { let (d, i) = self.real(k).unwrap(); self.trees.get(d as usize).and_then(|t| t.as_ref()).is_some_and(|t| (i as usize) < t.nodes.len() && !t.get(i).is_gone()) }
+            _ => {
+                let (d, i) = self.real(k).unwrap();
+                let Some(t) = self.trees.get(d as usize).and_then(|t| t.as_ref()).filter(|t| (i as usize) < t.nodes.len() && !t.get(i).is_gone()) else { return false };
+                // duch istnieje tylko wewnątrz czegoś, co plan gdzieś przenosi
+                let RKey::Ghost(..) = k.1 else { return true };
+                let mut p = i;
+                loop { if self.ov.place.contains_key(&(d, p)) { return true } if p == ROOT { return false } p = t.get(p).parent }
+            }
         }
     }
     /// Ścieżka wiersza; dla miejsc z planu ścieżka docelowa.
@@ -252,6 +261,7 @@ impl<'a> Cx<'a> {
         match k.1 {
             RKey::Real(ROOT) => None,
             RKey::Real(i) => Some((k.0, RKey::Real(self.tree(k.0).get(i).parent))),
+            RKey::Ghost(_, ROOT) => None,
             RKey::Ghost(d, i) => {
                 let p = self.tree(d).get(i).parent;
                 Some((k.0, self.ov.place.get(&(d, p)).map_or(RKey::Ghost(d, p), |h| RKey::Virt(*h))))

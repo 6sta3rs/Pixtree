@@ -1,4 +1,4 @@
-//! cargo run --release -p px-scan --example scan -- C:\ [fast]
+//! cargo run --release -p px-scan --example scan -- C:\ [fast [only]]
 use px_core::*;
 use px_scan::*;
 use std::{collections::BTreeMap, sync::atomic::Ordering::Relaxed};
@@ -30,7 +30,11 @@ fn main() {
     println!("dyski: {:?}, administrator: {}", t0.elapsed(), is_admin());
     let fast = (a.get(1).map(|s| s.as_str()) == Some("fast")).then(|| run(root, Mode::Fast));
     if let Some(Err(e)) = &fast { println!("Fast: {e}") }
+    if a.len() > 2 { return }
     let n = match run(root, Mode::Normal) { Ok(t) => t, Err(e) => return println!("Normal: {e}") };
+    let p = Progress::default();
+    let t0 = std::time::Instant::now();
+    match update(&n, &p) { None => println!("Odświeżenie: trzeba pełnego skanu"), Some(Err(e)) => println!("{e}"), Some(Ok(u)) => println!("\n== Odświeżenie: {:.2?}, {} plików, {} B", t0.elapsed(), fmt_num(u.get(ROOT).files as u64), u.get(ROOT).size) }
     if let Some(Ok(f)) = fast {
         let mut m: BTreeMap<String, [(u64, u64, u32); 2]> = BTreeMap::new();
         for (i, t) in [&f, &n].into_iter().enumerate() {

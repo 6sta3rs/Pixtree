@@ -67,6 +67,12 @@ pub fn full_path(p: &str) -> Result<String, String> {
     let s = s.trim_end_matches('\\');
     Ok(if s.ends_with(':') { format!("{}\\", s.to_uppercase()) } else { s.into() })
 }
+/// Numer rekordu NTFS folderu.
+pub fn record(path: &str) -> Option<u32> {
+    let h = open(path, 0, FILE_FLAG_BACKUP_SEMANTICS)?;
+    let mut i: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    (unsafe { GetFileInformationByHandle(h.0, &mut i) } != 0 && i.nFileIndexHigh & 0xFFFF == 0).then_some(i.nFileIndexLow)
+}
 /// Korzeń woluminu, na którym leży ścieżka.
 pub fn volume_of(path: &str) -> String {
     let mut b = vec![0u16; path.len() + 300];

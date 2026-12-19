@@ -126,6 +126,7 @@ pub fn cells(p: &Painter, x: f32, cy: f32, from: usize, to: usize, c: Color32, h
 }
 /// Pasek z kratek: wypełnione `c`, reszta ciemna.
 pub fn bar(p: &Painter, x: f32, cy: f32, f: f32, c: Color32, n: usize, hh: f32) {
+    if n == 0 { return }
     let k = if f <= 0.0 || !f.is_finite() { 0 } else { ((f * n as f32).round() as usize).clamp(1, n) };
     cells(p, x, cy, 0, k, c, hh);
     cells(p, x, cy, k, n, OFF, hh);

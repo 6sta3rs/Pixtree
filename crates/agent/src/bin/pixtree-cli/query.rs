@@ -45,6 +45,8 @@ impl Store {
 
 /// Szybki skan tylko dla całego dysku i z uprawnieniami; gdy się nie uda, zwykły.
 pub fn scan(root: &str, p: &Progress) -> Result<Tree, String> {
+    // zapisany skan + dziennik zmian NTFS: zwykle poniżej paru sekund zamiast pełnego skanu
+    if let Some(Ok(t)) = px_core::Tree::load(&px_core::store::snapshot_path(root)).ok().filter(|t| norm(&t.root) == norm(root)).and_then(|t| px_scan::update(&t, p)) { return Ok(t) }
     if norm(root).len() == 2 && px_scan::is_admin() {
         if let Ok(t) = px_scan::scan(root, Mode::Fast, p) { return Ok(t) }
         if p.cancel.load(std::sync::atomic::Ordering::Relaxed) { return Err("przerwano".into()) }

@@ -47,7 +47,8 @@ pub enum Status { Waiting, Running, Done, Failed(String), Skipped }
 #[derive(Default)]
 pub struct Exec {
     pub total: AtomicU64, pub done: AtomicU64, pub files: AtomicU64, pub errors: AtomicU64,
-    pub pause: AtomicBool, /// po bieżącej operacji; trwające kopiowanie jest przerywane i sprzątane
+    /// działa też w trakcie kopiowania i porównywania
+    pub pause: AtomicBool, /// trwające kopiowanie jest przerywane i sprzątane
     pub stop: AtomicBool,
     pub current: Mutex<String>, pub status: Mutex<Vec<Status>>,
     /// (godzina HH:MM:SS, tekst, czy błąd)
@@ -55,6 +56,12 @@ pub struct Exec {
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Report { pub done: usize, pub failed: Vec<(String, String)>, pub freed: u64, pub secs: f32 }
+
+/// Wynik `recycle` i `delete_forever`, prawdziwy także po częściowym niepowodzeniu.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Removed { /// dla każdej podanej ścieżki: czy naprawdę już jej nie ma
+    pub gone: Vec<bool>, /// wpis w historii, jeśli jest co cofnąć
+    pub id: Option<u64>, pub err: Option<String> }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Entry { pub id: u64, /// sekundy od 1970

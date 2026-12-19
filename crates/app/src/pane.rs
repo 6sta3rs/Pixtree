@@ -528,6 +528,7 @@ pub fn keys(a: &mut App, ctx: &egui::Context) {
     let m = |c, s, al| Modifiers { command: c, ctrl: c, shift: s, alt: al, ..Default::default() };
     let hit = |md: Modifiers, k: K| ctx.input_mut(|i| i.consume_key(md, k));
     if hit(m(true, false, false), K::F) { a.qfocus = true; if a.page != Page::Types { a.page = Page::Tree } }
+    if a.edit.is_some() && !typing && hit(Modifiers::NONE, K::Escape) { a.edit = None }
     if a.edit.is_some() || a.menu.is_some() { return }
     for (md, k, c) in [(m(true, false, false), K::O, Cmd::PickDialog(Pick::Scan)), (m(true, false, false), K::P, Cmd::Page(Page::Review)), (m(true, false, false), K::B, Cmd::Page(Page::Bench)), (m(true, false, false), K::H, Cmd::Page(Page::History)), (m(false, false, false), K::F5, Cmd::ScanShown(None)), (m(false, false, false), K::F11, Cmd::MapFull), (m(true, false, false), K::Num1, Cmd::Page(Page::Tree)), (m(true, false, false), K::Num2, Cmd::Columns), (m(true, false, false), K::Num3, Cmd::Page(Page::Struct)), (m(true, false, false), K::Num4, Cmd::Page(Page::Types))] { if hit(md, k) { a.cmds.push(c) } }
     if hit(Modifiers::NONE, K::Escape) {
@@ -542,15 +543,17 @@ pub fn keys(a: &mut App, ctx: &egui::Context) {
     if typing { return }
     if hit(m(true, false, false), K::Z) { a.cmds.push(Cmd::Undo) }
     if !matches!(a.page, Page::Tree | Page::Struct) { return }
-    for (md, k, c) in [(m(true, false, false), K::E, Cmd::Explorer), (m(true, false, false), K::T, Cmd::Terminal), (m(true, true, false), K::C, Cmd::CopyPath), (m(false, false, true), K::Enter, Cmd::Props), (m(false, false, false), K::F6, Cmd::PickDialog(Pick::Move)), (m(false, false, false), K::F2, Cmd::Rename), (m(true, false, false), K::N, Cmd::NewDir(None)), (m(true, false, false), K::W, Cmd::Toggle(a.cur())), (m(false, false, false), K::P, Cmd::PlanDel)] { if hit(md, k) { a.cmds.push(c) } }
+    for (md, k, c) in [(m(true, false, false), K::E, Cmd::Explorer), (m(true, false, false), K::T, Cmd::Terminal), (m(true, true, false), K::C, Cmd::CopyPath), (m(false, false, true), K::Enter, Cmd::Props)] { if hit(md, k) { a.cmds.push(c) } }
+    // panel TERAZ w Strukturze jest tylko do oglądania
+    if a.focus != ST_L { for (md, k, c) in [(m(false, false, false), K::F6, Cmd::PickDialog(Pick::Move)), (m(false, false, false), K::F2, Cmd::Rename), (m(true, false, false), K::N, Cmd::NewDir(None)), (m(true, false, false), K::W, Cmd::Toggle(a.cur())), (m(false, false, false), K::P, Cmd::PlanDel)] { if hit(md, k) { a.cmds.push(c) } } }
     // ctrl+c dociera jako zdarzenie kopiowania
     if ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy))) && !a.targets().is_empty() { a.cmds.push(Cmd::CopyPath) }
     if hit(Modifiers::NONE, K::M) { let t = a.active_real(); if a.s.map_open || t.is_none() { a.cmds.push(Cmd::Map) } else if let Some((d, i)) = t { a.cmds.push(Cmd::MapZoom(d, i)) } }
     let f = a.focus;
     let del = ctx.input_mut(|i| (i.consume_key(Modifiers::SHIFT, K::Delete), i.consume_key(Modifiers::NONE, K::Delete)));
     if f != ST_L {
-        if del.0 && !a.reals().is_empty() { let k = a.targets()[0]; let v = &a.views[&f]; let at = pos2(v.rect.0.left() + 180.0, v.pos.get(&k).copied().unwrap_or(200.0)); let mut x = menu::row_menu(a, k, at, false); x.items.retain(|i| matches!(i, menu::Item::Act(a) if a.danger)); x.confirm = true; a.menu = Some(x) }
-        if del.1 { a.cmds.push(if a.s.del_key == 1 || f == ST_R { Cmd::PlanDel } else { Cmd::Recycle }) }
+        if del.0 && a.chosen() && !a.deleting && !a.targets().is_empty() && a.targets().iter().all(|k| matches!(k.1, RKey::Real(_)) && k.1 != RKey::Real(ROOT)) { let k = a.targets()[0]; let v = &a.views[&f]; let at = pos2(v.rect.0.left() + 180.0, v.pos.get(&k).copied().unwrap_or(200.0)); let mut x = menu::row_menu(a, k, at, false); x.items.retain(|i| matches!(i, menu::Item::Act(a) if a.danger)); x.confirm = true; a.menu = Some(x) }
+        if del.1 && !a.deleting { a.cmds.push(if a.s.del_key == 1 || f == ST_R { Cmd::PlanDel } else { Cmd::Recycle }) }
     }
     if a.map_full { if hit(Modifiers::NONE, K::Backspace) { a.cmds.push(Cmd::MapUp) } return }
     if !a.views.contains_key(&f) { return }

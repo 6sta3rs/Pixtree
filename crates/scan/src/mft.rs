@@ -172,7 +172,8 @@ impl Extents {
 }
 
 /// Gdzie leży $MFT: z rekordu 0, a gdy tabela jest mocno pofragmentowana, także z jego listy atrybutów.
-fn mft_extents(g: &Geometry, pread: &Pread) -> Option<Extents> {
+/// Druga część wyniku: bitmapa zajętych rekordów (pusta, gdy nie da się jej prosto odczytać).
+fn mft_extents(g: &Geometry, pread: &Pread) -> Option<(Extents, Vec<u8>)> {
     let unit = g.cluster.max(4096) as usize;
     let mut b = Buf::new(unit.max(g.record));
     pread(g.mft_lcn.checked_mul(g.cluster)?, b.bytes()).ok()?;
@@ -181,17 +182,11 @@ fn mft_extents(g: &Geometry, pread: &Pread) -> Option<Extents> {
     let data = |r: &[u8], vcn: u64| attrs(r).find(|(t, a)| *t == 0x80 && a[8] != 0 && a[9] == 0 && u64_at(a, 16) == Some(vcn)).and_then(|(_, a)| runs(a));
     let mut x = Extents::default();
     x.add(data(r0, 0)?, g.cluster)?;
-    let Some((_, a)) = attrs(r0).find(|(t, _)| *t == 0x20) else { return Some(x) };
+    let bits = attrs(r0).find(|(t, a)| *t == 0xB0 && a[8] != 0).and_then(|(_, a)| load(a, g, pread, 1 << 26)).unwrap_or_default();
+    let Some((_, a)) = attrs(r0).find(|(t, _)| *t == 0x20) else { return Some((x, bits)) };
     let list = match resident(a) {
         Some(v) => v.to_vec(),
-        None => {
-            let mut e = Extents::default();
-            e.add(runs(a)?, g.cluster)?;
-            let n = u64_at(a, 48)?.min(1 << 20) as usize;
-            let mut l = Buf::new(n.next_multiple_of(unit));
-            e.read(0, l.bytes(), pread).ok()?;
-            l.bytes()[..n].to_vec()
-        }
+        None => load(a, g, pread, 1 << 20)?,
     };
     let (mut parts, mut o) = (vec![], 0);
     while let (Some(t), Some(n)) = (u32_at(&list, o), u16_at(&list, o + 4)) {
@@ -212,7 +207,33 @@ fn mft_extents(g: &Geometry, pread: &Pread) -> Option<Extents> {
         fixup(r)?;
         x.add(data(r, vcn)?, g.cluster)?;
     }
-    Some(x)
+    Some((x, bits))
+}
+/// Treść małego atrybutu leżącego poza rekordem.
+fn load(a: &[u8], g: &Geometry, pread: &Pread, max: u64) -> Option<Vec<u8>> {
+    let mut e = Extents::default();
+    e.add(runs(a)?, g.cluster)?;
+    let n = u64_at(a, 48).filter(|&n| n <= max.min(e.len()))? as usize;
+    let mut l = Buf::new(n.next_multiple_of(g.cluster.max(4096) as usize));
+    e.read(0, l.bytes(), pread).ok()?;
+    Some(l.bytes()[..n].to_vec())
+}
+/// Kawałki tabeli do przeczytania: (bajt, długość). Pomija miejsca bez żadnego zajętego rekordu.
+fn jobs(bits: &[u8], record: usize, unit: u64, len: u64) -> Vec<(u64, u64)> {
+    let block = (record as u64 * 8).max(unit).max(64 << 10); // tyle bajtów tabeli opisuje całkowita liczba bajtów bitmapy
+    let step = (block / record as u64 / 8) as usize;
+    let mut v: Vec<(u64, u64)> = vec![];
+    for i in 0..len.div_ceil(block) {
+        // brak bitmapy albo za krótka: czytamy wszystko
+        if bits.get(i as usize * step..(i as usize + 1) * step).is_some_and(|b| b.iter().all(|&x| x == 0)) { continue }
+        let (at, n) = (i * block, block.min(len - i * block));
+        match v.last_mut() {
+            // krótką przerwę taniej przeczytać niż przeskoczyć
+            Some(l) if at - (l.0 + l.1) <= 256 << 10 && at + n - l.0 <= CHUNK as u64 => l.1 = at + n - l.0,
+            _ => v.push((at, n)),
+        }
+    }
+    v
 }
 
 // --- składanie drzewa ---
@@ -302,7 +323,9 @@ impl Acc {
                 lost.push(i);
             }
         }
-        drop((seen, node));
+        drop(seen);
+        let dirs: Vec<(u32, Id)> = node.iter().enumerate().filter(|&(i, &d)| d != NONE && i >= 16 || i == ROOT_REC).map(|(i, &d)| (i as u32, if i == ROOT_REC { ROOT } else { d })).collect();
+        drop(node);
         if !lost.is_empty() {
             let o = b.push(ROOT, "$Orphans", 0, 0, 0, DIR);
             for i in lost { b.node_mut(i).parent = o }
@@ -319,16 +342,22 @@ impl Acc {
             (x.size, x.alloc) = s;
         }
         for i in 0..b.len() as Id { let x = b.node_mut(i); if x.is_dir() { x.size = 0 } }
-        b.finish(root)
+        let mut t = b.finish(root);
+        t.dirs = dirs;
+        t.dirs.retain(|d| t.nodes[d.1 as usize].flags & px_core::LINK == 0);
+        t.dirs.shrink_to_fit();
+        t
     }
 }
 
 /// Całość na dowolnym źródle bajtów (wolumin albo obraz w testach).
 fn build(root: &str, g: &Geometry, pread: &Pread, p: &Progress) -> Result<Tree, String> {
     if !matches!(g.record, 512..=65536) || !g.record.is_power_of_two() || !g.cluster.is_power_of_two() || g.cluster < 512 { return Err(BAD.into()) }
-    let ext = mft_extents(g, pread).ok_or(BAD)?;
+    let (ext, bits) = mft_extents(g, pread).ok_or(BAD)?;
     let len = g.mft_len.min(ext.len());
     let records = (len / g.record as u64).min(META as u64) as usize;
+    let jobs = jobs(&bits, g.record, g.cluster.max(4096), len);
+    drop(bits);
     let acc = Mutex::new(Acc::new(records));
     let (next, stop, err) = (AtomicU64::new(0), AtomicBool::new(false), Mutex::new(None));
     std::thread::scope(|s| {
@@ -337,9 +366,9 @@ fn build(root: &str, g: &Geometry, pread: &Pread, p: &Progress) -> Result<Tree, 
                 let mut buf = Buf::new(CHUNK);
                 let mut list = Vec::with_capacity(CHUNK / g.record);
                 while !stop.load(Relaxed) && !p.cancel.load(Relaxed) {
-                    let at = next.fetch_add(CHUNK as u64, Relaxed);
-                    if at >= len { return }
-                    let n = (len - at).min(CHUNK as u64) as usize;
+                    let j = next.fetch_add(1, Relaxed) as usize;
+                    let Some(&(at, n)) = jobs.get(j) else { return };
+                    let n = n as usize;
                     let b = &mut buf.bytes()[..n.next_multiple_of(g.cluster.max(4096) as usize)];
                     if let Err(e) = ext.read(at, b, pread) { *err.lock().unwrap() = Some(e); stop.store(true, Relaxed); return }
                     let first = (at / g.record as u64) as usize;
@@ -349,7 +378,7 @@ fn build(root: &str, g: &Geometry, pread: &Pread, p: &Progress) -> Result<Tree, 
                     drop(a);
                     p.files.fetch_add(f, Relaxed);
                     p.bytes.fetch_add(by, Relaxed);
-                    *p.current.lock().unwrap() = format!("Czytam spis plików: {}%", (at + n as u64) * 100 / len);
+                    *p.current.lock().unwrap() = format!("Czytam spis plików: {}%", (j + 1) * 100 / jobs.len());
                 }
             });
         }
@@ -484,6 +513,18 @@ mod t {
         for n in 0..1024 { assert!(parse(&mut ok[..n].to_vec()).is_none()) }
     }
     #[test]
+    fn empty_parts_are_skipped() {
+        let mb = 1 << 20;
+        let mut bits = vec![0u8; 16 << 10]; // 128 tys. rekordów po 1 KB = 128 MB tabeli
+        bits[0] = 1;
+        bits[10 << 10] = 8; // rekord w 80. megabajcie
+        assert_eq!(jobs(&bits, 1024, 4096, 128 * mb), [(0, 64 << 10), (80 * mb, 64 << 10)]);
+        let all = |v: Vec<(u64, u64)>| v.iter().fold(0, |at, j| { assert!(j.0 == at && j.1 <= CHUNK as u64); at + j.1 });
+        assert_eq!(all(jobs(&[], 1024, 4096, 9 * mb + 4096)), 9 * mb + 4096);
+        assert_eq!(all(jobs(&bits[..0], 4096, 65536, 9 * mb)), 9 * mb);
+        assert_eq!(all(jobs(&[255; 8 << 10], 1024, 4096, 70 * mb)), 70 * mb); // końcówki bez bitmapy nie wolno zgubić
+    }
+    #[test]
     fn data_runs() {
         let r = |b: &[u8]| runs(&nonres(0x80, "", 0, 0, 0, None, b));
         assert_eq!(r(&[0x21, 0x18, 0x34, 0x56, 0x11, 4, 0xF0, 0x01, 9]), Some(vec![(0x18, Some(0x5634)), (4, Some(0x5624)), (9, None)]));
@@ -550,6 +591,43 @@ mod t {
         assert_eq!((p.files.load(Relaxed), p.bytes.load(Relaxed)), (files as u64, r.alloc));
         p.cancel.store(true, Relaxed);
         assert_eq!(run(&image(), &p).err().unwrap(), STOP);
+    }
+    /// Sam koszt procesora przy 4 mln rekordów: cargo test --release -p px-scan -- --ignored --nocapture cpu
+    #[test]
+    #[ignore]
+    fn cpu() {
+        const N: u64 = 4 << 20;
+        let root = mref(5, 5);
+        let tpl = |dir: bool, multi: bool| {
+            let mut a = vec![std_info(0x20), fname(root, 2, "ABCDEF~1.TXT"), fname(root, 1, "nazwa-pliku-00000000.json")];
+            if multi { a.push(res(0x20, "", &list_entry(0x30, 0, 1))) }
+            if !dir { a.push(nonres(0x80, "", 0, 5000, 8192, None, &[0x11, 1, 1])) }
+            rec(1, if dir { 3 } else { 1 }, 0, &a)
+        };
+        let t = [tpl(false, false), tpl(true, false), tpl(false, true)];
+        let find = |r: &[u8], x: &[u8]| r.windows(x.len()).enumerate().filter(|w| w.1 == x).map(|w| w.0).collect::<Vec<_>>();
+        let zeros: Vec<u8> = "00000000".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let at: Vec<_> = t.iter().map(|r| (find(r, &root.to_le_bytes()), find(r, &zeros)[0])).collect();
+        let mut r0 = rec(1, 1, 0, &[fname(root, 3, "$MFT"), nonres(0x80, "", 0, N << 10, N << 10, None, &[0x33, 0, 0, 0x10, 0, 0, 0x10])]);
+        r0[40] = 0;
+        let g = Geometry { cluster: 4096, record: 1024, mft_lcn: 0x10_0000, mft_len: N << 10 };
+        let p = Progress::default();
+        let t0 = std::time::Instant::now();
+        let x = build("C:\\", &g, &|o, b| {
+            let first = (o - (0x10_0000 << 12)) / 1024;
+            for (i, r) in b.chunks_exact_mut(1024).enumerate() {
+                let no = first + i as u64;
+                if no == 0 { r.copy_from_slice(&r0); continue }
+                if no == 5 { r.copy_from_slice(&rec(5, 3, 0, &[fname(root, 3, ".")])); continue }
+                let k = if no % 8 == 0 { 1 } else if no % 7 == 0 { 2 } else { 0 };
+                r.copy_from_slice(&t[k]);
+                let parent = if no < 4096 { root } else { mref((no.wrapping_mul(2_654_435_761) % no) / 8 * 8 | (no < 80) as u64 * 5, 1) };
+                for &q in &at[k].0 { r[q..q + 8].copy_from_slice(&parent.to_le_bytes()) }
+                for (j, c) in format!("{no:08}").bytes().enumerate() { r[at[k].1 + j * 2] = c }
+            }
+            Ok(())
+        }, &p).unwrap();
+        println!("{:.2?}: {} węzłów", t0.elapsed(), x.nodes.len());
     }
     #[test]
     fn garbage_never_panics() {

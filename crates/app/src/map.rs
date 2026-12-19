@@ -128,12 +128,12 @@ pub fn draw(a: &mut App, ui: &Ui, r: Rect, d: u8) {
     let free = |q: Pos2| ctx.layer_id_at(q).is_none_or(|l| l.order == egui::Order::Background || l.order == egui::Order::Tooltip);
     let tiles = std::mem::take(&mut m.tiles);
     let at = |q: Pos2| tiles.iter().rev().find(|x| rect(x).contains(q)).filter(|x| { let mut i = x.id; loop { if tr.get(i).is_gone() { return false } if i == ROOT { return true } i = tr.get(i).parent } }).copied();
-    let sel: Vec<Id> = a.views.get(&d).map(|v| v.sel.iter().filter(|k| k.0 == d).filter_map(|k| if let RKey::Real(i) = k.1 { Some(i) } else { None }).collect()).unwrap_or_default();
+    let sel: std::collections::HashSet<Id> = a.views.get(&d).map(|v| v.sel.iter().filter(|k| k.0 == d).filter_map(|k| if let RKey::Real(i) = k.1 { Some(i) } else { None }).collect()).unwrap_or_default();
     let mods = ctx.input(|i| i.modifiers);
     if let Some(q) = re.interact_pointer_pos() {
         if re.clicked() { m.hold = false }
         if re.drag_started() { m.lasso = ctx.input(|i| i.pointer.press_origin()) }
-        if let Some(x) = at(q) {
+        if let Some(x) = at(q).filter(|x| !x.rest || re.double_clicked()) {
             let k = (d, RKey::Real(x.id));
             if re.double_clicked() { if tr.get(x.id).is_dir() { m.root = x.id } else { m.root = tr.get(x.id).parent } }
             else if re.clicked() || re.secondary_clicked() {

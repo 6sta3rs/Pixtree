@@ -1,7 +1,7 @@
 //! Zwykły skan: wiele wątków czyta foldery przez NtQueryDirectoryFile (rozmiary bez otwierania plików).
 use crate::{flags, name_hash, rank, sys, u32_at, u64_at, unix, utf8, Progress, STOP};
 use px_core::{fmt_num, Builder, Id, Tree, CLOUD, DENIED, DIR, LINK, ROOT};
-use std::{ffi::c_void, ptr::null_mut, sync::{atomic::Ordering::Relaxed, Condvar, Mutex}, time::Duration};
+use std::{collections::{BTreeMap, HashMap}, ffi::c_void, ptr::null_mut, sync::{atomic::Ordering::Relaxed, Condvar, Mutex}, time::Duration};
 use windows_sys::Win32::Storage::FileSystem::GetCompressedFileSizeW;
 use windows_sys::Win32::Foundation::{HANDLE, NTSTATUS, STATUS_DELETE_PENDING, STATUS_NO_MORE_FILES, STATUS_NO_SUCH_FILE, STATUS_OBJECT_NAME_NOT_FOUND, STATUS_OBJECT_PATH_NOT_FOUND, UNICODE_STRING};
 
@@ -14,16 +14,34 @@ extern "system" {
     fn RtlSetThreadPlaceholderCompatibilityMode(mode: i8) -> i8;
 }
 
-struct Task { id: Id, top: u32, rank: u64, path: Box<[u16]> }
-struct Shared {
-    b: Builder,
-    stack: Vec<Task>,
-    busy: usize,
-    top: Vec<(String, u64, u64)>,
+pub struct Task { pub id: Id, pub top: u32, pub rank: u64, pub rec: u32, pub path: Box<[u16]> }
+/// Pliki folderu sprzed odświeżenia: nazwa -> (rozmiar, na dysku, data, znaczniki)
+pub type Files = HashMap<String, (u64, u64, u32, u16)>;
+#[derive(Default)]
+pub struct Shared {
+    pub b: Builder,
+    pub stack: Vec<Task>,
+    /// dysk talerzowy: foldery w kolejności położenia, głowica jedzie w jedną stronę
+    pub sweep: Option<(BTreeMap<(u32, Id), Task>, (u32, Id))>,
+    /// odświeżanie: podfoldery już znane (nie wchodzimy) i stare pliki; na końcu zostają te, których już nie ma
+    pub known: HashMap<Id, HashMap<String, Id>>,
+    pub files: HashMap<Id, Files>,
+    pub dirs: Vec<(u32, Id)>,
+    pub busy: usize,
+    pub top: Vec<(String, u64, u64)>,
     /// NTFS: numer rekordu MFT -> pierwszy węzeł tego pliku (0 = jeszcze nie było)
-    seen: Vec<Id>,
-    denied: Vec<String>,
-    root_error: Option<NTSTATUS>,
+    pub seen: Vec<Id>,
+    pub denied: Vec<String>,
+    pub root_error: Option<NTSTATUS>,
+}
+impl Shared {
+    fn put(&mut self, t: Task) { match &mut self.sweep { Some((m, _)) => { m.insert((t.rec, t.id), t); } None => self.stack.push(t) } }
+    fn pop(&mut self) -> Option<Task> {
+        let Some((m, at)) = &mut self.sweep else { return self.stack.pop() };
+        let k = *m.range(*at..).next().or_else(|| m.iter().next())?.0;
+        *at = k;
+        m.remove(&k)
+    }
 }
 struct Entry { name: (u32, u32), size: u64, alloc: u64, rec: usize, mtime: u32, flags: u16, path: Option<Box<[u16]>> }
 
@@ -97,7 +115,7 @@ fn worker(m: &Mutex<Shared>, cv: &Condvar, p: &Progress, cluster: u64) {
     loop {
         let t = loop {
             if p.cancel.load(Relaxed) { return }
-            if let Some(t) = s.stack.pop() { break t }
+            if let Some(t) = s.pop() { break t }
             if s.busy == 0 { cv.notify_all(); return }
             s = cv.wait_timeout(s, Duration::from_millis(50)).unwrap().0;
         };
@@ -133,6 +151,9 @@ fn worker(m: &Mutex<Shared>, cv: &Condvar, p: &Progress, cluster: u64) {
             STATUS_OBJECT_NAME_NOT_FOUND | STATUS_OBJECT_PATH_NOT_FOUND | STATUS_DELETE_PENDING => {}
             _ => {
                 s.b.node_mut(t.id).flags |= DENIED;
+                // odświeżanie bez uprawnień: zostaje to, co widział skan z uprawnieniami
+                s.known.remove(&t.id);
+                for (n, (size, alloc, mtime, f)) in s.files.remove(&t.id).unwrap_or_default() { s.b.push(t.id, &n, size, alloc, mtime, f); }
                 s.denied.push(show(&t.path));
             }
         }
@@ -146,6 +167,9 @@ fn add(s: &mut Shared, cv: &Condvar, p: &Progress, t: &Task, names: &str, list: 
     for mut e in list.drain(..) {
         let name = &names[e.name.0 as usize..e.name.1 as usize];
         let dir = e.flags & DIR != 0;
+        if e.path.is_some() { if let Some(m) = s.known.get_mut(&t.id) { if m.remove(name).is_some() { continue } } }
+        // twardy link policzony już gdzie indziej zostaje zerem
+        if !dir { if let Some(&(0, 0, m, _)) = s.files.get(&t.id).and_then(|f| f.get(name)) { if m == e.mtime { (e.size, e.alloc) = (0, 0) } } }
         let next = s.b.len() as Id;
         // rekordy MFT są numerowane po kolei, więc wystarczy tablica; limit chroni przed bzdurnym numerem
         if ntfs && !dir && e.rec < 1 << 28 {
@@ -167,7 +191,7 @@ fn add(s: &mut Shared, cv: &Condvar, p: &Progress, t: &Task, names: &str, list: 
         let id = s.b.push(t.id, name, e.size, if dir { r } else { e.alloc }, e.mtime, e.flags);
         if dir {
             let top = if t.id == ROOT { s.top.push((name.into(), 0, 0)); s.top.len() as u32 - 1 } else { t.top };
-            if let Some(path) = e.path { s.stack.push(Task { id, top, rank: r, path }); dirs += 1 }
+            if let Some(path) = e.path { if e.rec <= u32::MAX as usize { s.dirs.push((e.rec as u32, id)) } s.put(Task { id, top, rank: r, rec: e.rec as u32, path }); dirs += 1 }
         }
     }
     if let Some(x) = s.top.get_mut(t.top as usize) { x.1 += bytes; x.2 += files }
@@ -183,35 +207,45 @@ pub fn scan(root: &str, p: &Progress) -> Result<Tree, String> {
     let threads = if d.spinning == Some(true) || d.bus == "USB" { 4 } else { (cpus * 2).clamp(8, 32) };
     let cap = if root.len() == 3 { (d.total.saturating_sub(d.free) / 128_000).min(4_000_000) as usize } else { 1000 };
     let path = match root.strip_prefix("\\\\") { Some(r) => format!("\\??\\UNC\\{r}"), None => format!("\\??\\{root}") };
-    let task = Task { id: ROOT, top: u32::MAX, rank: 0, path: path.encode_utf16().collect() };
-    let m = Mutex::new(Shared { b: Builder::new(cap), stack: vec![task], busy: 0, top: vec![], seen: vec![], denied: vec![], root_error: None });
-    let cv = Condvar::new();
-    // duplikaty i pliki w MFT rozpoznajemy tylko na lokalnym NTFS
-    let cluster = if d.fs == "NTFS" && !d.network { d.cluster as u64 } else { 0 };
-    std::thread::scope(|sc| {
-        let w: Vec<_> = (0..threads).map(|_| sc.spawn(|| worker(&m, &cv, p, cluster))).collect();
-        while w.iter().any(|w| !w.is_finished()) {
-            let (top, cur) = { let s = m.lock().unwrap(); (s.top.clone(), s.stack.last().map(|t| show(&t.path))) };
-            *p.top.lock().unwrap() = top;
-            if let Some(c) = cur { *p.current.lock().unwrap() = c }
-            for _ in 0..10 { if w.iter().all(|w| w.is_finished()) { break } std::thread::sleep(Duration::from_millis(10)) }
-        }
-    });
-    if p.cancel.load(Relaxed) { return Err(STOP.into()) }
-    let Shared { mut b, mut denied, root_error, .. } = m.into_inner().unwrap();
-    if let Some(e) = root_error {
+    let task = Task { id: ROOT, top: u32::MAX, rank: 0, rec: 0, path: path.encode_utf16().collect() };
+    let hdd = threads == 4;
+    let s = Shared { b: Builder::new(cap), stack: vec![task], sweep: hdd.then(Default::default), dirs: sys::record(root).map(|r| (r, ROOT)).into_iter().collect(), ..Default::default() };
+    let s = run(s, threads, if d.fs == "NTFS" && !d.network { d.cluster as u64 } else { 0 }, p)?;
+    if let Some(e) = s.root_error {
         return Err(match e as u32 {
             0xC000_0022 => format!("Brak dostępu do {root}"),
             0xC000_0034 | 0xC000_003A | 0xC000_0103 => format!("Nie ma takiego folderu: {root}"),
             e => format!("Nie można otworzyć {root} (błąd {e:08X})"),
         })
     }
+    Ok(tree(s, root, p))
+}
+/// Kończy zadania z kolejki. `cluster` > 0: lokalny NTFS, rozpoznajemy twarde linki i pliki w MFT.
+pub fn run(mut s: Shared, threads: usize, cluster: u64, p: &Progress) -> Result<Shared, String> {
+    if s.sweep.is_some() { for t in std::mem::take(&mut s.stack) { s.put(t) } }
+    let m = Mutex::new(s);
+    let cv = Condvar::new();
+    std::thread::scope(|sc| {
+        let w: Vec<_> = (0..threads).map(|_| sc.spawn(|| worker(&m, &cv, p, cluster))).collect();
+        while w.iter().any(|w| !w.is_finished()) {
+            let (top, cur) = { let s = m.lock().unwrap(); (s.top.clone(), s.sweep.as_ref().map_or(s.stack.last(), |x| x.0.values().next()).map(|t| show(&t.path))) };
+            *p.top.lock().unwrap() = top;
+            if let Some(c) = cur { *p.current.lock().unwrap() = c }
+            for _ in 0..10 { if w.iter().all(|w| w.is_finished()) { break } std::thread::sleep(Duration::from_millis(10)) }
+        }
+    });
+    if p.cancel.load(Relaxed) { return Err(STOP.into()) }
+    Ok(m.into_inner().unwrap())
+}
+pub fn tree(s: Shared, root: &str, p: &Progress) -> Tree {
+    let Shared { mut b, mut denied, mut dirs, .. } = s;
     *p.current.lock().unwrap() = format!("Układam {} plików", fmt_num(p.files.load(Relaxed)));
     for i in 0..b.len() as Id { let n = b.node_mut(i); if n.is_dir() { n.alloc = 0 } }
     let mut t = b.finish(root);
     denied.sort_unstable();
-    t.denied = denied;
-    Ok(t)
+    dirs.sort_unstable();
+    (t.denied, t.dirs) = (denied, dirs);
+    t
 }
 
 #[cfg(test)]

@@ -3,7 +3,7 @@ use crate::tree::*;
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 
-const MAGIC: &[u8; 8] = b"PXTREE02";
+const MAGIC: &[u8; 8] = b"PXTREE03";
 
 /// "C:\\" -> %APPDATA%\pixtree\skany\C.pxt ; folder -> nazwa z oczyszczonych znaków
 pub fn snapshot_path(root: &str) -> PathBuf {
@@ -62,6 +62,11 @@ impl Tree {
             true
         });
         if let Some(e) = err { return Err(e) }
+        w.write_all(&self.journal.0.to_le_bytes())?;
+        w.write_all(&self.journal.1.to_le_bytes())?;
+        let dirs: Vec<u8> = self.dirs.iter().filter(|d| new[d.1 as usize] != u32::MAX).flat_map(|d| (d.0 as u64 | (new[d.1 as usize] as u64) << 32).to_le_bytes()).collect();
+        w.write_all(&(dirs.len() as u32 / 8).to_le_bytes())?;
+        w.write_all(&dirs)?;
         w.into_inner().map_err(|e| e.into_error())?.sync_all()?;
         std::fs::rename(&tmp, p)
     }
@@ -88,7 +93,13 @@ impl Tree {
             let q = |i: usize| u64::from_le_bytes(h[i..i + 8].try_into().unwrap());
             b.push(u(4), s, q(12), q(20), u(8), u16::from_le_bytes([h[2], h[3]]));
         }
+        let len = b.len() as u32;
+        let journal = (u64r(&mut r)?, u64r(&mut r)? as i64);
+        let k = u32r(&mut r)?;
+        let dirs = (0..k.min(len)).map(|_| u64r(&mut r).map(|x| (x as u32, (x >> 32) as Id))).collect::<io::Result<Vec<_>>>()?;
+        if dirs.iter().any(|d| d.1 >= len) { return Err(io::ErrorKind::InvalidData.into()) }
         let mut t = b.finish(&root);
+        (t.journal, t.dirs) = (journal, dirs);
         (t.scanned_at, t.secs, t.fast, t.denied) = (at, secs, fast[0] != 0, denied);
         Ok(t)
     }
@@ -105,14 +116,16 @@ mod t {
         let g = b.push(a, "gone", 70, 80, 9, 0);
         let mut t = b.finish("C:\\");
         t.remove(g);
+        (t.journal, t.dirs) = ((9, -5), vec![(5, ROOT), (7, a), (8, g)]);
         t.denied.push("C:\\z".into());
         t.scanned_at = 77;
         let p = std::env::temp_dir().join(format!("pxt-{}.pxt", std::process::id()));
         t.save(&p).unwrap();
         let u = Tree::load(&p).unwrap();
         assert_eq!((u.get(ROOT).size, u.get(ROOT).files, u.nodes.len(), u.scanned_at, &u.denied), (7, 1, 3, 77, &t.denied));
+        assert_eq!((u.journal, u.dirs.len(), u.dirs[1].0, u.path(u.dirs[1].1)), ((9, -5), 2, 7, "C:\\Ąę".into()));
         assert!(u.find("C:\\ąę\\x").is_some());
-        std::fs::write(&p, b"PXTREE02zepsute").unwrap();
+        std::fs::write(&p, b"PXTREE03zepsute").unwrap();
         assert!(Tree::load(&p).is_err());
         std::fs::remove_file(p).unwrap();
     }

@@ -3,7 +3,7 @@ use std::cell::RefCell;
 use std::ffi::{c_void, OsString};
 use std::fs::{self, File, FileTimes, OpenOptions};
 use std::io;
-use std::os::windows::{ffi::{OsStrExt, OsStringExt}, fs::{FileTimesExt, OpenOptionsExt}, io::AsRawHandle};
+use std::os::windows::{ffi::{OsStrExt, OsStringExt}, fs::{FileTimesExt, MetadataExt, OpenOptionsExt}, io::AsRawHandle};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use windows::core::{implement, w, Interface, Ref, HRESULT, HSTRING, PCWSTR, PWSTR};
@@ -62,6 +62,43 @@ pub fn set_times(p: &Path, m: &fs::Metadata) -> io::Result<()> {
 }
 /// Czy wolno usunąć wpis: otwarcie z prawem DELETE ujawnia blokady i brak uprawnień.
 pub fn probe(p: &Path) -> io::Result<()> { open_raw(p, 0x1_0000).map(drop) }
+
+/// Czeka, aż zawartość pliku naprawdę trafi na dysk. Plik tylko do odczytu na chwilę przestaje nim być.
+pub fn flush(p: &Path) -> io::Result<()> {
+    let a = fs::symlink_metadata(p)?.file_attributes();
+    if a & 1 != 0 { set_attrs(p, a & 0x2026)? }
+    let r = OpenOptions::new().write(true).open(p).and_then(|f| f.sync_all());
+    if a & 1 != 0 { set_attrs(p, a & 0x2027)? }
+    r
+}
+/// Dodatkowe strumienie (nazwa z `:` na początku, rozmiar), bez pustych i bez znacznika pobrania z sieci.
+pub fn streams(p: &Path) -> io::Result<Vec<(OsString, u64)>> {
+    let (mut d, mut v) = (WIN32_FIND_STREAM_DATA::default(), vec![]);
+    let f = match unsafe { FindFirstStreamW(pw(&wide(p)), FindStreamInfoStandard, &mut d as *mut _ as _, None) }.map_err(io_err) {
+        Err(e) if matches!(e.raw_os_error(), Some(1 | 38 | 50 | 87)) => return Ok(v), // folder bez strumieni albo dysk, który ich nie zna
+        r => r?,
+    };
+    let r = loop {
+        let n = &d.cStreamName[..d.cStreamName.iter().position(|c| *c == 0).unwrap_or(d.cStreamName.len())];
+        let n = OsString::from_wide(n);
+        if d.StreamSize > 0 && n != "::$DATA" && !n.eq_ignore_ascii_case(":Zone.Identifier:$DATA") { v.push((n, d.StreamSize as u64)) }
+        if let Err(e) = unsafe { FindNextStreamW(f, &mut d as *mut _ as _) }.map_err(io_err) { break if e.raw_os_error() == Some(38) { Ok(v) } else { Err(e) } }
+    };
+    let _ = unsafe { FindClose(f) };
+    r
+}
+pub fn copy_stream(a: &Path, b: &Path, name: &OsString) -> io::Result<()> {
+    let at = |p: &Path| { let mut s = p.as_os_str().to_os_string(); s.push(name); s };
+    let mut to = File::create(at(b))?;
+    io::copy(&mut File::open(at(a))?, &mut to)?;
+    to.sync_all()
+}
+/// (czy NTFS, czy przechowuje dodatkowe strumienie)
+pub fn fs_kind(root: &str) -> Option<(bool, bool)> {
+    let (mut flags, mut n) = (0, [0u16; 32]);
+    unsafe { GetVolumeInformationW(&HSTRING::from(root), None, None, None, Some(&mut flags), Some(&mut n)) }.ok()?;
+    Some((until0(&n) == "NTFS", flags & 0x4_0000 != 0)) // FILE_NAMED_STREAMS
+}
 
 fn h(f: &File) -> HANDLE { HANDLE(f.as_raw_handle()) }
 pub fn reparse(p: &Path) -> io::Result<Vec<u8>> {
@@ -161,6 +198,16 @@ pub fn bin_capacity(v: &Vol) -> Option<u64> {
     let cap = reg(HKEY_CURRENT_USER, &key, w!("MaxCapacity")).map_or(total / 25, |mb| (mb as u64) << 20);
     let pol = [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE].iter().filter_map(|k| reg(*k, POL, w!("RecycleBinSize"))).min().unwrap_or(100);
     Some(cap.min(total / 100 * pol as u64))
+}
+
+/// Ile bajtów leży już w Koszu tego woluminu. None: nie da się odczytać.
+pub fn bin_used(v: &Vol) -> Option<u64> {
+    let mut i = SHQUERYRBINFO { cbSize: size_of::<SHQUERYRBINFO>() as u32, ..Default::default() };
+    match unsafe { SHQueryRecycleBinW(&HSTRING::from(&v.root), &mut i) } {
+        Ok(()) => u64::try_from(i.i64Size).ok(),
+        // na tym dysku nikt jeszcze nic nie usuwał
+        _ => fs::symlink_metadata(format!("{}$Recycle.Bin", v.root)).is_err_and(|e| e.kind() == io::ErrorKind::NotFound).then_some(0),
+    }
 }
 
 /// Osobny wątek z COM: okno programu może mieć własny tryb COM.

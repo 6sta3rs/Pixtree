@@ -87,13 +87,14 @@ pub fn row_menu(a: &App, k: Key, at: Pos2, map: bool) -> Menu {
     let cx = a.cx();
     let real = cx.real(k);
     let virt = matches!(k.1, RKey::Virt(_));
+    let here = matches!(k.1, RKey::Real(_));
     let plan = real.is_some_and(|(d, i)| a.ov.op_of(cx.tree(d), d, i).is_some() || a.ov.part.contains_key(&(d, i))) || virt;
     let mut v = vec![];
-    if map { if let Some((d, i)) = real { v.push(note(act(Ic::Search, "Powiększ", "", MapZoom(d, i)), "Dwuklik")); v.push(act(Ic::Open, "Pokaż w drzewie", "Enter", Reveal(k))) } }
+    if map { if let Some((d, i)) = real { v.push(note(act(Ic::Search, "Powiększ", "", MapZoom(d, i)), "Dwuklik")); v.push(act(Ic::Open, "Pokaż w drzewie", "", Reveal(k))) } }
     if n > 1 {
-        v.push(Item::Head(format!("{n} {} · {}", plural(n as u64, "zaznaczony", "zaznaczone", "zaznaczonych"), fmt_size(a.targets().iter().map(|&t| cx.size(t, false).0).sum()))));
+        v.push(Item::Head(format!("{n} {} · {}", plural(n as u64, "zaznaczony", "zaznaczone", "zaznaczonych"), fmt_size(a.target_sum().0))));
     } else if let Some((d, i)) = real {
-        if !map { v.push(act(if cx.tree(d).get(i).is_dir() { Ic::Open } else { Ic::File }, "Otwórz", "Enter", Open)) }
+        if !map { v.push(act(if cx.tree(d).get(i).is_dir() { Ic::Open } else { Ic::File }, "Otwórz", "", Open)) }
         if virt { v.push(act(Ic::MoveL, "Pokaż, skąd przyjdzie", "", Reveal((d, RKey::Real(i))))) }
         else if let Some(h) = a.ov.place.get(&(d, i)) { v.push(act(Ic::Move, "Pokaż, dokąd trafi", "", Reveal((a.ov.virt[h].disk, RKey::Virt(*h))))) }
         v.push(act(Ic::Folder, "Pokaż w Eksploratorze", "Ctrl+E", Explorer));
@@ -102,16 +103,16 @@ pub fn row_menu(a: &App, k: Key, at: Pos2, map: bool) -> Menu {
     v.push(act(Ic::Copy, if n > 1 { "Kopiuj ścieżki" } else { "Kopiuj ścieżkę" }, "Ctrl+Shift+C", CopyPath));
     if let (false, Some((d, i)), 1) = (map, real, n) { v.push(act(Ic::Treemap, "Pokaż w treemapie", "M", MapZoom(d, i))) }
     let mine = real.is_some_and(|(d, i)| { let p = cx.tree(d).path(i); a.s.protect.iter().any(|q| px_core::norm(q) == px_core::norm(&p)) });
-    if real.is_some() && !virt { v.push(act(Ic::Lock, if mine { "Zdejmij ochronę" } else { "Chroń przed usunięciem" }, "", Protect)) }
+    if real.is_some() && here { v.push(act(Ic::Lock, if mine { "Zdejmij ochronę" } else { "Chroń przed usunięciem" }, "", Protect)) }
     v.push(Item::Sep);
     v.push(Item::Head(if virt { "Plan" } else { "Dodaj do planu" }.into()));
     v.push(with(act(Ic::Move, "Przenieś do", "F6", PickDialog(Pick::Move)), targets(a, Kind::Move)));
     if !virt { v.push(with(act(Ic::Copy, "Kopiuj do", "", PickDialog(Pick::Copy)), targets(a, Kind::Copy))) }
     if n == 1 { v.push(act(Ic::Edit, "Zmień nazwę", "F2", Rename)) }
     if cx.is_dir(k) && n == 1 { v.push(act(Ic::Plus, "Nowy folder w środku", "Ctrl+N", NewDir(Some(k)))) }
-    if !virt { v.push(act(Ic::Cross, "Usuń w planie", "P", PlanDel)) }
+    if here { v.push(act(Ic::Cross, "Usuń w planie", "P", PlanDel)) }
     if plan { v.push(act(Ic::Undo, "Wycofaj z planu", "", PlanRemove)) }
-    if !virt && real.is_some() {
+    if here && real.is_some() {
         v.push(Item::Sep);
         v.push(Item::Head("Od razu".into()));
         v.push(act(Ic::Trash, "Do Kosza", "Del", Recycle));
@@ -262,8 +263,8 @@ pub fn draw(a: &mut App, ui: &mut Ui) {
 fn confirm_text(a: &App) -> (String, String, String) {
     let t = a.targets();
     let cx = a.cx();
-    let (s, f) = t.iter().fold((0, 0), |x, &k| { let y = cx.size(k, false); (x.0 + y.0, x.1 + y.1) });
-    let one = if t.len() == 1 { cx.path(t[0]) } else { format!("{} {}", t.len(), plural(t.len() as u64, "zaznaczony", "zaznaczone", "zaznaczonych")) };
+    let (s, f) = a.target_sum();
+    let one = if t.len() == 1 { tail(&short(&cx.path(t[0])), 27) } else { format!("{} {}", t.len(), plural(t.len() as u64, "zaznaczony", "zaznaczone", "zaznaczonych")) };
     let back = !t.is_empty() && t.iter().all(|&k| matches!(cx.name(k).as_str(), "node_modules" | ".next" | "target" | "__pycache__"));
     (one, format!("{} · {} {}", fmt_size(s), fmt_num(f), plural(f, "plik", "pliki", "plików")), if back { "Wrócą po instalacji zależności." } else { "Nie można tego cofnąć." }.into())
 }
