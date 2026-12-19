@@ -47,13 +47,19 @@ fn changed(h: &sys::Handle, id: u64, from: i64) -> Option<HashSet<u32>> {
 pub fn update(old: &Tree, p: &Progress) -> Option<Result<Tree, String>> {
     if old.journal.0 == 0 || old.dirs.is_empty() { return None }
     let t0 = std::time::Instant::now();
+    let mut lap = t0;
     let h = open(&old.root)?;
     let (id, first, next) = query(&h)?;
     if id != old.journal.0 || old.journal.1 < first { return None }
     let mut dirty: Vec<Id> = changed(&h, id, old.journal.1)?.into_iter().filter_map(|r| Some(old.dirs[old.dirs.binary_search_by_key(&r, |d| d.0).ok()?].1)).filter(|&i| old.alive(i)).collect();
+    px_core::lap(&mut lap, "usn: dziennik");
     if dirty.len() > MAX { return None }
     dirty.sort_unstable();
-    let mut t = match relist(old, &dirty, p) { Ok(t) => t, Err(e) => return Some(Err(e)) };
+    // nic się nie zmieniło (częste na dysku zewnętrznym): bez czytania dysku i bez przebudowy
+    let mut t = if dirty.is_empty() { old.clone() } else { match relist(old, &dirty, p) { Ok(t) => t, Err(e) => return Some(Err(e)) } };
+    p.files.store(t.get(ROOT).files as u64, Relaxed);
+    p.bytes.store(t.get(ROOT).alloc, Relaxed);
+    px_core::lap(&mut lap, "usn: razem relist");
     crate::finish(&mut t, p, t0, Some((id, next)));
     t.fast = old.fast;
     Some(Ok(t))
@@ -61,7 +67,9 @@ pub fn update(old: &Tree, p: &Progress) -> Option<Result<Tree, String>> {
 
 /// Kopia drzewa z na nowo odczytanymi folderami `dirty` (posortowane).
 fn relist(old: &Tree, dirty: &[Id], p: &Progress) -> Result<Tree, String> {
+    let mut lap = std::time::Instant::now();
     let d = sys::probe(&sys::volume_of(&old.root)).unwrap_or_default();
+    px_core::lap(&mut lap, "usn: probe");
     let hot = |i: Id| dirty.binary_search(&i).is_ok();
     let mut b = Builder::new(old.nodes.len() + 1000);
     let mut map = vec![u32::MAX; old.nodes.len()];
@@ -93,12 +101,14 @@ fn relist(old: &Tree, dirty: &[Id], p: &Progress) -> Result<Tree, String> {
             if h && !(o == ROOT && matches!(name, "$NTFS" | "$Orphans")) { known.entry(n).or_default().insert(name.into(), (i, recs[k as usize])); }
         }
     }
+    px_core::lap(&mut lap, "usn: kopia drzewa");
     let dirs = old.dirs.iter().filter(|d| map[d.1 as usize] != u32::MAX).map(|d| (d.0, map[d.1 as usize])).collect();
     let hot_paths: HashSet<String> = dirty.iter().map(|&i| old.path(i)).collect();
     let denied = old.denied.iter().filter(|x| !hot_paths.contains(*x)).cloned().collect();
     let hdd = d.spinning == Some(true) || d.bus == "USB";
     let mut s = Shared { b, stack: tasks, known, files, dirs, denied, ..Default::default() };
     s = walk::run(s, if hdd { 4 } else { 16 }, if d.fs == "NTFS" { d.cluster as u64 } else { 0 }, p)?;
+    px_core::lap(&mut lap, "usn: czytanie zmienionych");
     if p.cancel.load(Relaxed) { return Err(STOP.into()) }
     let gone: Vec<Id> = s.known.values().flat_map(|m| m.values().map(|x| x.0)).collect();
     let mut t = walk::tree(s, &old.root, p);
@@ -109,8 +119,6 @@ fn relist(old: &Tree, dirty: &[Id], p: &Progress) -> Result<Tree, String> {
         d.retain(|d| t.alive(d.1));
         t.dirs = d;
     }
-    p.files.store(t.get(ROOT).files as u64, Relaxed);
-    p.bytes.store(t.get(ROOT).alloc, Relaxed);
     Ok(t)
 }
 

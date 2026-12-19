@@ -203,14 +203,16 @@ fn add(s: &mut Shared, cv: &Condvar, p: &Progress, t: &Task, names: &str, list: 
 pub fn scan(root: &str, p: &Progress) -> Result<Tree, String> {
     let d = sys::probe(&sys::volume_of(root)).unwrap_or_default();
     let cpus = std::thread::available_parallelism().map_or(4, |n| n.get());
-    // wątki głównie czekają na dysk, więc na SSD opłaca się dwa razy więcej niż rdzeni (zmierzone)
+    // zimny dysk: wątki czekają na odczyt i dwa razy więcej niż rdzeni pomaga; rozgrzany: 16, 24 i 32 wątki dają to samo (zmierzone)
     let threads = if d.spinning == Some(true) || d.bus == "USB" { 4 } else { (cpus * 2).clamp(8, 32) };
     let cap = if root.len() == 3 { (d.total.saturating_sub(d.free) / 128_000).min(4_000_000) as usize } else { 1000 };
     let path = match root.strip_prefix("\\\\") { Some(r) => format!("\\??\\UNC\\{r}"), None => format!("\\??\\{root}") };
     let task = Task { id: ROOT, top: u32::MAX, rank: 0, rec: 0, path: path.encode_utf16().collect() };
     let hdd = threads == 4;
     let s = Shared { b: Builder::new(cap), stack: vec![task], sweep: hdd.then(Default::default), dirs: sys::record(root).map(|r| (r, ROOT)).into_iter().collect(), ..Default::default() };
+    let mut lap = std::time::Instant::now();
     let s = run(s, threads, if d.fs == "NTFS" && !d.network { d.cluster as u64 } else { 0 }, p)?;
+    px_core::lap(&mut lap, "skan: czytanie folderów");
     if let Some(e) = s.root_error {
         return Err(match e as u32 {
             0xC000_0022 => format!("Brak dostępu do {root}"),

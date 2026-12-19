@@ -59,3 +59,10 @@ mod t {
         assert!(inside("C:\\A\\b", "c:/a/") && !inside("C:\\Ab", "C:\\A") && inside("C:\\x", "C:\\"));
     }
 }
+
+/// Pomiar etapów: z PIXTREE_PERF=1 wypisuje czas od poprzedniego wywołania.
+pub fn lap(t: &mut std::time::Instant, what: &str) {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *ON.get_or_init(|| std::env::var_os("PIXTREE_PERF").is_some()) { eprintln!("  etap {what:28} {:8.1} ms", t.elapsed().as_secs_f64() * 1e3) }
+    *t = std::time::Instant::now();
+}

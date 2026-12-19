@@ -57,6 +57,7 @@ impl Builder {
     pub fn is_empty(&self) -> bool { self.nodes.len() <= 1 }
 
     pub fn finish(self, root: &str) -> Tree {
+        let mut lap = std::time::Instant::now();
         let Builder { mut nodes, names, .. } = self;
         let n = nodes.len();
         for x in nodes.iter_mut() { if x.parent as usize >= n { x.parent = ROOT } }
@@ -69,22 +70,27 @@ impl Builder {
             kids[(nodes[p].kids_off + nodes[p].kids_len) as usize] = i as Id;
             nodes[p].kids_len += 1;
         }
+        crate::lap(&mut lap, "finish: dzieci");
         // kolejność od korzenia; węzły w pętli (uszkodzone dane) nie są osiągalne i nie wejdą do sumy
-        let mut order = Vec::with_capacity(n);
-        order.push(ROOT);
-        let mut i = 0;
-        while i < order.len() {
-            let x = nodes[order[i] as usize];
-            order.extend(kids[x.kids_off as usize..(x.kids_off + x.kids_len) as usize].iter().filter(|&&k| k != ROOT));
-            i += 1;
+        let up = |nodes: &mut Vec<Node>, i: usize| { let x = nodes[i]; let p = &mut nodes[x.parent as usize]; p.size += x.size; p.alloc += x.alloc; p.files += x.files };
+        if (1..n).all(|i| (nodes[i].parent as usize) < i) {
+            // rodzic zawsze przed dzieckiem (zwykły skan, zapisany skan): pętli nie ma, wystarczy przejść od końca
+            for i in (1..n).rev() { up(&mut nodes, i) }
+        } else {
+            let mut order = Vec::with_capacity(n);
+            order.push(ROOT);
+            let mut i = 0;
+            while i < order.len() {
+                let x = nodes[order[i] as usize];
+                order.extend(kids[x.kids_off as usize..(x.kids_off + x.kids_len) as usize].iter().filter(|&&k| k != ROOT));
+                i += 1;
+            }
+            for &i in order.iter().skip(1).rev() { up(&mut nodes, i as usize) }
         }
-        for &i in order.iter().skip(1).rev() {
-            let x = nodes[i as usize];
-            let p = &mut nodes[x.parent as usize];
-            p.size += x.size; p.alloc += x.alloc; p.files += x.files;
-        }
+        crate::lap(&mut lap, "finish: sumy");
         let mut t = Tree { root: root.to_string(), nodes, names, kids, denied: vec![], secs: 0.0, fast: false, scanned_at: 0, journal: (0, 0), serial: 0, dirs: vec![] };
         for i in 0..n as Id { t.sort_kids(i) }
+        crate::lap(&mut lap, "finish: sortowanie");
         t
     }
 }

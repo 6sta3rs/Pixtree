@@ -33,6 +33,7 @@ fn get(r: &mut impl Read) -> io::Result<String> {
 impl Tree {
     /// Usunięte po skanie pliki nie są zapisywane.
     pub fn save(&self, p: &Path) -> io::Result<()> {
+        let mut lap = std::time::Instant::now();
         let tmp = p.with_extension(format!("{}.tmp", std::process::id()));
         let mut w = BufWriter::with_capacity(1 << 20, std::fs::File::create(&tmp)?);
         w.write_all(MAGIC)?;
@@ -68,10 +69,13 @@ impl Tree {
         let dirs: Vec<u8> = self.dirs.iter().filter(|d| new[d.1 as usize] != u32::MAX).flat_map(|d| (d.0 as u64 | (new[d.1 as usize] as u64) << 32).to_le_bytes()).collect();
         w.write_all(&(dirs.len() as u32 / 8).to_le_bytes())?;
         w.write_all(&dirs)?;
+        crate::lap(&mut lap, "zapis: układanie i pisanie");
         w.into_inner().map_err(|e| e.into_error())?.sync_all()?;
+        crate::lap(&mut lap, "zapis: sync");
         std::fs::rename(&tmp, p)
     }
     pub fn load(p: &Path) -> io::Result<Tree> {
+        let mut lap = std::time::Instant::now();
         let mut r = BufReader::with_capacity(1 << 20, std::fs::File::open(p)?);
         let mut m = [0; 8];
         r.read_exact(&mut m)?;
@@ -94,6 +98,7 @@ impl Tree {
             let q = |i: usize| u64::from_le_bytes(h[i..i + 8].try_into().unwrap());
             b.push(u(4), s, q(12), q(20), u(8), u16::from_le_bytes([h[2], h[3]]));
         }
+        crate::lap(&mut lap, "odczyt: węzły");
         let len = b.len() as u32;
         let serial = u32r(&mut r)?;
         let journal = (u64r(&mut r)?, u64r(&mut r)? as i64);

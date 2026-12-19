@@ -1,15 +1,16 @@
 //! Sterowanie oknem z pliku (PIXTREE_SCRIPT): klika, pisze i robi zrzuty. Służy tylko do testów.
 //! wait 500 | click x y [ctrl|shift] | rclick x y | dbl x y | move x y | drag x1 y1 x2 y2 | drop x y | down x y | up x y | wheel x y dy
-//! key Nazwa [ctrl] [shift] [alt] | type tekst | shot plik.png | idle (czeka na koniec skanu) | size w h | quit
+//! key Nazwa [ctrl] [shift] [alt] | type tekst | shot plik.png | idle (czeka na koniec skanu) | size w h | perf etykieta (czasy klatek od poprzedniego perf) | quit
 use eframe::egui::{self, pos2, Event, Key, Modifiers, PointerButton, Pos2, RawInput};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-pub struct Script { steps: VecDeque<String>, until: Instant, queue: VecDeque<Vec<Event>>, at: Pos2, shot: std::sync::Arc<std::sync::atomic::AtomicBool>, pub busy: bool, pub mods: Modifiers, wait_idle: bool }
+pub struct Script { steps: VecDeque<String>, until: Instant, queue: VecDeque<Vec<Event>>, at: Pos2, shot: std::sync::Arc<std::sync::atomic::AtomicBool>, pub busy: bool, pub mods: Modifiers, wait_idle: bool, /// czasy klatek w ms od ostatniego `perf`
+    pub frames: Vec<f32> }
 impl Script {
     pub fn load() -> Option<Self> {
         let s = std::fs::read_to_string(std::env::var_os("PIXTREE_SCRIPT")?).ok()?;
-        Some(Script { steps: s.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty() && !l.starts_with('#')).collect(), until: Instant::now() + Duration::from_millis(600), queue: VecDeque::new(), at: pos2(0.0, 0.0), shot: Default::default(), busy: false, mods: Modifiers::NONE, wait_idle: false })
+        Some(Script { steps: s.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty() && !l.starts_with('#')).collect(), until: Instant::now() + Duration::from_millis(600), queue: VecDeque::new(), at: pos2(0.0, 0.0), shot: Default::default(), busy: false, mods: Modifiers::NONE, wait_idle: false, frames: vec![] })
     }
     pub fn input(&mut self, ctx: &egui::Context, raw: &mut RawInput) {
         // prawdziwa mysz nie może przeszkadzać w teście
@@ -62,6 +63,7 @@ impl Script {
                 ctx.request_screenshot(move |i| { if let Err(e) = save(&f, &i) { eprintln!("{f}: {e}") } s.store(false, std::sync::atomic::Ordering::SeqCst) });
             }
             "size" => ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(n(1), n(2)))),
+            "perf" => { let mut v = std::mem::take(&mut self.frames); v.sort_by(f32::total_cmp); if !v.is_empty() { eprintln!("PERF {:24} klatek {:4}  mediana {:6.2} ms  p95 {:6.2}  max {:6.2}", l[4..].trim(), v.len(), v[v.len() / 2], v[v.len() * 95 / 100], v[v.len() - 1]) } }
             "quit" => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             x => eprintln!("nieznany krok {x}"),
         }

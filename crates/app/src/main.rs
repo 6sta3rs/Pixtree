@@ -54,6 +54,14 @@ impl eframe::App for App {
         }
     }
     fn ui(&mut self, ui: &mut Ui, _f: &mut eframe::Frame) {
+        let t0 = std::time::Instant::now();
+        self.frame(ui);
+        if let Some(s) = &mut self.script { s.frames.push(t0.elapsed().as_secs_f32() * 1e3) }
+    }
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) { for d in &self.disks { if let Some(j) = &d.job { j.p.cancel.store(true, Relaxed) } } if let Some(b) = &self.bench { b.p.cancel.store(true, Relaxed); std::thread::sleep(std::time::Duration::from_millis(400)) } self.s.save() }
+}
+impl App {
+    fn frame(&mut self, ui: &mut Ui) {
         let a = self;
         a.tick();
         let ctx = ui.ctx().clone();
@@ -89,7 +97,6 @@ impl eframe::App for App {
         }
         for c in std::mem::take(&mut a.cmds) { a.run(c); ctx.request_repaint() }
     }
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) { for d in &self.disks { if let Some(j) = &d.job { j.p.cancel.store(true, Relaxed) } } if let Some(b) = &self.bench { b.p.cancel.store(true, Relaxed); std::thread::sleep(std::time::Duration::from_millis(400)) } self.s.save() }
 }
 
 fn title_bar(a: &mut App, ui: &Ui, r: Rect) {
