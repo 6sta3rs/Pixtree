@@ -113,7 +113,7 @@ fn title_bar(a: &mut App, ui: &Ui, r: Rect) {
     if drag.double_clicked() { ctx.send_viewport_cmd(ViewportCommand::Maximized(!maxed)) }
     ic(p, Ic::Treemap, 20.0, cy, WH, 1.0);
     let names: Vec<String> = a.shown().iter().map(|&d| a.disks[d as usize].letter()).collect();
-    let mut x = tb(p, 34.0, cy, &if names.is_empty() { "pixtree".into() } else { format!("[{}] pixtree", elide(&names.join(" "), 12.5, 260.0)) }, WH, 12.5) + 18.0;
+    let mut x = tb(p, 34.0, cy, &if names.is_empty() { "pixtree".into() } else { format!("{} pixtree", elide(&names.iter().map(|n| format!("[{n}]")).collect::<Vec<_>>().join(", "), 12.5, 280.0)) }, WH, 12.5) + 18.0;
     for (i, l) in menu::TOP.iter().enumerate() {
         let b = r4(x, 3.0, w(l, 12.0) + 20.0, 24.0);
         let re = ui.interact(b, ui.scope_id().with(("top", i)), Sense::click());
