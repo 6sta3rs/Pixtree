@@ -69,6 +69,8 @@ pub enum Cmd {
     Reveal(Key),
     /// rozwiń (true) albo zwiń (false) folder z całą zawartością
     ExpandAll(Key, bool),
+    /// wycofuje z planu operacje na tych ścieżkach (z listy błędów w przeglądzie)
+    DropOps(Vec<String>),
     Dense(u8),
     PlanPanel,
     Plans(PlanCmd),
@@ -149,6 +151,14 @@ impl App {
             Cmd::MapUp => self.map_up(),
             Cmd::Reveal(k) => self.reveal_key(k),
             Cmd::ExpandAll(k, open) => self.expand_all(k, open),
+            Cmd::DropOps(v) => {
+                if self.edit_plan(|q| {
+                    v.iter().for_each(|s| q.remove(s));
+                    Ok(())
+                }) {
+                    self.dirty = true
+                }
+            }
             Cmd::Dense(n) => self.set_density(n),
             Cmd::PlanPanel => self.toggle_plan_panel(),
             Cmd::Plans(c) => self.plans(c),

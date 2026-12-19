@@ -146,6 +146,24 @@ pub(crate) fn review(a: &mut App, ui: &Ui, r: Rect) {
             WH,
             13.0,
         );
+        // błędy blokują wykonanie: jednym kliknięciem wycofuje z planu wszystkie błędne pozycje (Ctrl+Z przywraca)
+        let bad: Vec<String> = a
+            .issues
+            .iter()
+            .filter(|i| i.level == Level::Error)
+            .filter_map(|i| i.op.and_then(|o| a.plan.ops.get(o)).map(|o| o.src.clone()))
+            .collect();
+        if !bad.is_empty()
+            && button(
+                ui,
+                r4(e - 150.0, y - 11.0, 150.0, 22.0),
+                &trf!("Wycofaj błędne ({})", "Remove errors ({})", bad.len()),
+                Some(Ic::Undo),
+                St::Plain,
+            )
+        {
+            a.cmds.push(Cmd::DropOps(bad))
+        }
         y += 22.0;
         let room = ((foot - 200.0 - y) / 34.0).max(1.0) as usize;
         let mut is: Vec<_> = a.issues.iter().collect();
@@ -155,10 +173,26 @@ pub(crate) fn review(a: &mut App, ui: &Ui, r: Rect) {
             ic(&p, if i.level == Level::Error { Ic::Cross } else { Ic::Warn }, x + 6.0, y, c, 1.0);
             let name =
                 i.op.and_then(|o| a.plan.ops.get(o)).map(|o| o.src.rsplit('\\').next().unwrap_or("").to_string());
-            tm(&p, x + 22.0, y, &name.map_or(i.title.clone(), |n| format!("{n}: {}", i.title)), WH, 12.0, e - x - 22.0);
-            tm(&p, x + 22.0, y + 15.0, &i.text, DIM, 11.0, e - x - 22.0);
+            let src = i.op.and_then(|o| a.plan.ops.get(o)).map(|o| o.src.clone());
+            // przycisk Wycofaj przy każdej pozycji z planu; reszta wiersza pokazuje ją w drzewie
+            let w = if src.is_some() { 74.0 } else { 0.0 };
+            tm(
+                &p,
+                x + 22.0,
+                y,
+                &name.map_or(i.title.clone(), |n| format!("{n}: {}", i.title)),
+                WH,
+                12.0,
+                e - x - 26.0 - w,
+            );
+            tm(&p, x + 22.0, y + 15.0, &i.text, DIM, 11.0, e - x - 26.0 - w);
+            if let Some(s) = &src {
+                if button(ui, r4(e - 70.0, y - 3.0, 70.0, 22.0), tr!("Wycofaj", "Remove"), None, St::Plain) {
+                    a.cmds.push(Cmd::DropOps(vec![s.clone()]))
+                }
+            }
             let re = ui
-                .interact(r4(x, y - 9.0, e - x, 32.0), ui.scope_id().with(("iss", y as i32)), Sense::click())
+                .interact(r4(x, y - 9.0, e - x - w, 32.0), ui.scope_id().with(("iss", y as i32)), Sense::click())
                 .on_hover_text(&i.text);
             if re.clicked() {
                 if let Some(o) = i.op {
