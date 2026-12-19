@@ -1,0 +1,214 @@
+//! Drzewo w płaskich tablicach: 3 mln plików mieści się w ok. 250 MB, a dzieci każdego folderu leżą obok siebie.
+pub type Id = u32;
+pub const ROOT: Id = 0;
+
+pub const DIR: u16 = 1;
+pub const DENIED: u16 = 2; // brak dostępu, rozmiar nieznany
+pub const LINK: u16 = 4; // junction / symlink: widoczny, ale nie wchodzimy
+pub const CLOUD: u16 = 8; // plik tylko w chmurze
+pub const GONE: u16 = 16; // usunięty po skanie
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Node {
+    name_off: u32,
+    name_len: u16,
+    pub flags: u16,
+    pub parent: Id,
+    /// liczba plików w środku (plik = 1)
+    pub files: u32,
+    kids_off: u32,
+    kids_len: u32,
+    /// sekundy od 1970, 0 = nieznane
+    pub mtime: u32,
+    /// rozmiar logiczny; dla folderu suma
+    pub size: u64,
+    /// miejsce zajęte na dysku; dla folderu suma
+    pub alloc: u64,
+}
+impl Node {
+    pub fn is_dir(&self) -> bool { self.flags & DIR != 0 }
+    pub fn is_gone(&self) -> bool { self.flags & GONE != 0 }
+    pub fn has_kids(&self) -> bool { self.kids_len > 0 }
+}
+
+/// Składanie drzewa w dowolnej kolejności (rodzic może przyjść po dziecku), na końcu `finish`.
+pub struct Builder { nodes: Vec<Node>, names: Vec<u8> }
+impl Builder {
+    /// `root`: "C:\\" albo "D:\\Folder"
+    pub fn new(cap: usize) -> Self {
+        let mut b = Builder { nodes: Vec::with_capacity(cap + 1), names: Vec::with_capacity(cap * 16) };
+        b.push(ROOT, "", 0, 0, 0, DIR);
+        b
+    }
+    pub fn push(&mut self, parent: Id, name: &str, size: u64, alloc: u64, mtime: u32, flags: u16) -> Id {
+        let id = self.nodes.len() as Id;
+        let name = if name.len() > u16::MAX as usize { "?" } else { name };
+        let off = self.names.len();
+        assert!(off + name.len() < u32::MAX as usize && id < u32::MAX, "za dużo plików");
+        self.names.extend_from_slice(name.as_bytes());
+        self.nodes.push(Node { name_off: off as u32, name_len: name.len() as u16, flags, parent, files: (flags & DIR == 0) as u32, size, alloc, mtime, ..Default::default() });
+        id
+    }
+    pub fn set_parent(&mut self, id: Id, parent: Id) { self.nodes[id as usize].parent = parent }
+    pub fn node_mut(&mut self, id: Id) -> &mut Node { &mut self.nodes[id as usize] }
+    pub fn len(&self) -> usize { self.nodes.len() }
+    pub fn is_empty(&self) -> bool { self.nodes.len() <= 1 }
+
+    pub fn finish(self, root: &str) -> Tree {
+        let Builder { mut nodes, names } = self;
+        let n = nodes.len();
+        for x in nodes.iter_mut() { if x.parent as usize >= n { x.parent = ROOT } }
+        for i in 1..n { let p = nodes[i].parent as usize; nodes[p].kids_len += 1 }
+        let mut off = 0;
+        for x in nodes.iter_mut() { x.kids_off = off; off += x.kids_len; x.kids_len = 0 }
+        let mut kids = vec![0; off as usize];
+        for i in 1..n {
+            let p = nodes[i].parent as usize;
+            kids[(nodes[p].kids_off + nodes[p].kids_len) as usize] = i as Id;
+            nodes[p].kids_len += 1;
+        }
+        // kolejność od korzenia; węzły w pętli (uszkodzone dane) nie są osiągalne i nie wejdą do sumy
+        let mut order = Vec::with_capacity(n);
+        order.push(ROOT);
+        let mut i = 0;
+        while i < order.len() {
+            let x = nodes[order[i] as usize];
+            order.extend(kids[x.kids_off as usize..(x.kids_off + x.kids_len) as usize].iter().filter(|&&k| k != ROOT));
+            i += 1;
+        }
+        for &i in order.iter().skip(1).rev() {
+            let x = nodes[i as usize];
+            let p = &mut nodes[x.parent as usize];
+            p.size += x.size; p.alloc += x.alloc; p.files += x.files;
+        }
+        let mut t = Tree { root: root.to_string(), nodes, names, kids, denied: vec![], secs: 0.0, fast: false, scanned_at: 0 };
+        for i in 0..n as Id { t.sort_kids(i) }
+        t
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct Tree {
+    pub root: String,
+    pub nodes: Vec<Node>,
+    names: Vec<u8>,
+    kids: Vec<Id>,
+    /// ścieżki bez dostępu
+    pub denied: Vec<String>,
+    pub secs: f32,
+    pub fast: bool,
+    /// sekundy od 1970
+    pub scanned_at: u64,
+}
+impl Tree {
+    pub fn get(&self, id: Id) -> &Node { &self.nodes[id as usize] }
+    pub fn name(&self, id: Id) -> &str {
+        if id == ROOT { return self.root.trim_end_matches('\\') }
+        let n = self.get(id);
+        std::str::from_utf8(&self.names[n.name_off as usize..][..n.name_len as usize]).unwrap_or("?")
+    }
+    /// Dzieci od największego, z usuniętymi włącznie (sprawdź `is_gone`).
+    pub fn kids(&self, id: Id) -> &[Id] {
+        let n = self.get(id);
+        &self.kids[n.kids_off as usize..][..n.kids_len as usize]
+    }
+    fn sort_kids(&mut self, id: Id) {
+        let n = self.nodes[id as usize];
+        if n.kids_len < 2 { return }
+        let nodes = &self.nodes;
+        self.kids[n.kids_off as usize..][..n.kids_len as usize].sort_unstable_by(|a, b| nodes[*b as usize].size.cmp(&nodes[*a as usize].size).then(a.cmp(b)));
+    }
+    pub fn path(&self, id: Id) -> String {
+        let mut v = vec![];
+        let mut i = id;
+        while i != ROOT { v.push(self.name(i)); i = self.get(i).parent }
+        if v.is_empty() { return self.root.clone() }
+        v.reverse();
+        format!("{}\\{}", self.root.trim_end_matches('\\'), v.join("\\"))
+    }
+    /// Szuka bez wielkości liter; "C:\\Users" -> Some(id)
+    pub fn find(&self, path: &str) -> Option<Id> {
+        if !crate::inside(path, &self.root) { return None }
+        let p = path.replace('/', "\\");
+        let rest = p.trim_end_matches('\\').get(self.root.trim_end_matches('\\').len()..)?.to_string();
+        let mut id = ROOT;
+        for c in rest.split('\\').filter(|c| !c.is_empty()) {
+            let c = c.to_lowercase();
+            id = *self.kids(id).iter().find(|&&k| !self.get(k).is_gone() && self.name(k).to_lowercase() == c)?;
+        }
+        Some(id)
+    }
+    /// Łańcuch od korzenia do `id` włącznie.
+    pub fn chain(&self, id: Id) -> Vec<Id> {
+        let mut v = vec![id];
+        let mut i = id;
+        while i != ROOT { i = self.get(i).parent; v.push(i) }
+        v.reverse();
+        v
+    }
+    /// Odejmuje poddrzewo od sum przodków i oznacza jako usunięte. `restore` cofa.
+    pub fn remove(&mut self, id: Id) { if id != ROOT && !self.get(id).is_gone() { self.shift(id, true) } }
+    pub fn restore(&mut self, id: Id) { if id != ROOT && self.get(id).is_gone() { self.shift(id, false) } }
+    fn shift(&mut self, id: Id, del: bool) {
+        self.nodes[id as usize].flags ^= GONE;
+        let x = self.nodes[id as usize];
+        let mut p = x.parent;
+        loop {
+            let q = &mut self.nodes[p as usize];
+            if del { q.size -= x.size; q.alloc -= x.alloc; q.files -= x.files } else { q.size += x.size; q.alloc += x.alloc; q.files += x.files }
+            let stop = p == ROOT || q.is_gone();
+            let up = q.parent;
+            self.sort_kids(p);
+            if stop { break }
+            p = up;
+        }
+    }
+    /// Wszystkie żywe węzły poddrzewa (z `id`). Zwrócenie false z `f` pomija wnętrze.
+    pub fn walk(&self, id: Id, f: &mut impl FnMut(Id, &Node) -> bool) {
+        let mut st = vec![id];
+        while let Some(i) = st.pop() {
+            let n = self.get(i);
+            if n.is_gone() { continue }
+            if f(i, n) { st.extend(self.kids(i).iter().rev()) }
+        }
+    }
+}
+
+#[cfg(test)]
+mod t {
+    use super::*;
+    fn sample() -> (Tree, Id, Id) {
+        let mut b = Builder::new(8);
+        let f = b.push(99, "duży.bin", 100, 128, 1, 0); // rodzic ustawiony później
+        let a = b.push(ROOT, "A", 0, 0, 0, DIR);
+        let s = b.push(a, "Sub", 0, 0, 0, DIR);
+        b.set_parent(f, s);
+        b.push(a, "mały", 7, 8, 1, 0);
+        b.push(ROOT, "x", 5, 8, 1, 0);
+        (b.finish("C:\\"), a, f)
+    }
+    #[test]
+    fn sums_paths_remove() {
+        let (mut t, a, f) = sample();
+        assert_eq!((t.get(ROOT).size, t.get(ROOT).files, t.get(a).size), (112, 3, 107));
+        assert_eq!(t.path(f), "C:\\A\\Sub\\duży.bin");
+        assert_eq!(t.find("c:/a/SUB/DUŻY.bin"), Some(f));
+        assert_eq!(t.find("C:\\"), Some(ROOT));
+        assert_eq!(t.kids(ROOT)[0], a);
+        t.remove(f);
+        assert_eq!((t.get(ROOT).size, t.get(a).files), (12, 1));
+        assert_eq!(t.find("C:\\A\\Sub\\duży.bin"), None);
+        t.remove(a);
+        assert_eq!(t.get(ROOT).size, 5);
+        t.restore(a);
+        t.restore(f);
+        assert_eq!((t.get(ROOT).size, t.get(ROOT).files), (112, 3));
+    }
+    #[test]
+    fn loop_in_data_does_not_hang() {
+        let mut b = Builder::new(2);
+        let x = b.push(2, "x", 1, 1, 0, DIR);
+        b.push(x, "y", 1, 1, 0, DIR);
+        assert_eq!(b.finish("C:\\").get(ROOT).size, 0);
+    }
+}

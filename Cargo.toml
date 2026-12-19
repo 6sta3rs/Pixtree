@@ -1,0 +1,30 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+px-core = { path = "crates/core" }
+px-scan = { path = "crates/scan" }
+px-plan = { path = "crates/plan" }
+px-tools = { path = "crates/tools" }
+rayon = "1.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Zależności zawsze zoptymalizowane, nasz kod szybko się kompiluje
+[profile.dev.package."*"]
+opt-level = 2
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+panic = "unwind"

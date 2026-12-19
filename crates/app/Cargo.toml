@@ -1,0 +1,15 @@
+[package]
+name = "pixtree"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+px-core.workspace = true
+px-scan.workspace = true
+px-plan.workspace = true
+px-tools.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow"] }
+rfd = "0.18"
