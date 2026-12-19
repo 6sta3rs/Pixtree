@@ -386,7 +386,7 @@ pub mod tests {
         open.insert((1, RKey::Real(ROOT)));
         open.insert(cx.at("D:\\Dane").unwrap());
         open.insert(cx.parent(p).unwrap());
-        let rows = flatten(&cx, &[(1, RKey::Real(ROOT))], &Spec { open: &open, full: &HashSet::new(), sort: Sort::Size, asc: false, after: false, hits: None });
+        let rows = flatten(&cx, &[(1, RKey::Real(ROOT))], &Spec { open: &open, full: &HashSet::new(), sort: Sort::Size, asc: false, now: false, after: false, hits: None });
         let names: Vec<_> = rows.iter().map(|r| cx.name(r.key)).collect();
         assert_eq!(names, ["D:", "Dane", "Nowy", "proj", "stare", "Pusty"]);
         assert_eq!(rows.iter().map(|r| r.depth).collect::<Vec<_>>(), [0, 1, 2, 3, 2, 1]);

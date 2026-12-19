@@ -1,0 +1,50 @@
+# pixtree
+
+Pokazuje, co zajmuje miejsce na dyskach, i pomaga zaplanować porządki. Windows 10 i 11, napisany w Rust.
+
+- drzewo folderów z rozmiarami i treemapa
+- kilka dysków obok siebie, panele można przeciągać
+- plan przenoszenia i usuwania: nic się nie rusza, dopóki nie klikniesz „Wykonaj plan"
+- kopia jest sprawdzana, dopiero potem znika oryginał; większość zmian da się cofnąć w Historii
+- szukanie, typy plików, duplikaty, eksport CSV, test prędkości dysków
+- agenci (MCP i wiersz poleceń) mogą szukać i proponować zmiany, ale ich nie wykonują: [docs/agenci.md](docs/agenci.md)
+
+## Budowanie
+
+Potrzebny jest [Rust](https://rustup.rs) z narzędziami MSVC.
+
+```
+cargo build --release
+```
+
+Programy są potem w `target\release`: `pixtree.exe` (okno) i `pixtree-cli.exe` (wiersz poleceń i agenci).
+
+## Skanowanie
+
+| Sposób | Administrator | Kiedy |
+|---|---|---|
+| szybki | tak | dyski NTFS, czyta tabelę plików |
+| zwykły | nie | każdy dysk i folder |
+| odświeżenie | nie | NTFS po pierwszym skanie, czyta tylko zmiany |
+
+Skan jest zapisywany w `%APPDATA%\pixtree`, więc przy następnym uruchomieniu dysk pojawia się od razu.
+
+## Klawisze
+
+| Klawisz | Działanie |
+|---|---|
+| F5 | odśwież |
+| Ctrl+F | szukaj |
+| Ctrl+2, 3, 4 | dyski obok siebie, struktura, typy plików |
+| M, F11 | treemapa, treemapa na całe okno |
+| F6, F2, Ctrl+N | przenieś do, zmień nazwę, nowy folder (w planie) |
+| P | usuń w planie |
+| Del, Shift+Del | do Kosza, usuń na stałe |
+| Ctrl+P | przejrzyj plan |
+| Ctrl+Z, Ctrl+H | cofnij, historia |
+
+## Testy
+
+```
+cargo test --workspace
+```
