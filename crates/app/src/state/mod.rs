@@ -48,6 +48,16 @@ pub struct App {
     pub plan_name: Option<(String, String)>,
     /// wczytany plan czeka na decyzję, bo części plików już nie ma
     pub import: Option<Import>,
+    /// połączenia AI; None = jeszcze nie sprawdzone
+    pub ai: Option<px_agent::ai::Status>,
+    pub ai_checking: bool,
+    pub chat_open: bool,
+    /// uwaga wybrana w czacie
+    pub chat_note: Option<String>,
+    pub chat_text: String,
+    /// uwaga, na którą AI właśnie odpowiada
+    pub chat_busy: Option<String>,
+    pub key_dlg: Option<KeyDlg>,
     pub ov: Overlay,
     pub rev: u64,
     pub(crate) trev: u64,

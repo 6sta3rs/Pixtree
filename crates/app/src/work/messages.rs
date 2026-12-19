@@ -27,12 +27,27 @@ pub enum Msg {
     /// (sprawdzenie ciche, przy starcie; wynik)
     Update(bool, Result<Option<update::Release>, String>),
     Installed(u32, Result<(), String>),
+    Ai(px_agent::ai::Status),
+    /// (uwaga, nazwa modelu, odpowiedź)
+    Chat(String, String, Result<String, String>),
+    KeyTest(Result<usize, String>),
 }
 
 impl App {
     pub(crate) fn on_msg(&mut self, m: Msg) {
         match m {
             Msg::Drives(v) => self.got_drives(v),
+            Msg::Ai(s) => {
+                self.ai = Some(s);
+                self.ai_checking = false
+            }
+            Msg::Chat(id, model, r) => self.got_chat(id, model, r),
+            Msg::KeyTest(r) => {
+                if let Some(k) = &mut self.key_dlg {
+                    k.test = Some(r);
+                    k.busy = false
+                }
+            }
             Msg::NeedFull(root, auto) => self.got_need_full(root, auto),
             Msg::Scan(root, new, r) => self.got_scan(root, new, r),
             Msg::Hits(seq, r) => self.got_hits(seq, r),

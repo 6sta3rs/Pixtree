@@ -46,11 +46,22 @@ impl App {
                         self.note(
                             tr!("Uwaga zapisana", "Note saved"),
                             tr!(
-                                "Agent zobaczy ją w pixtree i zaproponuje poprawkę.",
-                                "Agents will see it in pixtree and propose a fix."
+                                "Zapytaj AI w czacie albo poczekaj na agenta.",
+                                "Ask AI in the chat or wait for an agent."
                             ),
                             false,
-                        )
+                        );
+                        let id = self
+                            .notes
+                            .iter()
+                            .find(|n| px_core::norm(&n.path) == px_core::norm(&path))
+                            .map(|n| n.id.clone());
+                        if let (Some(t), Some(id)) = (&mut self.toast, id) {
+                            t.btn = Some((
+                                tr!("Zapytaj AI", "Ask AI").into(),
+                                Cmd::Ai(crate::commands::AiCmd::Chat(Some(id))),
+                            ))
+                        }
                     }
                 }
                 Err(err) => self.note(tr!("Nie zapisałem uwagi", "Could not save the note"), &err, true),

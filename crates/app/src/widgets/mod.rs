@@ -1,12 +1,14 @@
 //! Kolory, tekst, ikony i przyciski dokładnie jak w projekcie.
 mod colors;
 mod controls;
+mod logos;
 mod shapes;
 mod text;
 mod time;
 
 pub use colors::*;
 pub use controls::*;
+pub use logos::*;
 pub use shapes::*;
 pub use text::*;
 pub use time::*;

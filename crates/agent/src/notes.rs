@@ -14,7 +14,7 @@ pub fn notes() -> Vec<Note> {
     std::fs::read(file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 // ponytail: czytaj-zmień-zapisz bez blokady; okno i agent rzadko piszą w tej samej chwili
-fn save(v: &[Note]) -> Result<(), String> {
+pub(crate) fn save(v: &[Note]) -> Result<(), String> {
     write_atomic(&file(), &json(&v)?)
 }
 /// Nowa albo zmieniona uwaga do ścieżki. Pusty tekst usuwa uwagę.
@@ -31,7 +31,9 @@ pub fn set_note(path: &str, text: &str) -> Result<(), String> {
             v[i].answer.clear();
             v[i].when = now()
         }
-        (None, false) => v.push(Note { id: new_id(), path: path.into(), text, when: now(), answer: String::new() }),
+        (None, false) => {
+            v.push(Note { id: new_id(), path: path.into(), text, when: now(), answer: String::new(), chat: vec![] })
+        }
         (None, true) => return Ok(()),
     }
     save(&v)

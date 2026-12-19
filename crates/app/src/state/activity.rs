@@ -7,6 +7,14 @@ use px_tools::BenchProgress;
 use std::sync::Arc;
 use std::time::Instant;
 
+/// Okno dodawania klucza API.
+pub struct KeyDlg {
+    pub prov: usize,
+    pub key: String,
+    /// wynik „Sprawdź”: liczba modeli albo błąd; None = jeszcze nie sprawdzony
+    pub test: Option<Result<usize, String>>,
+    pub busy: bool,
+}
 pub struct Import {
     pub name: String,
     pub plan: Plan,

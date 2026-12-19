@@ -1,5 +1,6 @@
 //! Polecenia: każde kliknięcie i skrót kończy się jednym `Cmd`, który `run` kieruje dalej.
 mod agents;
+mod ai;
 mod delete;
 mod editing;
 mod files;
@@ -14,6 +15,7 @@ mod updates;
 
 use crate::planning::*;
 use crate::{model::*, state::*, work::*};
+pub use ai::AiCmd;
 use eframe::egui;
 pub use plans::PlanCmd;
 use px_core::Id;
@@ -68,6 +70,7 @@ pub enum Cmd {
     Dense(u8),
     PlanPanel,
     Plans(PlanCmd),
+    Ai(AiCmd),
     Agents,
     Bench(Vec<String>, bool),
     BenchStop,
@@ -146,6 +149,7 @@ impl App {
             Cmd::Dense(n) => self.set_density(n),
             Cmd::PlanPanel => self.toggle_plan_panel(),
             Cmd::Plans(c) => self.plans(c),
+            Cmd::Ai(c) => self.ai_cmd(c),
             Cmd::Agents => self.toggle_agents(),
             Cmd::Bench(r, q) => self.bench_disks(r, q),
             Cmd::BenchStop => self.stop_bench(),

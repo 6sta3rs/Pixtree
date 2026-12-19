@@ -45,6 +45,9 @@ impl App {
         if a.agents_open && !full {
             panels::agents(a, ui, body)
         }
+        if a.chat_open && !full {
+            panels::chat(a, ui, body)
+        }
         panels::import_box(a, ui);
         menu::draw(a, ui);
         if ctx.input(|i| i.viewport().close_requested())

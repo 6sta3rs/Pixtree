@@ -1,4 +1,6 @@
 //! Współpraca z agentami: propozycje zmian, dziennik i poziom dostępu (pliki w px_core::data_dir()).
+pub mod ai;
+mod chat;
 mod config;
 mod files;
 mod journal;
@@ -8,6 +10,7 @@ mod proposals;
 mod tests;
 mod text;
 
+pub use chat::{chat_prompt, chat_reply, say};
 pub use config::{config, set_config};
 pub use journal::{log, log_tail};
 pub use notes::{answer_note, notes, set_note};
@@ -44,6 +47,21 @@ pub struct Note {
     /// co agent z nią zrobił; pusta = czeka
     #[serde(default)]
     pub answer: String,
+    /// rozmowa o tej uwadze w czacie pixtree
+    #[serde(default)]
+    pub chat: Vec<Turn>,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Turn {
+    /// true = użytkownik, false = AI
+    pub me: bool,
+    pub text: String,
+    /// nazwa modelu przy odpowiedzi AI
+    #[serde(default)]
+    pub model: String,
+    /// propozycja, którą ta odpowiedź utworzyła
+    #[serde(default)]
+    pub proposal: String,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LogLine {

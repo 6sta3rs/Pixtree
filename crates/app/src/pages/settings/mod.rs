@@ -1,5 +1,6 @@
 //! Ustawienia: lista zakładek po lewej i wspólny wiersz z przełącznikiem.
 mod agents;
+mod ai;
 mod deleting;
 mod lang;
 mod scanning;
@@ -55,7 +56,10 @@ pub(super) fn settings(a: &mut App, ui: &Ui, r: Rect) {
         3 => scanning::tab(a, ui, &p, x, e, y),
         4 => deleting::tab(a, ui, &p, x, e, y),
         6 => updates::tab(a, ui, &p, x, e, y),
-        _ => agents::tab(a, ui, &p, x, e, y),
+        _ => {
+            let y = ai::section(a, ui, &p, x, e, y);
+            agents::tab(a, ui, &p, x, e, y)
+        }
     }
 }
 /// Nazwa, opis i przełącznik; zwraca wybraną teraz pozycję.

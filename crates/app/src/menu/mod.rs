@@ -9,6 +9,7 @@ mod top;
 pub use context::*;
 pub use disk::*;
 pub use items::act;
+pub(crate) use items::note;
 pub use top::*;
 
 use crate::{commands::*, icons::Ic, model::*, state::*, widgets::*};

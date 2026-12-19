@@ -29,6 +29,7 @@ pub(crate) fn footer(a: &mut App, ui: &Ui, r: Rect) {
             page == Page::Struct,
             Cmd::Page(if page == Page::Struct { Page::Tree } else { Page::Struct }),
         ),
+        (tr!("Czat", "Chat").into(), Ic::Edit, a.chat_open, Cmd::Ai(crate::commands::AiCmd::Chat(None))),
         (
             if np > 0 { trf!("Agenci {np}", "Agents {np}") } else { tr!("Agenci", "Agents").into() },
             Ic::Agent,
