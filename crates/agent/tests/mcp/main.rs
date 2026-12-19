@@ -36,9 +36,14 @@ fn whole_session() {
             "plan_show",
             "plan_check",
             "propose_changes",
+            "list_notes",
+            "answer_note",
             "proposal_status"
         ]
     );
+    assert_eq!(m.ok("list_notes", json!({}))["waiting"], 0);
+    let e = m.bad("answer_note", json!({ "id": "nie-ma", "answer": "x" }));
+    assert!(e.contains("note") || e.contains("uwag"), "{e}");
     assert!(m.ok("list_drives", json!({}))["drives"].as_array().is_some_and(|v| !v.is_empty()));
 
     assert!(m.bad("find", json!({ "query": "x" })).contains("scan"));
