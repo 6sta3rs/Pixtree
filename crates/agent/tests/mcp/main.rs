@@ -41,7 +41,9 @@ fn whole_session() {
             "proposal_status"
         ]
     );
-    assert_eq!(m.ok("list_notes", json!({}))["waiting"], 0);
+    let notes = m.ok("list_notes", json!({}));
+    assert_eq!((&notes["waiting"], &notes["naming"]), (&json!(0), &json!("Keep the language of existing names.")));
+    assert!(["Polish", "English"].contains(&notes["reply_language"].as_str().unwrap()));
     let e = m.bad("answer_note", json!({ "id": "nie-ma", "answer": "x" }));
     assert!(e.contains("note") || e.contains("uwag"), "{e}");
     assert!(m.ok("list_drives", json!({}))["drives"].as_array().is_some_and(|v| !v.is_empty()));

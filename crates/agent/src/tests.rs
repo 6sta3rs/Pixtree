@@ -71,5 +71,6 @@ fn round_trips() {
     assert_eq!(clean("a\tb\r\nc", 9), "a b  c");
     assert_eq!(clean("abcdef", 4), "abc…");
     assert!(same_agent("unknown agent", "nieznany agent") && !same_agent("Codex", "codex"));
+    crate::chat_tests::with_home();
     std::fs::remove_dir_all(home).unwrap();
 }

@@ -1,6 +1,8 @@
 //! Modele AI do czatu z uwagami: Twoje subskrypcje (claude, codex, gemini), LM Studio i klucze API.
 mod keys;
 mod run;
+#[cfg(test)]
+mod tests;
 
 pub use keys::{delete_key, key, set_key};
 use px_core::{tr, trf};
@@ -66,13 +68,15 @@ fn auth(p: &str, k: &str) -> Vec<String> {
         vec![format!("Authorization: Bearer {k}")]
     }
 }
+/// Adres listy modeli dostawcy: z adresu czatu ".../v1/chat/completions" albo ".../v1/messages" robi ".../v1/models".
+fn models_url(p: &str) -> Option<String> {
+    let chat = PROVIDERS.iter().find(|x| x.0 == p)?.2;
+    let base = chat.strip_suffix("/chat/completions").or(chat.strip_suffix("/messages"))?;
+    Some(format!("{base}/models"))
+}
 fn provider_models(p: &str, k: &str) -> Vec<String> {
-    let url = PROVIDERS
-        .iter()
-        .find(|x| x.0 == p)
-        .map(|x| x.2.rsplit_once('/').unwrap().0.replace("/chat", ""))
-        .unwrap_or_default();
-    http(&format!("{url}/models"), &auth(p, k), None, 10).map(|s| ids(&s)).unwrap_or_default()
+    let Some(url) = models_url(p) else { return vec![] };
+    http(&url, &auth(p, k), None, 10).map(|s| ids(&s)).unwrap_or_default()
 }
 /// Sprawdza klucz: zwraca liczbę dostępnych modeli albo błąd dostawcy.
 pub fn test_key(p: &str, k: &str) -> Result<usize, String> {
@@ -112,6 +116,13 @@ pub fn models(s: &Status) -> Vec<Model> {
 }
 /// Jedno pytanie do modelu. Dla subskrypcji Claude podpina pixtree przez MCP (tylko narzędzia do czytania).
 pub fn ask(model: &str, prompt: &str) -> Result<String, String> {
+    let r = ask_raw(model, prompt)?;
+    if r.trim().is_empty() {
+        return Err(tr!("pusta odpowiedź modelu", "the model returned nothing").into());
+    }
+    Ok(r)
+}
+fn ask_raw(model: &str, prompt: &str) -> Result<String, String> {
     let (kind, rest) = model.split_once(':').unwrap_or((model, ""));
     let need = |w: Option<String>, n: &str| w.ok_or_else(|| trf!("Nie znalazłem programu {}", "Cannot find {}", n));
     match kind {
@@ -144,14 +155,13 @@ pub fn ask(model: &str, prompt: &str) -> Result<String, String> {
         "gemini" => exec(&need(which("gemini"), "gemini")?, &["-p".into(), "Answer the text above.".into()], prompt),
         "lms" => chat_openai(&format!("{LMS}/chat/completions"), &[], rest, prompt),
         "api" => {
-            let (p, m) = rest.split_once(':').ok_or("?")?;
+            let unknown = || tr!("Nieznany model", "Unknown model").to_string();
+            let (p, m) = rest.split_once(':').ok_or_else(unknown)?;
             let k = key(p).ok_or(tr!("Brak klucza API", "No API key"))?;
-            let url = PROVIDERS.iter().find(|x| x.0 == p).ok_or("?")?.2;
+            let url = PROVIDERS.iter().find(|x| x.0 == p).ok_or_else(unknown)?.2;
             if p == "anthropic" {
                 let b = json!({ "model": m, "max_tokens": 1500, "messages": [{ "role": "user", "content": prompt }] });
-                let r: Value = serde_json::from_str(&http(url, &auth(p, &k), Some(&b.to_string()), 180)?)
-                    .map_err(|e| e.to_string())?;
-                r["content"][0]["text"].as_str().map(str::to_string).ok_or_else(|| err_of(&r))
+                answer(&http(url, &auth(p, &k), Some(&b.to_string()), 180)?)
             } else {
                 chat_openai(url, &auth(p, &k), m, prompt)
             }
@@ -161,9 +171,23 @@ pub fn ask(model: &str, prompt: &str) -> Result<String, String> {
 }
 fn chat_openai(url: &str, h: &[String], model: &str, prompt: &str) -> Result<String, String> {
     let b = json!({ "model": model, "messages": [{ "role": "user", "content": prompt }] });
-    let r: Value = serde_json::from_str(&http(url, h, Some(&b.to_string()), 300)?).map_err(|e| e.to_string())?;
-    r["choices"][0]["message"]["content"].as_str().map(str::to_string).ok_or_else(|| err_of(&r))
+    answer(&http(url, h, Some(&b.to_string()), 300)?)
 }
-fn err_of(r: &Value) -> String {
-    r["error"]["message"].as_str().or(r["error"].as_str()).unwrap_or("?").chars().take(300).collect()
+/// Tekst odpowiedzi z JSON-u dostawcy (protokół OpenAI albo Anthropic), a gdy go nie ma, błąd dostawcy.
+fn answer(body: &str) -> Result<String, String> {
+    let r: Value = serde_json::from_str(body).map_err(|_| {
+        // np. strona HTML od proxy zamiast JSON-u
+        trf!("Niezrozumiała odpowiedź: {}", "Unreadable reply: {}", body.chars().take(200).collect::<String>())
+    })?;
+    let text = r["choices"][0]["message"]["content"].as_str().or(r["content"][0]["text"].as_str());
+    match text.map(str::trim).filter(|t| !t.is_empty()) {
+        Some(t) => Ok(t.to_string()),
+        None => Err(r["error"]["message"]
+            .as_str()
+            .or(r["error"].as_str())
+            .unwrap_or(tr!("pusta odpowiedź modelu", "the model returned nothing"))
+            .chars()
+            .take(300)
+            .collect()),
+    }
 }

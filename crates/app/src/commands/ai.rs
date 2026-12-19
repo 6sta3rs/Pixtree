@@ -112,15 +112,7 @@ impl App {
                 }
             }
         }
-        let en = match self.s.ai_lang {
-            0 => px_core::lang::en(),
-            l => l == 2,
-        };
-        let names = match (self.s.ai_names, en) {
-            (1, _) | (0, false) => "Name new folders in Polish.",
-            (2, _) | (0, true) => "Name new folders in English.",
-            _ => "Keep the language of existing names.",
-        };
+        let (en, names) = px_agent::chat_langs(self.s.ai_lang, self.s.ai_names, px_core::lang::en());
         let planned: Vec<String> = self
             .plan
             .ops
@@ -138,7 +130,11 @@ impl App {
         let Some(n) = px_agent::notes().into_iter().find(|n| n.id == id) else { return };
         let turn = match r {
             Ok(reply) => {
-                let (mut text, prop) = px_agent::chat_reply(&n, &model, &reply);
+                let size = |p: &str| {
+                    let t = self.trees.iter().flatten();
+                    t.filter(|t| inside(p, &t.root)).find_map(|t| Some(t.get(t.find(p)?).size)).unwrap_or(0)
+                };
+                let (mut text, prop) = px_agent::chat_reply(&n, &model, &reply, size);
                 let proposal = match prop {
                     Ok(p) => p.unwrap_or_default(),
                     Err(e) => {

@@ -1,19 +1,23 @@
 //! Współpraca z agentami: propozycje zmian, dziennik i poziom dostępu (pliki w px_core::data_dir()).
 pub mod ai;
 mod chat;
+#[cfg(test)]
+mod chat_tests;
 mod config;
 mod files;
 mod journal;
 mod notes;
+mod paths;
 mod proposals;
 #[cfg(test)]
 mod tests;
 mod text;
 
-pub use chat::{chat_prompt, chat_reply, say};
+pub use chat::{chat_langs, chat_prompt, chat_reply, say};
 pub use config::{config, set_config};
 pub use journal::{log, log_tail};
 pub use notes::{answer_note, notes, set_note};
+pub use paths::{drive_path, refuse};
 pub use proposals::{close, closed, proposals, recent_closed, submit};
 pub use text::{clean, new_id, now, same_agent, unknown_agent};
 

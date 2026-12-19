@@ -33,6 +33,9 @@ fn target(provider: &str) -> Vec<u16> {
     wide(&format!("pixtree:{provider}"))
 }
 pub fn set_key(provider: &str, key: &str) -> Result<(), String> {
+    if key.trim().is_empty() {
+        return Err(px_core::tr!("Klucz jest pusty", "The key is empty").into());
+    }
     let t = target(provider);
     let user = wide("pixtree");
     let c = Credential {

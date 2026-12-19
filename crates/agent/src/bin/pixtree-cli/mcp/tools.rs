@@ -107,7 +107,18 @@ impl Server {
             "list_notes" => {
                 let v = px_agent::notes();
                 let d = trf!("uwagi: {}", "notes: {}", v.len());
-                (json!({ "notes": v, "waiting": v.iter().filter(|n| n.answer.is_empty()).count() }), d)
+                // język odpowiedzi i nazw z zakładki Język w oknie (okno.json), jak w czacie pixtree
+                let set: Value = std::fs::read(px_core::data_dir().join("okno.json"))
+                    .ok()
+                    .and_then(|b| serde_json::from_slice(&b).ok())
+                    .unwrap_or_default();
+                let n = |k: &str, d: u64| set[k].as_u64().unwrap_or(d) as u8;
+                let (en, naming) = px_agent::chat_langs(n("ai_lang", 0), n("ai_names", 3), px_core::lang::en());
+                (
+                    json!({ "notes": v, "waiting": v.iter().filter(|n| n.answer.is_empty()).count(),
+                        "reply_language": if en { "English" } else { "Polish" }, "naming": naming }),
+                    d,
+                )
             }
             "answer_note" => {
                 let n = px_agent::answer_note(s("id"), s("answer"))?;
