@@ -1,4 +1,5 @@
 //! Wspólny model drzewa dysku. Reszta modułów (skan, plan, narzędzia, okno) opiera się tylko na tym.
+pub mod lang;
 pub mod store;
 pub mod tree;
 pub use tree::*;
