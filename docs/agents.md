@@ -23,6 +23,10 @@ tool_timeout_sec = 120
 
 Uruchom agenta ponownie. Potem zapytaj na przykład: „Co zajmuje najwięcej miejsca na C:? Zaproponuj, co usunąć”.
 
+## Skill
+
+`skills/pixtree/SKILL.md` uczy agenta, jak korzystać z pixtree (MCP albo `pixtree-cli`). Dla Claude Code skopiuj go do `%USERPROFILE%\.claude\skills\pixtree\`.
+
 ## Narzędzia
 
 | Nazwa | Co robi |
