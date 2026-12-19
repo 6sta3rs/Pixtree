@@ -16,13 +16,47 @@ impl App {
                 };
                 let view = self.focus;
                 self.map_full = false;
-                self.edit = Some(Edit { key: k, view, text, fresh: true })
+                self.edit = Some(Edit { key: k, view, text, fresh: true, note: false })
             }
         }
+    }
+    /// Uwaga dla agenta do zaznaczonego folderu albo pliku, np. „zła nazwa, zmień na Projekty”.
+    pub(crate) fn start_note(&mut self) {
+        let Some(&k) = self.targets().first() else { return };
+        let Some((d, i)) = self.cx().real(k) else { return };
+        let path = self.cx().tree(d).path(i);
+        let text = self.note_at(&path).map(|n| n.text.clone()).unwrap_or_default();
+        self.map_full = false;
+        self.edit = Some(Edit { key: k, view: self.focus, text, fresh: true, note: true })
+    }
+    pub(crate) fn note_at(&self, path: &str) -> Option<&px_agent::Note> {
+        let p = px_core::norm(path);
+        self.notes.iter().find(|n| px_core::norm(&n.path) == p)
     }
     /// Koniec edycji nazwy: zmiana trafia do planu, nie na dysk.
     pub fn finish_edit(&mut self, ok: bool) {
         let Some(e) = self.edit.take() else { return };
+        if e.note {
+            let Some((d, i)) = self.cx().real(e.key).filter(|_| ok) else { return };
+            let path = self.cx().tree(d).path(i);
+            match px_agent::set_note(&path, &e.text) {
+                Ok(()) => {
+                    self.notes = px_agent::notes();
+                    if !e.text.trim().is_empty() {
+                        self.note(
+                            tr!("Uwaga zapisana", "Note saved"),
+                            tr!(
+                                "Agent zobaczy ją w pixtree i zaproponuje poprawkę.",
+                                "Agents will see it in pixtree and propose a fix."
+                            ),
+                            false,
+                        )
+                    }
+                }
+                Err(err) => self.note(tr!("Nie zapisałem uwagi", "Could not save the note"), &err, true),
+            }
+            return;
+        }
         let name = e.text.trim().to_string();
         if !ok || name.is_empty() || !self.cx().exists(e.key) {
             return;
@@ -106,7 +140,7 @@ impl App {
         if let Some(k) = self.cx().at(&path) {
             self.open_to(v, k);
             self.select(v, k);
-            self.edit = Some(Edit { key: k, view: v, text: name.into(), fresh: true })
+            self.edit = Some(Edit { key: k, view: v, text: name.into(), fresh: true, note: false })
         }
     }
     pub(crate) fn undo_last(&mut self) {

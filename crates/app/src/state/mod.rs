@@ -69,6 +69,8 @@ pub struct App {
     pub undo: Vec<Und>,
     pub agents_open: bool,
     pub props: Vec<px_agent::Proposal>,
+    /// uwagi użytkownika dla agentów (uwagi.json)
+    pub notes: Vec<px_agent::Note>,
     pub alog: Vec<px_agent::LogLine>,
     pub acfg: px_agent::Config,
     pub picks: HashMap<String, HashSet<usize>>,

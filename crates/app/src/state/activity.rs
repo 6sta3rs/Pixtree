@@ -27,6 +27,8 @@ pub struct Edit {
     pub view: u8,
     pub text: String,
     pub fresh: bool,
+    /// pole uwagi dla agenta zamiast zmiany nazwy
+    pub note: bool,
 }
 pub struct ExecJob {
     pub p: Arc<px_plan::Exec>,

@@ -104,6 +104,15 @@ impl Server {
                 };
                 (v, if id.is_empty() { tr!("moje propozycje", "my proposals").into() } else { id.into() })
             }
+            "list_notes" => {
+                let v = px_agent::notes();
+                let d = trf!("uwagi: {}", "notes: {}", v.len());
+                (json!({ "notes": v, "waiting": v.iter().filter(|n| n.answer.is_empty()).count() }), d)
+            }
+            "answer_note" => {
+                let n = px_agent::answer_note(s("id"), s("answer"))?;
+                (json!({ "id": n.id, "path": n.path, "answer": n.answer }), n.path)
+            }
             _ => unreachable!("narzędzie z listy bez obsługi: {name}"),
         })
     }

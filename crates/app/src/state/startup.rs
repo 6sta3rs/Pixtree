@@ -47,6 +47,7 @@ impl App {
             undo: vec![],
             agents_open: false,
             props: vec![],
+            notes: px_agent::notes(),
             alog: vec![],
             acfg: px_agent::config(),
             picks: HashMap::new(),

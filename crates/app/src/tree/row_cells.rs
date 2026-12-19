@@ -68,7 +68,9 @@ pub(super) fn row_cells(
         ic(p, i, nx - 12.0, cy, name, 1.0);
         let editing = a.edit.as_ref().is_some_and(|e| e.key == k && e.view == vid);
         if editing {
-            *edit_at = Some(r4(nx - 3.0, y, (end - nx).clamp(120.0, 340.0), h))
+            let note = a.edit.as_ref().is_some_and(|e| e.note);
+            let wide = if note { (r.right() - nx - 14.0).clamp(240.0, 560.0) } else { (end - nx).clamp(120.0, 340.0) };
+            *edit_at = Some(r4(nx - 3.0, y, wide, h))
         } else {
             let shown = if (flat || root) && w(&nm, f) > end - nx {
                 tail(&nm, ((end - nx) / (f * CW)) as usize)
@@ -81,7 +83,15 @@ pub(super) fn row_cells(
             }
             if let Some(r) = real.filter(|_| !root) {
                 let n = cx.tree(r.0).get(r.1);
-                if n.flags & px_core::LINK != 0 && e + 60.0 < end {
+                let note = if a.notes.is_empty() { None } else { a.note_at(&cx.tree(r.0).path(r.1)) };
+                if let Some(q) = note.filter(|_| e + 40.0 < end) {
+                    let (txt, col) = if q.answer.is_empty() {
+                        (trf!("uwaga: {}", "note: {}", q.text), HIT)
+                    } else {
+                        (format!("agent: {}", q.answer), AD)
+                    };
+                    tm(p, e + 8.0, cy, &txt, col, 11.0, end - e - 8.0);
+                } else if n.flags & px_core::LINK != 0 && e + 60.0 < end {
                     t(p, e + 8.0, cy, tr!("skrót", "link"), DIM, 11.0);
                 } else if n.flags & px_core::DENIED != 0 && e + 90.0 < end {
                     t(p, e + 8.0, cy, tr!("brak dostępu", "no access"), DIM, 11.0);

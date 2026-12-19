@@ -121,7 +121,13 @@ pub fn plan_panel(a: &mut App, ui: &Ui, area: Rect) {
                 y += 19.0
             }
             let by = if a.s.plan_pos == 4 { y + 4.0 } else { r.bottom() - 32.0 };
-            if button(ui, r4(x, by, e - x, 24.0), tr!("Przejrzyj plan", "Review plan"), Some(Ic::Move), St::Primary) {
+            if button(
+                ui,
+                r4(x, by, e - x, 24.0),
+                tr!("Przejrzyj plan (lista)", "Review plan (list)"),
+                Some(Ic::Move),
+                St::Primary,
+            ) {
                 a.cmds.push(Cmd::Page(Page::Review))
             }
         },

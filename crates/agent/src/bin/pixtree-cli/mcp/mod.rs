@@ -17,7 +17,7 @@ use std::sync::{
 };
 
 pub(super) const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
-pub(super) const INSTRUCTIONS: &str = "pixtree analyses disk usage on this Windows PC. Start with list_drives; if a drive has no recent scan call scan, then use tree, find, file_types and largest_files, which read the saved scan instantly. You cannot delete, move or execute anything: call propose_changes with a reason, and the user approves or rejects the proposal in the pixtree window. Check the decision with proposal_status.";
+pub(super) const INSTRUCTIONS: &str = "pixtree analyses disk usage on this Windows PC. Start with list_drives; if a drive has no recent scan call scan, then use tree, find, file_types and largest_files, which read the saved scan instantly. You cannot delete, move or execute anything: call propose_changes with a reason, and the user approves or rejects the proposal in the pixtree window. Check the decision with proposal_status. The user can leave notes on folders (e.g. \"bad name, rename to X\"): read them with list_notes, propose the fix, then report with answer_note.";
 pub(super) const WAIT: u64 = 45; // niektórzy klienci (Codex) zrywają wywołanie po 60 s
 pub(super) const MAX_PENDING: usize = 20;
 

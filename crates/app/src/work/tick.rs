@@ -61,6 +61,7 @@ impl App {
                 self.picks.entry(x.id.clone()).or_insert_with(|| (0..x.items.len()).collect());
             }
             self.props = p;
+            self.notes = px_agent::notes(); // ponytail: plik czytany co sekundę; mały, więc tanio
             if self.agents_open {
                 self.alog = px_agent::log_tail(6)
             }

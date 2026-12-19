@@ -17,6 +17,7 @@ Użycie: pixtree-cli <polecenie> [opcje]
   plan <plik>                          sprawdza plan, niczego nie wykonuje  (plan)
   csv <dysk|folder> <plik.csv>         eksport                              (csv)
   test <dysk> [--pelny]                szybkość dysku, zapisuje plik próbny (bench, --full)
+  uwagi                                uwagi do folderów dla agenta         (notes)
   mcp                                  serwer MCP dla agentów (stdio)
 
   --json    wynik dla programów        --help    ta pomoc
@@ -38,6 +39,7 @@ Usage: pixtree-cli <command> [options]
   plan <file>                          checks a plan, runs nothing
   csv <drive|folder> <file.csv>        export
   bench <drive> [--full]               drive speed, writes a test file
+  notes                                your notes on folders for the agent
   mcp                                  MCP server for agents (stdio)
 
   --json    output for programs       --help    this help

@@ -18,6 +18,15 @@ fn round_trips() {
     assert_eq!(config().access, Access::Off, "uszkodzony plik nie może dać pełnego dostępu");
 
     assert!(proposals().is_empty());
+    assert!(notes().is_empty());
+    set_note("C:\\A\\b", "zła nazwa").unwrap();
+    set_note("c:\\a\\B\\", "zmień na Projekty").unwrap(); // ta sama ścieżka: zmienia, nie dodaje
+    let n = notes();
+    assert_eq!((n.len(), n[0].text.as_str()), (1, "zmień na Projekty"));
+    assert_eq!(answer_note(&n[0].id, "zaproponowałem").unwrap().answer, "zaproponowałem");
+    assert!(answer_note("nie-ma", "x").is_err());
+    set_note("C:\\A\\b", " ").unwrap();
+    assert!(notes().is_empty(), "pusty tekst usuwa uwagę");
     let item = Item {
         op: Op { kind: Kind::Delete, src: "C:\\x\\ą".into(), dst: String::new(), task: String::new() },
         size: 5,

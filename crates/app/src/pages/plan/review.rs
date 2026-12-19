@@ -24,7 +24,7 @@ pub(crate) fn review(a: &mut App, ui: &Ui, r: Rect) {
             trn!(rest, "inna zmiana", "inne zmiany", "innych zmian"; "other change", "other changes")
         ))
     }
-    title(
+    let te = title(
         &p,
         l,
         None,
@@ -35,6 +35,12 @@ pub(crate) fn review(a: &mut App, ui: &Ui, r: Rect) {
         ),
         "",
     );
+    // ten sam plan jako drzewa obu dysków
+    let (pick, _) = seg(ui, te + 24.0, l.top() + 17.0, &[tr!("Lista", "List"), tr!("Na dyskach", "On drives")], 0);
+    if pick == Some(1) {
+        a.show_plan();
+        a.cmds.push(Cmd::Page(Page::Tree))
+    }
     let mut order: Vec<usize> = (0..a.plan.ops.len()).collect();
     order.sort_by_key(|&i| (a.plan.ops[i].kind == Kind::Delete, std::cmp::Reverse(op_size(a, i))));
     let rows: Vec<_> = order

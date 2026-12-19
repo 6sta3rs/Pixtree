@@ -41,6 +41,8 @@ Uruchom agenta ponownie. Potem zapytaj na przykład: „Co zajmuje najwięcej mi
 | `plan_check` | sprawdza listę zmian, niczego nie zapisuje |
 | `propose_changes` | wysyła propozycję do okna |
 | `proposal_status` | czy propozycja została przyjęta |
+| `list_notes` | Twoje uwagi do folderów (prawy przycisk → „Uwaga dla agenta…”) |
+| `answer_note` | odpowiedź agenta na uwagę, widoczna przy folderze |
 
 Skan dużego dysku może trwać dłużej niż limit czasu agenta. Wtedy `scan` po 45 s odpowiada `running`, a skan idzie dalej. Następne wywołanie odbiera wynik.
 

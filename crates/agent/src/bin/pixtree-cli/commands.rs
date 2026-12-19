@@ -24,6 +24,7 @@ pub(crate) fn run(cmd: &str, v: Vec<String>) -> Res {
         "plan" => ("plan", &["-n"], 1, 1),
         "csv" => ("csv", &[], 2, 2),
         "test" | "bench" => ("test", &["--pelny"], 1, 1),
+        "uwagi" | "notes" => ("uwagi", &[], 0, 0),
         "mcp" => ("mcp", &[], 0, 0),
         x => return usage(trf!("Nieznane polecenie: {x}", "Unknown command: {x}")),
     };
@@ -42,6 +43,7 @@ pub(crate) fn run(cmd: &str, v: Vec<String>) -> Res {
     let value = match cmd {
         "mcp" => return Ok(mcp::run()),
         "dyski" => query::drives(),
+        "uwagi" => serde_json::to_value(px_agent::notes()).unwrap_or_default(),
         "skan" => {
             let root = full(path.unwrap())?;
             let t = scan(&root, a.fast)?;

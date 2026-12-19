@@ -19,6 +19,18 @@ pub(crate) fn test_name(t: &str) -> &str {
 pub(crate) fn show(cmd: &str, v: &Value) {
     let rows = || v["results"].as_array().into_iter().flatten();
     match cmd {
+        "uwagi" => {
+            let v = v.as_array().map_or(&[][..], |x| &x[..]);
+            if v.is_empty() {
+                out!("{}", tr!("Brak uwag.", "No notes."))
+            }
+            for n in v {
+                out!("{}  [{}]\n  {}", s(&n["path"]), s(&n["id"]), s(&n["text"]));
+                if !s(&n["answer"]).is_empty() {
+                    out!("  {} {}", "agent:", s(&n["answer"]))
+                }
+            }
+        }
         "dyski" => {
             for d in v.as_array().into_iter().flatten() {
                 let hw = [&d["label"], &d["fs"], &d["bus"], &d["model"]]

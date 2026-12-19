@@ -10,7 +10,7 @@ pixtree is the user's disk-space app. Agents read its scans and suggest changes.
 
 ## Two ways in
 
-1. **MCP tools** (`list_drives`, `scan`, `tree`, `find`, `file_types`, `largest_files`, `plan_show`, `plan_check`, `propose_changes`, `proposal_status`). Use them if they are in your tool list. Only MCP can send a proposal to the window.
+1. **MCP tools** (`list_drives`, `scan`, `tree`, `find`, `file_types`, `largest_files`, `plan_show`, `plan_check`, `propose_changes`, `proposal_status`, `list_notes`, `answer_note`). Use them if they are in your tool list. Only MCP can send a proposal to the window.
 2. **CLI** otherwise: `"%LOCALAPPDATA%\Programs\pixtree\pixtree-cli.exe"`. In Git Bash: `"$LOCALAPPDATA/Programs/pixtree/pixtree-cli.exe"`. Always add `--json` when you parse the output.
 
 English and Polish command names both work (`tree` = `drzewo`).
@@ -25,6 +25,7 @@ English and Polish command names both work (`tree` = `drzewo`).
 | `largest [path] [-n N]` | largest files |
 | `dups <path> [--min 1MB]` | identical files (reads file contents, can be slow) |
 | `plan <file>` | checks a plan file, runs nothing |
+| `notes` | the user's notes on folders (requests for you) |
 
 Exit codes: 0 fine, 1 error or a plan with errors, 2 bad command.
 
@@ -35,6 +36,15 @@ Exit codes: 0 fine, 1 error or a plan with errors, 2 bad command.
 3. Narrow down with `tree <path> -n 15 --depth 2`, `largest`, `find "dir: node_modules >500MB"`. Quote a query that contains `<` or `>`.
 4. Answer with sizes and full paths, biggest wins first. Say which items are safe to remove (caches, build folders like `node_modules`, `target`, temp files) and which need the user's judgement.
 5. To suggest changes: with MCP, `plan_check` and then `propose_changes`; the user accepts them in the window. With the CLI only, write a plan file, run `plan <file>` and show it to the user.
+
+## User's notes ("fix this folder")
+
+In pixtree the user can right-click a folder → "Uwaga dla agenta…" and write what is wrong, e.g. "zła nazwa, zmień na Projekty". When the user asks you to handle their notes (or mentions "uwagi"/"poprawki"):
+
+1. `list_notes` (CLI: `notes --json`). Notes with an empty `answer` are waiting.
+2. For each: check the path, then `propose_changes` with the fix (usually `rename`, sometimes `move`). Group them into one proposal with a clear `reason`.
+3. `answer_note` with a short answer in Polish, e.g. "zaproponowałem zmianę na Projekty, czeka na Twoją zgodę". The answer is shown in green next to the folder.
+4. If a note is unclear or unsafe, do not guess: answer it with your question instead.
 
 ## Plan format
 

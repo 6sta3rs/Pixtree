@@ -39,7 +39,7 @@ impl Server {
             px_agent::log(&who, &trf!("{show}: nieznane narzędzie", "{show}: unknown tool"), true);
             return Some(err(id, -32602, &format!("Unknown tool: {show}")));
         };
-        let planning = matches!(name, "plan_show" | "plan_check" | "propose_changes");
+        let planning = matches!(name, "plan_show" | "plan_check" | "propose_changes" | "answer_note");
         let c = px_agent::config();
         let no = if c.access == Access::Off {
             Some(("Agent access to pixtree is turned off.", tr!("dostęp wyłączony", "access turned off")))
