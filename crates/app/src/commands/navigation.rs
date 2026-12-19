@@ -71,6 +71,35 @@ impl App {
         }
         self.focus = ST_R;
     }
+    /// Pokazuje dyski z planu i rozwija ich drzewa aż do zmienianych folderów.
+    /// Zwraca false, gdy żadnego miejsca z planu nie ma jeszcze w skanach.
+    pub(crate) fn show_plan(&mut self) -> bool {
+        let cx = self.cx();
+        let mut at: Vec<Key> = self.plan.ops.iter().filter_map(|o| cx.at(&o.src)).collect();
+        at.extend(self.ov.virt.iter().filter(|(_, v)| v.op.is_some()).map(|(h, v)| (v.disk, RKey::Virt(*h))));
+        let mut open: Vec<Key> = vec![];
+        for &k in &at {
+            let mut p = cx.parent(k);
+            while let Some(x) = p {
+                open.push(x);
+                p = cx.parent(x)
+            }
+        }
+        if at.is_empty() {
+            return false;
+        }
+        let mut disks: Vec<u8> = at.iter().map(|k| k.0).collect();
+        disks.sort();
+        disks.dedup();
+        for &d in &disks {
+            self.need(d);
+            self.show(d)
+        }
+        for k in open {
+            self.view(k.0).open.insert(k);
+        }
+        true
+    }
     pub(crate) fn reveal_key(&mut self, k: Key) {
         self.page = Page::Tree;
         self.map_full = false;

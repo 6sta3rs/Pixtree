@@ -133,6 +133,10 @@ pub(super) fn row_plan(a: &App, cx: &Cx, p: &Painter, g: &Geo, row: &Row, st: &R
                 }
                 None => ic(p, Ic::Plus, gx, cy, AD, 1.0),
             }
+        } else if !after && !ro && (part.mv > 0 || part.rm > 0) {
+            // folder, w którym coś się zmieni: kropka w kolorze przeniesienia albo usunięcia
+            let cl = if part.mv >= part.rm { disk_color(a, a.ov.targets.first().copied()) } else { RM };
+            fill(p, r4(gx - 3.0, cy - 3.0, 6.0, 6.0), cl)
         }
     }
 }

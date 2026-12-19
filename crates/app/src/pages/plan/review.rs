@@ -221,6 +221,7 @@ pub(crate) fn review(a: &mut App, ui: &Ui, r: Rect) {
     }
     if button(ui, r4(x, foot + 54.0, e - x, 28.0), tr!("Wróć do edycji", "Back to editing"), Some(Ic::Undo), St::Plain)
     {
+        a.show_plan();
         a.cmds.push(Cmd::Page(Page::Tree))
     }
 }

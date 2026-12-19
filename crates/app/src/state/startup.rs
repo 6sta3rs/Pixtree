@@ -24,6 +24,7 @@ impl App {
             rev: 1,
             trev: 0,
             dirty: true,
+            plan_reveal: true,
             issues: vec![],
             checking: false,
             page: Page::Start,

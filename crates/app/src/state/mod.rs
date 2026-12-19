@@ -45,6 +45,8 @@ pub struct App {
     pub rev: u64,
     pub(crate) trev: u64,
     pub(crate) dirty: bool,
+    /// Po wczytaniu planu: rozwinąć drzewa do zmienianych folderów, gdy skan będzie gotowy.
+    pub(crate) plan_reveal: bool,
     pub issues: Vec<px_plan::Issue>,
     pub checking: bool,
     pub page: Page,

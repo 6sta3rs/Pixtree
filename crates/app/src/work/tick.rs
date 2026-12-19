@@ -94,6 +94,9 @@ impl App {
         self.rev += 1;
         self.trev = self.rev;
         self.ov = Overlay::build(&self.plan, &self.roots(), &self.trees);
+        if self.plan_reveal && (self.plan.ops.is_empty() || self.show_plan()) {
+            self.plan_reveal = false
+        }
         // sprawdzanie zagląda na dysk, więc nie może blokować okna
         self.issues.clear();
         self.checking = !self.plan.ops.is_empty();

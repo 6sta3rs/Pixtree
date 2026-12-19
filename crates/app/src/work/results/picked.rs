@@ -24,6 +24,7 @@ impl App {
                         *o = n;
                         Ok(())
                     });
+                    self.plan_reveal = true;
                     self.note(
                         tr!("Plan wczytany", "Plan loaded"),
                         &format!("{c} {}", trn!(c, "operacja", "operacje", "operacji"; "operation", "operations")),
