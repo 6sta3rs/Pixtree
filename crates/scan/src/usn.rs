@@ -72,7 +72,8 @@ fn relist(old: &Tree, dirty: &[Id], p: &Progress) -> Result<Tree, String> {
     map[ROOT as usize] = ROOT;
     b.node_mut(ROOT).flags |= old.get(ROOT).flags & DENIED;
     while let Some((o, n)) = st.pop() {
-        let h = hot(o);
+        // pod tą ścieżką może już leżeć inny folder: wtedy czyta go nowy wpis, a ten zniknie
+        let h = hot(o) && sys::record(&format!("\\\\?\\{}", old.path(o))).is_none_or(|r| r == recs[o as usize]);
         if h {
             let path = old.path(o);
             let path = match path.strip_prefix("\\\\") { Some(r) => format!("\\??\\UNC\\{r}"), None => format!("\\??\\{path}") };
@@ -153,8 +154,11 @@ mod t {
         fs::rename(dir.join("a0"), dir.join("t")).unwrap();
         fs::rename(dir.join("a1"), dir.join("a0")).unwrap();
         fs::rename(dir.join("t"), dir.join("a1")).unwrap();
+        fs::write(dir.join("nowy/tuz przed"), vec![1; 15_000]).unwrap();
         fs::rename(dir.join("nowy"), dir.join("nowy_old")).unwrap();
-        fs::create_dir(dir.join("nowy")).unwrap();
+        fs::create_dir_all(dir.join("nowy/gleboko")).unwrap();
+        fs::write(dir.join("nowy/duzy"), vec![1; 90_000]).unwrap();
+        fs::write(dir.join("nowy/gleboko/x"), vec![1; 70_000]).unwrap();
         let w = update(&w, &Progress::default()).unwrap().unwrap();
         assert_eq!(list(&w), list(&scan(root, Mode::Normal, &Progress::default()).unwrap()));
         // zmiana w głębi przeniesionego folderu

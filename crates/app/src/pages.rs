@@ -335,7 +335,12 @@ fn history(a: &mut App, ui: &Ui, r: Rect) {
         let cy = y + 17.0;
         t(&p, c[0], cy, &when(e.when), TX, 12.0);
         t(&p, c[1], cy, &elide(&e.who, 12.0, 112.0), TX, 12.0);
-        tm(&p, c[2], cy, &e.text.replace(&home(), "~"), WH, 12.0, c[3] - c[2] - 90.0);
+        let tx = e.text.replace(&home(), "~");
+        let (head, rest) = tx.split_once(": ").unwrap_or(("", &tx));
+        let v: Vec<&str> = rest.split(" -> ").collect();
+        let max = (((c[3] - c[2] - 90.0) / w("0", 12.0)) as usize).saturating_sub(head.chars().count() + 2 + (v.len() - 1) * 3) / v.len();
+        let v: Vec<String> = v.iter().map(|x| tail(x, max)).collect(); // koniec ścieżki mówi więcej niż początek
+        tm(&p, c[2], cy, &if head.is_empty() { v.join(" → ") } else { format!("{head}: {}", v.join(" → ")) }, WH, 12.0, c[3] - c[2] - 90.0);
         tr(&p, c[3], cy, &if e.freed > 0 { fmt_size(e.freed) } else { "–".into() }, TX, 12.0);
         match &e.undo {
             px_plan::Undo::MoveBack(_) | px_plan::Undo::Restore(_) => if button(ui, r4(c[4], y + 5.0, 106.0, 24.0), if matches!(e.undo, px_plan::Undo::Restore(_)) { "Przywróć" } else { "Cofnij" }, Some(Ic::Undo), St::Plain) { a.cmds.push(Cmd::HistUndo(e.id)) },

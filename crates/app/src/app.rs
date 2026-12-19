@@ -210,7 +210,7 @@ impl App {
                     self.toast = Some(Toast { title: format!("Nowy dysk {l} {}", d.label), text: "Zmierzyć jego prędkość?".into(), btn: Some(("Testuj".into(), Cmd::Bench(vec![d.root.clone()], true))), until: Instant::now() + std::time::Duration::from_secs(15), err: false });
                 }
             }
-            match self.disk(&d.root) { Some(i) => { let x = &mut self.disks[i as usize]; if !first && (x.d.serial, &x.d.fs) != (d.serial, &d.fs) && x.d.total > 0 && d.total > 0 { if let Some(j) = x.job.take() { j.p.cancel.store(true, Relaxed) } x.d = d; self.swapped(i); self.trees[i as usize] = None; self.disks[i as usize].snap = false } else { x.d = d } } None => { self.push_disk(d); } }
+            match self.disk(&d.root) { Some(i) => { let x = &mut self.disks[i as usize]; if !first && (x.d.serial, &x.d.fs) != (d.serial, &d.fs) && x.d.total > 0 && d.total > 0 { let root = d.root.clone(); x.d = d; let v: Vec<u8> = (0..self.disks.len() as u8).filter(|&i| inside(&self.disks[i as usize].d.root, &root)).collect(); for i in v { if let Some(j) = self.disks[i as usize].job.take() { j.p.cancel.store(true, Relaxed) } self.swapped(i); self.trees[i as usize] = None; self.disks[i as usize].snap = false } } else { x.d = d } } None => { self.push_disk(d); } }
         }
         // dodane foldery biorą wolne miejsce ze swojego dysku
         for i in 0..self.disks.len() {
@@ -273,6 +273,7 @@ impl App {
     }
     /// Tylko zmiany z dziennika NTFS (poniżej sekundy). Gdy się nie da: pełny skan, a w trybie `auto` sam znacznik "nieaktualny".
     pub fn refresh(&mut self, d: u8, auto: bool) {
+        if self.disks[d as usize].job.is_some() { return } // trwający skan i tak przyniesie świeże dane
         let root = self.disks[d as usize].d.root.clone();
         if self.trees[d as usize].is_none() && self.disks[d as usize].snap { return self.load_snap(d) } // po wczytaniu samo się odświeży
         let Some(t) = self.trees[d as usize].clone().filter(|t| t.journal.0 != 0) else { let _ = self.tx.send(Msg::NeedFull(root, auto)); return };
@@ -758,9 +759,22 @@ impl App {
                 if self.targets().iter().any(|k| !matches!(k.1, RKey::Real(_))) { return self.run(Cmd::PlanRemove) }
                 let keep = match self.keepers() { Ok(k) => k, Err(e) => return self.note("Zostałby plik bez żadnej kopii", &e, true) };
                 // pilnujemy, żeby w chwili wykonania planu kopia nadal istniała
-                if !keep.is_empty() { for (d, i) in self.reals() { let (p, n) = { let t = self.cx().tree(d); (t.path(i), *t.get(i)) }; let g = self.dups.as_ref().and_then(|(_, g)| g.iter().find(|g| g.contains(&i))).cloned().unwrap_or_default(); let t = self.trees[d as usize].as_ref().unwrap(); let k = keep.iter().find(|k| g.iter().any(|&x| t.path(x) == k.0)).map(|k| k.1.clone()).unwrap_or_default(); self.s.guard.retain(|x| x.0 .0 != p); self.s.guard.push(((p, n.size, n.mtime), k)) } self.s.save() }
+                if let (false, Some((d, g))) = (keep.is_empty(), &self.dups) {
+                    let t = self.trees[*d as usize].as_ref().unwrap();
+                    let kept: HashMap<&str, &Vec<_>> = keep.iter().map(|k| (k.0.as_str(), &k.1)).collect();
+                    let mut new = vec![];
+                    for v in g.iter().filter(|v| v.iter().any(|i| self.dupsel.contains(i))) {
+                        let Some(k) = v.iter().filter(|i| !self.dupsel.contains(i)).find_map(|&i| kept.get(t.path(i).as_str())) else { continue };
+                        for &i in v.iter().filter(|i| self.dupsel.contains(i)) { new.push(((t.path(i), t.get(i).size, t.get(i).mtime), (*k).clone())) }
+                    }
+                    let had: HashSet<&str> = new.iter().map(|x| x.0 .0.as_str()).collect();
+                    self.s.guard.retain(|x| !had.contains(x.0 .0.as_str()));
+                    self.s.guard.append(&mut new);
+                    self.s.save();
+                }
                 let v: Vec<String> = self.reals().iter().map(|&(d, i)| self.cx().tree(d).path(i)).collect();
                 if v.is_empty() || self.warn_protected(&v) { return }
+                if self.page != Page::Dups { self.s.guard.retain(|g| !v.contains(&g.0 .0)) } // świadome usunięcie z drzewa
                 let del: HashSet<String> = self.plan.ops.iter().filter(|o| o.kind == Kind::Delete).map(|o| px_core::norm(&o.src)).collect();
                 let all = v.iter().all(|p| del.contains(&px_core::norm(p)));
                 self.edit_plan(|p| { if all { let v: HashSet<String> = v.iter().map(|x| px_core::norm(x)).collect(); p.ops.retain(|o| !v.contains(&px_core::norm(&o.src))); Ok(()) } else { p.add_many(v.into_iter().map(|x| Op { kind: Kind::Delete, src: x, dst: String::new(), task: String::new() }).collect()) } });
