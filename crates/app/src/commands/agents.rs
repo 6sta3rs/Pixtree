@@ -13,22 +13,36 @@ impl App {
         let task = p.who.clone();
         let ops: Vec<Op> =
             pick.iter().filter_map(|&i| p.items.get(i)).map(|i| Op { task: task.clone(), ..i.op.clone() }).collect();
+        let mut replaced = vec![];
         if self.edit_plan(|q| {
             if !task.is_empty() && !q.tasks.iter().any(|t| t.0 == task) {
                 q.tasks.push((task.clone(), format!("Agent {task}")))
             }
+            // przyjęcie propozycji to decyzja użytkownika: zastępuje jego zmianę na tej samej ścieżce (Ctrl+Z ją przywraca)
             for o in ops {
-                if let Some(x) = q.ops.iter().find(|x| px_core::norm(&x.src) == px_core::norm(&o.src)) {
-                    return Err(trf!(
-                        "Masz już w planie własną zmianę: {}. Odznacz tę pozycję albo wycofaj swoją.",
-                        "The plan already has your own change: {}. Uncheck this item or remove yours.",
-                        x.src
-                    ));
+                if let Some(x) = q
+                    .ops
+                    .iter()
+                    .find(|x| px_core::norm(&x.src) == px_core::norm(&o.src) && (x.kind, &x.dst) != (o.kind, &o.dst))
+                {
+                    replaced.push(x.src.clone())
                 }
                 q.add(o)?
             }
             Ok(())
         }) {
+            if let Some(first) = replaced.first() {
+                let name = first.rsplit('\\').next().unwrap_or(first).to_string();
+                self.note(
+                    &if replaced.len() == 1 {
+                        trf!("Zastąpiono Twoją zmianę: {name}", "Replaced your change: {name}")
+                    } else {
+                        trf!("Zastąpiono {} Twoich zmian", "Replaced {} of your changes", replaced.len())
+                    },
+                    tr!("Ctrl+Z przywraca poprzedni plan.", "Ctrl+Z restores the previous plan."),
+                    false,
+                );
+            }
             px_agent::close(&id, &trf!("przyjęte {n} z {}", "accepted {n} of {}", p.items.len()));
             self.props.retain(|p| p.id != id);
             self.s.plan_open = true;
