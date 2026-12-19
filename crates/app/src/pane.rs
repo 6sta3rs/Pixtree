@@ -8,7 +8,33 @@ use px_plan::Kind;
 pub fn preset(d: u8) -> (f32, f32, f32, f32) { [(19.0, 13.0, 12.0, 16.0), (24.0, 13.0, 12.0, 20.0), (28.0, 15.0, 13.0, 22.0)][d.min(2) as usize] }
 #[derive(Clone, Copy)]
 struct Cols { bar: Option<(f32, usize)>, pct: f32, size: f32, files: Option<f32>, plan: Option<f32> }
-fn cols(w: f32, struct_right: bool) -> Cols {
+/// Najmniejsze szerokości kolumn: Folder, Udział, Rozmiar, Pliki.
+const COL_MIN: [f32; 4] = [160.0, 48.0, 75.0, 60.0];
+/// Szerokości przed kolumną Plan; None = kolumny nie ma.
+fn widths(c: &Cols) -> [Option<f32>; 4] {
+    let b = c.bar.map(|b| b.0);
+    [b, b.map(|b| c.pct - b), b.map(|_| c.size - c.pct), c.files.map(|f| f - c.size)]
+}
+/// Domyślny układ z dodanymi szerokościami `d`, które ustawił użytkownik.
+fn cols(width: f32, struct_right: bool, d: [f32; 4]) -> Cols {
+    let base = default_cols(width, struct_right);
+    if base.bar.is_none() { return base } // wąski panel układa się sam
+    let was = widths(&base);
+    let mut v: [f32; 4] = std::array::from_fn(|i| was[i].map_or(0.0, |x| (x + d[i]).max(COL_MIN[i])));
+    // za wąski panel na ustawione szerokości: ściskamy od lewej
+    let mut over = v.iter().sum::<f32>() - (width - 40.0);
+    for i in 0..4 { if was[i].is_some() && over > 0.0 { let cut = (v[i] - COL_MIN[i]).clamp(0.0, over); v[i] -= cut; over -= cut } }
+    let pct = v[0] + v[1];
+    let size = pct + v[2];
+    let files = was[3].map(|_| size + v[3]);
+    let gap = base.plan.map_or(0.0, |p| p - base.files.unwrap_or(base.size));
+    Cols { bar: Some((v[0], ((v[1] - 47.0) / 5.0).clamp(0.0, 60.0) as usize)), pct, size, files, plan: base.plan.map(|_| files.unwrap_or(size) + gap) }
+}
+/// Miejsca podziału w nagłówku: (kolumna po lewej, położenie).
+fn dividers(c: &Cols) -> impl Iterator<Item = (usize, f32)> {
+    [c.bar.map(|b| b.0 - 8.0), c.bar.map(|_| c.pct + 8.0), c.bar.map(|_| c.size + 8.0), c.files.map(|f| f + 10.0)].into_iter().enumerate().filter_map(|(i, x)| Some((i, x?)))
+}
+fn default_cols(w: f32, struct_right: bool) -> Cols {
     if struct_right && w > 620.0 { return Cols { bar: Some((w * 0.38, 11)), pct: w * 0.38 + 102.0, size: w * 0.38 + 180.0, files: None, plan: Some(w * 0.38 + 196.0) } }
     if w > 1000.0 { let k = (w - 1440.0).max(0.0) * 0.45; Cols { bar: Some((520.0 + k, 20)), pct: 668.0 + k, size: 756.0 + k, files: Some(846.0 + k), plan: Some(868.0 + k) } }
     else if w > 600.0 { Cols { bar: Some((w * 0.447, 11)), pct: w * 0.447 + 102.0, size: w * 0.447 + 180.0, files: None, plan: Some(w * 0.447 + 194.0) } }
@@ -107,7 +133,7 @@ fn empty(a: &mut App, ui: &Ui, r: Rect, d: u8) {
         top.sort_by_key(|x| std::cmp::Reverse(x.1));
         let all = j.p.bytes.load(Relaxed).max(top.iter().map(|x| x.1).sum()).max(1);
         let (h, f, s, ind) = preset(a.s.dense);
-        let c = cols(r.width(), false);
+        let c = cols(r.width(), false, a.s.col);
         head_row(&p, r, &c, None, "Folder");
         let mut y = r.top() + 21.0 + h / 2.0;
         let row = |y: f32, depth: f32, last: bool, i: Ic, name: &str, b: u64, n: u64| {
@@ -158,7 +184,7 @@ pub fn tree(a: &mut App, ui: &Ui, r: Rect, vid: u8, roots: &[Key], after: bool) 
     if vid < ST_L && a.disks[d0 as usize].job.as_ref().is_some_and(|j| !j.load) { empty(a, ui, r, d0); return }
     let ctx = ui.ctx().clone();
     let (h, f, s, ind) = preset(a.s.dense);
-    let c = cols(r.width(), vid == ST_R);
+    let c = cols(r.width(), vid == ST_R, a.s.col);
     let mut v = std::mem::take(a.view(vid));
     let flat = a.qmode > 0 && a.hits.is_some() && vid < ST_L;
     // ---- wiersze ----
@@ -185,6 +211,23 @@ pub fn tree(a: &mut App, ui: &Ui, r: Rect, vid: u8, roots: &[Key], after: bool) 
         if v.sort == k { v.asc = !v.asc } else { v.sort = k; v.asc = k == Sort::Name && false }
         a.rev += 1;
         ctx.request_repaint();
+    }
+    // ---- szerokości kolumn: przeciągnij kreskę w nagłówku, dwuklik przywraca ----
+    for (i, x) in dividers(&c) {
+        let x = r.left() + x;
+        if x > r.right() - 8.0 { continue }
+        let re = ui.interact(r4(x - 4.0, r.top(), 8.0, 21.0), ui.scope_id().with(("col", vid, i)), Sense::click_and_drag());
+        let hot = re.hovered() || re.dragged();
+        if hot { ctx.set_cursor_icon(CursorIcon::ResizeHorizontal) }
+        let line = r4(x, r.top() + 3.0, 1.0, if re.dragged() { r.height() - 3.0 } else { 15.0 });
+        ui.painter().with_clip_rect(r).rect_filled(line, 0.0, if hot { WH } else { EDGE });
+        if re.double_clicked() { a.s.col[i] = 0.0 }
+        else if re.dragged() {
+            let now = widths(&c)[i].unwrap_or(0.0);
+            let room = (r.width() - 40.0 - c.files.unwrap_or(c.size)).max(0.0);
+            let new = (now + re.drag_delta().x).clamp(COL_MIN[i], (now + room).max(COL_MIN[i]));
+            a.s.col[i] = new - widths(&default_cols(r.width(), vid == ST_R))[i].unwrap_or(new);
+        }
     }
     // ---- przewijanie ----
     let body = Rect::from_min_max(pos2(r.left(), r.top() + 21.0), r.max);

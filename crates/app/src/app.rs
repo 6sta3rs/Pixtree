@@ -18,6 +18,8 @@ pub const ST_R: u8 = 201;
 #[serde(default)]
 pub struct Settings {
     pub dense: u8, pub plan_pos: u8, pub plan_open: bool, pub tri: bool, pub soft: bool, pub new_disk: u8, pub map_start: u8, pub map_open: bool, pub map_h: f32, pub map_plan: bool,
+    /// kolumny przeciągnięte myszą: o ile px szersze niż domyślnie (Folder, Udział, Rozmiar, Pliki)
+    pub col: [f32; 4],
     /// 0 pytaj, 1 szybki, 2 zwykły
     pub scan: u8,
     /// Del: 0 do Kosza, 1 do planu
@@ -30,7 +32,7 @@ pub struct Settings {
 }
 impl Default for Settings {
     fn default() -> Self {
-        Settings { dense: 0, plan_pos: 3, plan_open: true, tri: false, soft: false, new_disk: 0, map_start: 0, map_open: false, map_h: 0.42, map_plan: false, scan: 0, del_key: 0, hash: true, permanent: false, protect: vec![], rules: vec![], folders: vec![], shown: vec![], lay: None, guard: vec![], bench: HashMap::new(), known: vec![], size: (1440.0, 900.0) }
+        Settings { dense: 0, plan_pos: 3, plan_open: true, tri: false, soft: false, new_disk: 0, map_start: 0, map_open: false, map_h: 0.42, map_plan: false, col: [0.0; 4], scan: 0, del_key: 0, hash: true, permanent: false, protect: vec![], rules: vec![], folders: vec![], shown: vec![], lay: None, guard: vec![], bench: HashMap::new(), known: vec![], size: (1440.0, 900.0) }
     }
 }
 impl Settings {
