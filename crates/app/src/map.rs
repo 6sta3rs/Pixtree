@@ -118,8 +118,12 @@ pub fn draw(a: &mut App, ui: &Ui, r: Rect, d: u8) {
         let room = q.width() - 8.0;
         let full = format!("{name} {}", fmt_size(n.size));
         let s = if w(&full, 11.0) <= room { full } else { elide(&name, 11.0, room).into_owned() };
-        let c = if x.header { TX } else if a.s.map_plan && a.ov.op_of(&tr, d, x.id).is_none() { TX } else { HOV };
-        if x.header || x.r.h > 18.0 { t(&p, q.left() + 4.0, q.top() + 8.5, &s, c, 11.0); }
+        if x.header { tb(&p, q.left() + 4.0, q.top() + 8.5, &s, WH, 11.0); }
+        else if x.r.h > 18.0 {
+            // biały napis na ciemnej plakietce: czytelny na każdym kolorze kafelka
+            p.rect_filled(r4(q.left() + 1.0, q.top() + 1.0, (w(&s, 11.0) + 8.0).min(q.width() - 2.0), 15.0), 0.0, Color32::from_black_alpha(170));
+            tb(&p, q.left() + 4.0, q.top() + 8.5, &s, WH, 11.0);
+        }
     }
     if m.hold { for x in m.tiles.iter().filter(|x| !x.rest && tr.get(x.id).is_gone()) { let q = rect(x); p.rect(q, 0.0, BG, Stroke::new(1.0, GD), StrokeKind::Inside); if x.r.w > 60.0 && x.r.h > 30.0 { t(&p, q.left() + 6.0, q.top() + 10.0, "usunięte", DIM, 11.0); t(&p, q.left() + 6.0, q.top() + 24.0, &fmt_size(tr.get(x.id).size), DIM, 11.0); } } }
     // ---- mysz ----
