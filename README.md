@@ -31,8 +31,6 @@ Skan jest zapisywany w `%APPDATA%\pixtree`, więc przy następnym uruchomieniu d
 
 Szerokość kolumn zmienisz, przeciągając kreskę w nagłówku listy. Każdy dysk ma własne szerokości. Dwuklik na kresce przywraca domyślną.
 
-Każdy zeskanowany dysk ma obok menu swój przycisk, na przykład [C:]. Kliknięcie pokazuje albo chowa jego panel.
-
 ## Aktualizacje
 Program przy starcie sprawdza, czy na GitHubie jest nowsza wersja. Instaluje ją dopiero po kliknięciu: Narzędzia, potem Sprawdź aktualizacje. Repozytorium jest prywatne, więc program korzysta z logowania Gita na tym komputerze.
 
