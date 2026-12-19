@@ -133,7 +133,7 @@ fn empty(a: &mut App, ui: &Ui, r: Rect, d: u8) {
         top.sort_by_key(|x| std::cmp::Reverse(x.1));
         let all = j.p.bytes.load(Relaxed).max(top.iter().map(|x| x.1).sum()).max(1);
         let (h, f, s, ind) = preset(a.s.dense);
-        let c = cols(r.width(), false, a.s.col);
+        let c = cols(r.width(), false, a.s.cols.get(&x.d.root).copied().unwrap_or_default());
         head_row(&p, r, &c, None, "Folder");
         let mut y = r.top() + 21.0 + h / 2.0;
         let row = |y: f32, depth: f32, last: bool, i: Ic, name: &str, b: u64, n: u64| {
@@ -184,7 +184,9 @@ pub fn tree(a: &mut App, ui: &Ui, r: Rect, vid: u8, roots: &[Key], after: bool) 
     if vid < ST_L && a.disks[d0 as usize].job.as_ref().is_some_and(|j| !j.load) { empty(a, ui, r, d0); return }
     let ctx = ui.ctx().clone();
     let (h, f, s, ind) = preset(a.s.dense);
-    let c = cols(r.width(), vid == ST_R, a.s.col);
+    // szerokości kolumn są osobne dla każdego dysku (i dla stron Struktury)
+    let key = if vid < ST_L { a.disks[d0 as usize].d.root.clone() } else { format!("szkic {vid}") };
+    let c = cols(r.width(), vid == ST_R, a.s.cols.get(&key).copied().unwrap_or_default());
     let mut v = std::mem::take(a.view(vid));
     let flat = a.qmode > 0 && a.hits.is_some() && vid < ST_L;
     // ---- wiersze ----
@@ -221,12 +223,12 @@ pub fn tree(a: &mut App, ui: &Ui, r: Rect, vid: u8, roots: &[Key], after: bool) 
         if hot { ctx.set_cursor_icon(CursorIcon::ResizeHorizontal) }
         let line = r4(x, r.top() + 3.0, 1.0, if re.dragged() { r.height() - 3.0 } else { 15.0 });
         ui.painter().with_clip_rect(r).rect_filled(line, 0.0, if hot { WH } else { EDGE });
-        if re.double_clicked() { a.s.col[i] = 0.0 }
+        if re.double_clicked() { if let Some(w) = a.s.cols.get_mut(&key) { w[i] = 0.0 } }
         else if re.dragged() {
             let now = widths(&c)[i].unwrap_or(0.0);
             let room = (r.width() - 40.0 - c.files.unwrap_or(c.size)).max(0.0);
             let new = (now + re.drag_delta().x).clamp(COL_MIN[i], (now + room).max(COL_MIN[i]));
-            a.s.col[i] = new - widths(&default_cols(r.width(), vid == ST_R))[i].unwrap_or(new);
+            a.s.cols.entry(key.clone()).or_default()[i] = new - widths(&default_cols(r.width(), vid == ST_R))[i].unwrap_or(new);
         }
     }
     // ---- przewijanie ----

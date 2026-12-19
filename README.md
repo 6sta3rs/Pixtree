@@ -29,7 +29,7 @@ Programy są potem w `target\release`: `pixtree.exe` (okno) i `pixtree-cli.exe` 
 
 Skan jest zapisywany w `%APPDATA%\pixtree`, więc przy następnym uruchomieniu dysk pojawia się od razu.
 
-Szerokość kolumn zmienisz, przeciągając kreskę w nagłówku listy. Dwuklik na kresce przywraca domyślną.
+Szerokość kolumn zmienisz, przeciągając kreskę w nagłówku listy. Każdy dysk ma własne szerokości. Dwuklik na kresce przywraca domyślną.
 
 ## Klawisze
 
