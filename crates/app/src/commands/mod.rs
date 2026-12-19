@@ -6,6 +6,7 @@ mod files;
 mod layout;
 mod navigation;
 mod plan;
+mod plans;
 mod scanning;
 mod tools;
 mod treemap;
@@ -14,6 +15,7 @@ mod updates;
 use crate::planning::*;
 use crate::{model::*, state::*, work::*};
 use eframe::egui;
+pub use plans::PlanCmd;
 use px_core::Id;
 use px_plan::Kind;
 
@@ -65,6 +67,7 @@ pub enum Cmd {
     Reveal(Key),
     Dense(u8),
     PlanPanel,
+    Plans(PlanCmd),
     Agents,
     Bench(Vec<String>, bool),
     BenchStop,
@@ -142,6 +145,7 @@ impl App {
             Cmd::Reveal(k) => self.reveal_key(k),
             Cmd::Dense(n) => self.set_density(n),
             Cmd::PlanPanel => self.toggle_plan_panel(),
+            Cmd::Plans(c) => self.plans(c),
             Cmd::Agents => self.toggle_agents(),
             Cmd::Bench(r, q) => self.bench_disks(r, q),
             Cmd::BenchStop => self.stop_bench(),

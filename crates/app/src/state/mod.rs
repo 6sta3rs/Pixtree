@@ -41,6 +41,13 @@ pub struct App {
     pub lay: Option<Lay>,
     pub solo: Option<u8>,
     pub plan: Plan,
+    /// wszystkie zapisane plany; otwarty to `lib.active`
+    pub lib: crate::planning::library::Library,
+    pub plans_open: bool,
+    /// zmiana nazwy planu w okienku: (id, tekst)
+    pub plan_name: Option<(String, String)>,
+    /// wczytany plan czeka na decyzję, bo części plików już nie ma
+    pub import: Option<Import>,
     pub ov: Overlay,
     pub rev: u64,
     pub(crate) trev: u64,

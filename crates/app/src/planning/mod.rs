@@ -2,5 +2,6 @@
 mod edit;
 mod execute;
 mod junk;
+pub mod library;
 
 pub use edit::retarget;

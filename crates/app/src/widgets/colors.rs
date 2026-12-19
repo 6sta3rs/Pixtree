@@ -35,6 +35,8 @@ pub const STAY: Color32 = h(0x4C4E52);
 /// kolory kolejnych dysków docelowych: D niebieski, E fioletowy, dalej jak w projekcie
 pub const DISKS: [Color32; 5] = [MV, h(0xB98CFF), h(0x14D9C0), h(0xFF7AC0), h(0xCFE02B)];
 pub const CW: f32 = 0.5859;
+/// kolory flag planów, w kolejności z okienka planów
+pub const FLAGS: [Color32; 8] = [MV, AD, h(0xB98CFF), RM, RN, HIT, RD, TX];
 pub fn cat_color(c: px_tools::Cat) -> Color32 {
     use px_tools::Cat::*;
     match c {

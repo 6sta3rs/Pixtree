@@ -46,9 +46,10 @@ pub enum Ic {
     Minus9,
     TriD,
     TriR,
+    Flag,
 }
 /// w kolejności wariantów `Ic`
-pub const ICONS: [&[&str]; 40] = [
+pub const ICONS: [&[&str]; 41] = [
     files::FOLDER,
     files::OPEN,
     files::FILE,
@@ -89,4 +90,5 @@ pub const ICONS: [&[&str]; 40] = [
     marks::MINUS_9,
     marks::TRI_D,
     marks::TRI_R,
+    marks::FLAG,
 ];

@@ -1,4 +1,5 @@
 //! Zmiany w planie: zapis, cofanie, nowe cele.
+use super::library;
 use crate::{model::*, state::*};
 use px_core::{inside, ROOT};
 use px_plan::{Kind, Op, Plan};
@@ -6,7 +7,22 @@ use px_plan::{Kind, Op, Plan};
 impl App {
     pub(crate) fn save_plan(&mut self) {
         self.dirty = true;
-        if let Err(e) = self.plan.save(&plan_file()) {
+        // plan bez nazwy dostaje ją przy pierwszej zmianie, żeby był na liście planów
+        if self.lib.current().is_none() && !self.plan.ops.is_empty() {
+            self.lib.active = Some(self.lib.add(tr!("Mój plan", "My plan"), crate::widgets::now()))
+        }
+        let mut r = self.plan.save(&plan_file());
+        if let Some(id) = self.lib.active.clone() {
+            let _ = std::fs::create_dir_all(px_core::data_dir().join("plany"));
+            r = r.and(self.plan.save(&library::file(&id)));
+            if let Some(e) = self.lib.get_mut(&id) {
+                e.when = crate::widgets::now();
+                e.ops = self.plan.ops.len();
+                e.route = library::route(&self.plan)
+            }
+            r = r.and(self.lib.save())
+        }
+        if let Err(e) = r {
             self.note(tr!("Nie zapisałem planu", "Could not save the plan"), &e, true)
         }
     }

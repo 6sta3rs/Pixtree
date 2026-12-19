@@ -20,6 +20,10 @@ impl App {
             lay: None,
             solo: None,
             plan: Plan::load(&plan_file()).unwrap_or_default(),
+            lib: crate::planning::library::Library::load(),
+            plans_open: false,
+            plan_name: None,
+            import: None,
             ov: Overlay::default(),
             rev: 1,
             trev: 0,
@@ -86,6 +90,11 @@ impl App {
         };
         a.boot = Some(args);
         px_plan::set_protected(a.s.protect.clone());
+        // plan sprzed listy planów trafia na nią jako „Mój plan”
+        if a.lib.current().is_none() && !a.plan.ops.is_empty() {
+            a.save_plan()
+        }
+        a.lib.refresh();
         a.start_mode = if a.s.scan == 2 { 1 } else { 0 };
         if a.s.map_start == 0 {
             a.s.map_open = false
@@ -111,6 +120,7 @@ impl App {
                 "--fast" => fast = true,
                 "--scan" => scan.extend(it.next().cloned()),
                 "--show" => also.extend(it.next().cloned()),
+                p if p.to_lowercase().ends_with(".filemap") => a.picked_plan(std::path::Path::new(p)),
                 p if std::path::Path::new(p).is_dir() => {
                     scan.extend(std::path::absolute(p).ok().map(|p| p.to_string_lossy().to_string()))
                 }

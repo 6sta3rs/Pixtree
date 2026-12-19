@@ -1,7 +1,7 @@
 //! Wybrany plik albo folder: dokończenie tego, o co pytało okno.
 use crate::{state::*, work::*};
 use px_core::ROOT;
-use px_plan::{Kind, Plan};
+use px_plan::Kind;
 
 impl App {
     pub(crate) fn got_picked(&mut self, k: Pick, p: std::path::PathBuf) {
@@ -17,22 +17,7 @@ impl App {
                 let t = std::mem::take(&mut self.held);
                 self.plan_to(if k == Pick::Move { Kind::Move } else { Kind::Copy }, &t, &s)
             }
-            Pick::PlanLoad => match Plan::load(&p) {
-                Ok(n) => {
-                    let c = n.ops.len() as u64;
-                    self.edit_plan(|o| {
-                        *o = n;
-                        Ok(())
-                    });
-                    self.plan_reveal = true;
-                    self.note(
-                        tr!("Plan wczytany", "Plan loaded"),
-                        &format!("{c} {}", trn!(c, "operacja", "operacje", "operacji"; "operation", "operations")),
-                        false,
-                    )
-                }
-                Err(e) => self.note(tr!("Nie wczytałem planu", "Could not load the plan"), &e, true),
-            },
+            Pick::PlanLoad => self.picked_plan(&p),
             Pick::PlanSave => {
                 let r = self.plan.save(&p);
                 match r {

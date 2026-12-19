@@ -7,6 +7,12 @@ use px_tools::BenchProgress;
 use std::sync::Arc;
 use std::time::Instant;
 
+pub struct Import {
+    pub name: String,
+    pub plan: Plan,
+    /// numery operacji bez źródła na dysku
+    pub missing: Vec<usize>,
+}
 pub enum Und {
     Plan(Plan),
     History(u64, Vec<(u8, Id)>),

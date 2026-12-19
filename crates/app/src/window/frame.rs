@@ -45,6 +45,7 @@ impl App {
         if a.agents_open && !full {
             panels::agents(a, ui, body)
         }
+        panels::import_box(a, ui);
         menu::draw(a, ui);
         if ctx.input(|i| i.viewport().close_requested())
             && (a.deleting || a.exec.as_ref().is_some_and(|e| e.report.is_none()))
