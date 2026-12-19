@@ -1,4 +1,5 @@
 use crate::{BenchProgress, BenchResult, Test, TESTS};
+use px_core::{tr, trf};
 use std::{
     fs::{File, OpenOptions},
     io::{Error, ErrorKind},
@@ -50,13 +51,19 @@ fn create(path: &str) -> Result<File, String> {
         .custom_flags(FILE_FLAG_NO_BUFFERING | FILE_FLAG_WRITE_THROUGH | FILE_FLAG_DELETE_ON_CLOSE)
         .open(path)
         .map_err(|e| match e.kind() {
-            ErrorKind::AlreadyExists => format!("Plik {path} już istnieje. Usuń go i spróbuj ponownie"),
-            ErrorKind::PermissionDenied => format!("Brak prawa zapisu: {path}. Uruchom jako administrator"),
+            ErrorKind::AlreadyExists => trf!(
+                "Plik {path} już istnieje. Usuń go i spróbuj ponownie",
+                "{path} already exists. Delete it and try again"
+            ),
+            ErrorKind::PermissionDenied => trf!(
+                "Brak prawa zapisu: {path}. Uruchom jako administrator",
+                "No write access: {path}. Run as administrator"
+            ),
             _ => fail(e),
         })
 }
 fn fail(e: Error) -> String {
-    format!("Test dysku przerwany: {e}")
+    trf!("Test dysku przerwany: {e}", "Drive test aborted: {e}")
 }
 fn rnd(s: &mut u64) -> u64 {
     *s ^= *s << 13;
@@ -108,7 +115,7 @@ impl Run<'_> {
                 (last, last_sum) = (el, sum);
             }
             if p.cancel.load(Relaxed) {
-                return Err("Przerwano".into());
+                return Err(tr!("Przerwano", "Cancelled").into());
             }
             if done {
                 if test == Test::SeqWrite {
@@ -137,7 +144,11 @@ impl Run<'_> {
             }
             .map_err(fail)?;
             if got as u64 != n {
-                return Err("Test dysku przerwany: niepełny odczyt albo zapis".into());
+                return Err(tr!(
+                    "Test dysku przerwany: niepełny odczyt albo zapis",
+                    "Drive test aborted: incomplete read or write"
+                )
+                .into());
             }
             if write {
                 p.written.fetch_add(n, Relaxed);
@@ -153,10 +164,15 @@ impl Run<'_> {
 
 fn run(root: &str, want: u64, secs: f64, p: &BenchProgress) -> Result<BenchResult, String> {
     let root = format!("{}\\", root.trim_end_matches('\\'));
-    let (free, total) = space(&root).map_err(|e| format!("Nie widzę dysku {root}: {e}"))?;
+    let (free, total) =
+        space(&root).map_err(|e| trf!("Nie widzę dysku {root}: {e}", "Cannot see drive {root}: {e}"))?;
     let size = want.min(room(free, total)) / MB * MB;
     if size < want.min(256 * MB) {
-        return Err(format!("Za mało wolnego miejsca na test: wolne {}", px_core::fmt_size(free)));
+        return Err(trf!(
+            "Za mało wolnego miejsca na test: wolne {}",
+            "Not enough free space for the test: {} free",
+            px_core::fmt_size(free)
+        ));
     }
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
     let mut seed = now.as_nanos() as u64 | 1;

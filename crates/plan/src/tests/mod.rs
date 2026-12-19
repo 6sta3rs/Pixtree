@@ -1,0 +1,133 @@
+//! Testy działają tylko w świeżych folderach `pixtree-test-*` w %TEMP% i (jeśli jest) na D:.
+mod failures;
+mod history;
+mod moves;
+mod protected;
+mod recycle;
+mod state;
+mod text;
+mod validate;
+
+use crate::{
+    hist::in_bin,
+    path::*,
+    run::{self, HOOK},
+    *,
+};
+use px_core::{Builder, DIR};
+use std::fs;
+use std::os::windows::{
+    fs::{MetadataExt, OpenOptionsExt},
+    process::CommandExt,
+};
+use std::path::{Path, PathBuf};
+use std::sync::{
+    atomic::{AtomicU32, Ordering::Relaxed},
+    Arc, Mutex, MutexGuard, OnceLock,
+};
+use Kind::*;
+
+static N: AtomicU32 = AtomicU32::new(0);
+struct T(String, String, #[allow(dead_code)] MutexGuard<'static, ()>);
+/// (folder na C:, folder na D:); testy na plikach idą po kolei, bo cofanie odmawia w trakcie cudzego planu
+fn tmp() -> T {
+    static ONE: Mutex<()> = Mutex::new(());
+    let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    static HOME: OnceLock<()> = OnceLock::new();
+    let base = real(&std::env::temp_dir().to_string_lossy());
+    let id = format!("pixtree-test-{}-{}", std::process::id(), N.fetch_add(1, Relaxed));
+    HOME.get_or_init(|| {
+        let h = format!("{base}\\pixtree-test-home");
+        let _ = fs::remove_dir_all(&h);
+        std::env::set_var("PIXTREE_HOME", h)
+    });
+    let c = format!("{base}\\{id}");
+    let d = if sys::drive_exists('D') { format!("D:\\{id}") } else { format!("{base}\\{id}-d") };
+    for x in [&c, &d] {
+        fs::create_dir(x).unwrap()
+    }
+    T(c, d, one)
+}
+impl Drop for T {
+    fn drop(&mut self) {
+        for x in [&self.0, &self.1] {
+            assert!(x.contains("pixtree-test-"));
+            let _ = fs::remove_dir_all(vp(x));
+        }
+    }
+}
+impl Removed {
+    fn ok(self) -> Option<u64> {
+        assert!(self.err.is_none() && self.gone.iter().all(|g| *g), "{self:?}");
+        self.id
+    }
+    fn bad(self) -> String {
+        assert!(self.id.is_none() && !self.gone.contains(&true), "{self:?}");
+        self.err.unwrap()
+    }
+}
+impl T {
+    fn c(&self, p: &str) -> String {
+        format!("{}\\{p}", self.0)
+    }
+    fn d(&self, p: &str) -> String {
+        format!("{}\\{p}", self.1)
+    }
+}
+fn put(p: &str, t: impl AsRef<[u8]>) {
+    fs::create_dir_all(vp(parent(p).unwrap())).unwrap();
+    fs::write(vp(p), t).unwrap()
+}
+fn get(p: &str) -> String {
+    fs::read_to_string(vp(p)).unwrap_or_else(|e| panic!("{p}: {e}"))
+}
+fn there(p: &str) -> bool {
+    fs::symlink_metadata(vp(p)).is_ok()
+}
+fn op(kind: Kind, src: &str, dst: &str) -> Op {
+    Op { kind, src: src.into(), dst: dst.into(), task: String::new() }
+}
+fn plan(ops: Vec<Op>) -> Plan {
+    Plan { ops, tasks: vec![] }
+}
+const H: Opts = Opts { hash: true, permanent: true };
+fn go(ops: Vec<Op>) -> (Report, Exec) {
+    let e = Exec::default();
+    let r = execute(&plan(ops), H, &e);
+    (r, e)
+}
+fn junction(link: &str, to: &str) {
+    assert!(std::process::Command::new("cmd")
+        .raw_arg(format!("/c mklink /J \"{link}\" \"{to}\" >nul"))
+        .status()
+        .unwrap()
+        .success())
+}
+fn no_junk(d: &str) {
+    for e in fs::read_dir(vp(d)).unwrap() {
+        let n = e.unwrap().file_name().into_string().unwrap();
+        assert!(!n.contains(".pixtree-"), "{n}")
+    }
+}
+/// Wywołuje `f` raz, gdy wykonanie dojdzie do etapu `at`.
+fn when(at: &'static str, f: impl FnOnce() + 'static) {
+    let mut f = Some(f);
+    HOOK.with(|h| {
+        *h.borrow_mut() = Some(Box::new(move |s| {
+            if s == at {
+                if let Some(f) = f.take() {
+                    f()
+                }
+            }
+        }))
+    })
+}
+fn fails(r: &Report) -> String {
+    r.failed.iter().map(|f| f.1.clone()).collect::<Vec<_>>().join("\n")
+}
+fn errors(p: &Plan) -> Vec<String> {
+    p.validate(&[]).into_iter().filter(|i| i.level == Level::Error).map(|i| i.title).collect()
+}
+fn entry(has: &str) -> Entry {
+    history().into_iter().find(|e| e.text.contains(has)).unwrap_or_else(|| panic!("brak wpisu {has}"))
+}

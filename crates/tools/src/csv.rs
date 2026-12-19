@@ -1,4 +1,4 @@
-use px_core::{Id, Tree, CLOUD, DIR, LINK};
+use px_core::{tr, trf, Id, Tree, CLOUD, DIR, LINK};
 use std::{fmt::Write as _, fs, io::Write, path::Path};
 use windows_sys::Win32::{
     Foundation::{FILETIME, SYSTEMTIME},
@@ -27,7 +27,7 @@ pub fn export_csv(t: &Tree, from: Id, out: &Path) -> Result<u64, String> {
     let r = write(t, from, Path::new(&tmp)).and_then(|n| fs::rename(&tmp, out).map(|_| n));
     r.map_err(|e| {
         let _ = fs::remove_file(&tmp);
-        format!("Nie udało się zapisać pliku: {e}")
+        trf!("Nie udało się zapisać pliku: {e}", "Could not save the file: {e}")
     })
 }
 fn write(t: &Tree, from: Id, out: &Path) -> std::io::Result<u64> {
@@ -44,7 +44,11 @@ fn write(t: &Tree, from: Id, out: &Path) -> std::io::Result<u64> {
     }
 
     let mut w = std::io::BufWriter::with_capacity(1 << 20, fs::File::create(out)?);
-    w.write_all("\u{FEFF}Nazwa pliku,Rozmiar,Przydzielono,Zmodyfikowano,Atrybuty,Pliki,Foldery\r\n".as_bytes())?;
+    let header = tr!(
+        "\u{FEFF}Nazwa pliku,Rozmiar,Przydzielono,Zmodyfikowano,Atrybuty,Pliki,Foldery\r\n",
+        "\u{FEFF}File Name,Size,Allocated,Modified,Attributes,Files,Folders\r\n"
+    );
+    w.write_all(header.as_bytes())?;
     let mut path = t.path(from).trim_end_matches('\\').to_string();
     let (mut line, mut rows, mut st, mut last) = (String::new(), 0, vec![(from, 0)], (0, local(0)));
     while let Some((i, plen)) = st.pop() {

@@ -1,9 +1,9 @@
 //! Odświeżenie skanu z dziennika zmian NTFS (USN): czytamy tylko foldery, w których coś się zmieniło.
 //! Działa bez administratora. `None` = trzeba zrobić pełny skan (brak dziennika, dziennik się przewinął, za dużo zmian).
 use crate::{
-    sys, u16_at, u32_at, u64_at,
+    stopped, sys, u16_at, u32_at, u64_at,
     walk::{self, Files, Shared, Task},
-    Progress, STOP,
+    Progress,
 };
 use px_core::{Builder, Id, Tree, CLOUD, DENIED, LINK, ROOT};
 use std::{
@@ -166,7 +166,7 @@ fn relist(old: &Tree, dirty: &[Id], p: &Progress) -> Result<Tree, String> {
     s = walk::run(s, if hdd { 4 } else { 16 }, if d.fs == "NTFS" { d.cluster as u64 } else { 0 }, p)?;
     px_core::lap(&mut lap, "usn: czytanie zmienionych");
     if p.cancel.load(Relaxed) {
-        return Err(STOP.into());
+        return Err(stopped());
     }
     let gone: Vec<Id> = s.known.values().flat_map(|m| m.values().map(|x| x.0)).collect();
     let mut t = walk::tree(s, &old.root, p);

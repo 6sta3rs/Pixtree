@@ -1,0 +1,46 @@
+//! To, co właśnie trwa na ekranie: dymek, przeciąganie, edycja nazwy, plan, test dysku.
+use crate::{model::*, state::*};
+use eframe::egui::Pos2;
+use px_core::Id;
+use px_plan::Plan;
+use px_tools::BenchProgress;
+use std::sync::Arc;
+use std::time::Instant;
+
+pub enum Und {
+    Plan(Plan),
+    History(u64, Vec<(u8, Id)>),
+}
+pub struct Toast {
+    pub title: String,
+    pub text: String,
+    pub btn: Option<(String, Cmd)>,
+    pub until: Instant,
+    pub err: bool,
+}
+pub enum Drag {
+    Rows { keys: Vec<Key>, at: Pos2, live: bool },
+    Pane { disk: u8 },
+}
+pub struct Edit {
+    pub key: Key,
+    pub view: u8,
+    pub text: String,
+    pub fresh: bool,
+}
+pub struct ExecJob {
+    pub p: Arc<px_plan::Exec>,
+    pub plan: Plan,
+    pub start: Instant,
+    pub report: Option<(px_plan::Report, f32)>,
+    pub free: Vec<(u64, u64)>,
+    pub speed: Vec<(f32, u64)>,
+    pub(crate) saved: usize,
+}
+pub struct BenchJob {
+    pub root: String,
+    pub quick: bool,
+    pub p: Arc<BenchProgress>,
+    pub start: Instant,
+    pub queue: Vec<String>,
+}

@@ -1,0 +1,64 @@
+//! Wiadomości z wątków w tle i komu je przekazać.
+use crate::system::update;
+use crate::{state::*, work::*};
+use eframe::egui;
+use px_core::{Id, Tree};
+use px_plan::Plan;
+use px_scan::Drive;
+use px_tools::{BenchResult, DupProgress, TypeRow};
+use std::sync::Arc;
+
+pub enum Msg {
+    Drives(Vec<Drive>),
+    Scan(String, bool, Result<Arc<Tree>, String>),
+    Hits(u64, Result<Hits, String>),
+    Types(u64, Vec<TypeRow>, Vec<Id>),
+    Dups(Arc<DupProgress>, Vec<Vec<Id>>),
+    /// (wersja drzew, węzły, ścieżki, na stałe, wynik)
+    Deleted(u64, Vec<(u8, Id)>, Vec<String>, bool, px_plan::Removed),
+    NeedFull(String, bool),
+    Exec(Plan, px_plan::Report, Vec<(u8, Arc<Tree>)>),
+    Bench(String, Result<BenchResult, String>),
+    Picked(Pick, std::path::PathBuf),
+    Note(String, bool),
+    Undone(u64, u64, Vec<(u8, Id)>, Result<(), String>),
+    Admin(Result<(), String>),
+    Issues(u64, Vec<px_plan::Issue>),
+    /// (sprawdzenie ciche, przy starcie; wynik)
+    Update(bool, Result<Option<update::Release>, String>),
+    Installed(u32, Result<(), String>),
+}
+
+impl App {
+    pub(crate) fn on_msg(&mut self, m: Msg) {
+        match m {
+            Msg::Drives(v) => self.got_drives(v),
+            Msg::NeedFull(root, auto) => self.got_need_full(root, auto),
+            Msg::Scan(root, new, r) => self.got_scan(root, new, r),
+            Msg::Hits(seq, r) => self.got_hits(seq, r),
+            Msg::Types(rev, t, l) => self.got_types(rev, t, l),
+            Msg::Dups(p, v) => self.got_dups(p, v),
+            Msg::Deleted(epoch, ids, paths, forever, rm) => self.got_deleted(epoch, ids, paths, forever, rm),
+            Msg::Exec(left, rep, trees) => self.got_exec(left, rep, trees),
+            Msg::Bench(root, r) => self.got_bench(root, r),
+            Msg::Picked(k, p) => self.got_picked(k, p),
+            Msg::Note(t, e) => self.note(&t, "", e),
+            Msg::Update(quiet, r) => self.got_update(quiet, r),
+            Msg::Installed(n, r) => self.got_installed(n, r),
+            Msg::Undone(epoch, id, ids, r) => self.got_undone(epoch, id, ids, r),
+            Msg::Issues(rev, v) => {
+                if rev == self.trev {
+                    (self.issues, self.checking) = (v, false)
+                }
+            }
+            Msg::Admin(r) => match r {
+                Ok(()) => self.ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                Err(e) => self.note(
+                    "Szybki skan wymaga zgody administratora",
+                    &format!("{e} Możesz użyć zwykłego skanu."),
+                    true,
+                ),
+            },
+        }
+    }
+}

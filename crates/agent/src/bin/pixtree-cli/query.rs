@@ -71,7 +71,7 @@ pub fn scan(root: &str, p: &Progress) -> Result<Tree, String> {
             return Ok(t);
         }
         if p.cancel.load(std::sync::atomic::Ordering::Relaxed) {
-            return Err("przerwano".into());
+            return Err(px_core::tr!("przerwano", "cancelled").into());
         }
     }
     px_scan::scan(root, Mode::Normal, p)

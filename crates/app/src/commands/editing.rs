@@ -1,0 +1,137 @@
+//! Zmiana nazwy, nowy folder i cofanie.
+use crate::commands::*;
+use px_core::{Id, ROOT};
+use px_plan::{Kind, Op};
+
+impl App {
+    pub(crate) fn start_rename(&mut self) {
+        if let Some(&k) = self.targets().first() {
+            if k.1 != RKey::Real(ROOT) {
+                let text = {
+                    let cx = self.cx();
+                    match cx.real(k).and_then(|r| self.ov.mark.get(&r)).map(|&i| &self.plan.ops[i]) {
+                        Some(o) if o.kind == Kind::Rename => o.dst.rsplit('\\').next().unwrap_or("").to_string(),
+                        _ => cx.name(k),
+                    }
+                };
+                let view = self.focus;
+                self.map_full = false;
+                self.edit = Some(Edit { key: k, view, text, fresh: true })
+            }
+        }
+    }
+    /// Koniec edycji nazwy: zmiana trafia do planu, nie na dysk.
+    pub fn finish_edit(&mut self, ok: bool) {
+        let Some(e) = self.edit.take() else { return };
+        let name = e.text.trim().to_string();
+        if !ok || name.is_empty() || !self.cx().exists(e.key) {
+            return;
+        }
+        if name.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|']) || name.ends_with('.') {
+            self.note(
+                "Tej nazwy Windows nie przyjmie",
+                "Nie może mieć znaków \\ / : * ? \" < > | ani kropki na końcu.",
+                true,
+            );
+            return;
+        }
+        let cx = self.cx();
+        let path = match e.key.1 {
+            RKey::Virt(_) => cx.path(e.key),
+            _ => {
+                let (d, i) = cx.real(e.key).unwrap();
+                cx.tree(d).path(i)
+            }
+        };
+        let new = format!("{}\\{name}", path.rsplit_once('\\').map_or("", |x| x.0));
+        let virt = matches!(e.key.1, RKey::Virt(_));
+        if new != path && px_core::norm(&new) != px_core::norm(&path) && cx.at(&new).is_some() {
+            self.note("Taka nazwa już tu jest", &new, true);
+            return;
+        }
+        let v = e.view;
+        let ok =
+            self.edit_plan(|p| {
+                if virt {
+                    retarget(p, &path, &new);
+                    Ok(())
+                } else if let Some(o) = p.ops.iter_mut().find(|o| {
+                    matches!(o.kind, Kind::Move | Kind::Copy) && px_core::norm(&o.src) == px_core::norm(&path)
+                }) {
+                    let d = format!("{}\\{name}", o.dst.rsplit_once('\\').map_or("", |x| x.0));
+                    o.dst = d;
+                    Ok(())
+                } else if new == path {
+                    p.remove(&path);
+                    Ok(())
+                } else {
+                    p.add(Op { kind: Kind::Rename, src: path.clone(), dst: new.clone(), task: String::new() })
+                }
+            });
+        if ok && virt {
+            self.rebuild();
+            if let Some(k) = self.cx().at(&new) {
+                self.open_to(v, k);
+                self.select(v, k)
+            }
+        }
+    }
+    pub(crate) fn new_dir(&mut self, at: Option<Key>) {
+        let at = at.or_else(|| self.targets().first().copied()).unwrap_or((self.cur(), RKey::Real(ROOT)));
+        let cx = self.cx();
+        if cx.trees.get(at.0 as usize).is_none_or(|t| t.is_none()) {
+            return;
+        }
+        let at = if cx.is_dir(at) { at } else { cx.parent(at).unwrap_or(at) };
+        let dir = cx.path(at).trim_end_matches('\\').to_string();
+        let mut n = 1;
+        let p = loop {
+            let p = format!("{dir}\\Nowy folder{}", if n == 1 { String::new() } else { format!(" {n}") });
+            if cx.at(&p).is_none() {
+                break p;
+            }
+            n += 1
+        };
+        let path = p.clone();
+        if !self.edit_plan(|q| q.add(Op { kind: Kind::NewDir, src: p, dst: String::new(), task: String::new() })) {
+            return;
+        }
+        self.rebuild();
+        let v = if self.page == Page::Struct { ST_R } else { at.0 };
+        self.map_full = false;
+        if let Some(k) = self.cx().at(&path) {
+            self.open_to(v, k);
+            self.select(v, k);
+            self.edit = Some(Edit { key: k, view: v, text: "Nowy folder".into(), fresh: true })
+        }
+    }
+    pub(crate) fn undo_last(&mut self) {
+        if !self.working() {
+            match self.undo.pop() {
+                Some(Und::Plan(p)) => {
+                    self.plan = p;
+                    self.save_plan()
+                }
+                Some(Und::History(id, ids)) => self.undo_hist(id, ids),
+                None => self.note("Nie ma czego cofać", "Starsze zmiany cofniesz w Historii.", false),
+            }
+        }
+    }
+    pub(crate) fn undo_entry(&mut self, id: u64) {
+        if self.working() {
+            return;
+        }
+        let at = self.undo.iter().position(|u| matches!(u, Und::History(i, _) if *i == id));
+        let ids = match at.map(|i| self.undo.remove(i)) {
+            Some(Und::History(_, v)) => v,
+            _ => vec![],
+        };
+        self.undo_hist(id, ids)
+    }
+    pub(crate) fn undo_hist(&mut self, id: u64, ids: Vec<(u8, Id)>) {
+        self.note("Cofam zmianę…", "Przy dużych folderach to potrwa. Nie wyłączaj komputera.", false);
+        self.deleting = true;
+        let e = self.epoch;
+        self.bg(move || Msg::Undone(e, id, ids, safe(|| px_plan::undo(id)).unwrap_or_else(|| Err(CRASH.into()))));
+    }
+}

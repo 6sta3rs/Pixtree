@@ -5,7 +5,7 @@ use crate::{
     run::{hook, transfer, why, Fail},
     sys, Entry, Exec, Undo,
 };
-use px_core::{fmt_size, norm};
+use px_core::{fmt_size, norm, tr, trf};
 use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -28,7 +28,7 @@ fn write(e: &Entry) -> Result<(), String> {
         .append(true)
         .open(&f)
         .and_then(|mut h| h.write_all(l.as_bytes()))
-        .map_err(|e| format!("Nie zapisano historii: {}", why(&e, &f.to_string_lossy())))
+        .map_err(|e| trf!("Nie zapisano historii: {}", "History not saved: {}", why(&e, &f.to_string_lossy())))
 }
 pub fn history() -> Vec<Entry> {
     let b = fs::read(px_core::data_dir().join("history.jsonl")).unwrap_or_default();
@@ -42,9 +42,31 @@ pub fn history() -> Vec<Entry> {
 }
 
 /// Wpis rosnący z kolejnymi operacjami; zapisywany też w trakcie, żeby awaria nie zgubiła drogi powrotnej.
+#[derive(Clone, Copy, PartialEq)]
+enum Verb {
+    Binned,
+    Deleted,
+    Moved,
+    Folder,
+    Copied,
+    Mixed,
+}
+impl Verb {
+    fn text(self) -> &'static str {
+        match self {
+            Verb::Binned => tr!("Do Kosza", "To Recycle Bin"),
+            Verb::Deleted => tr!("Usunięto na stałe", "Deleted permanently"),
+            Verb::Moved => tr!("Przeniesiono", "Moved"),
+            Verb::Folder => tr!("Utworzono folder", "Created folder"),
+            Verb::Copied => tr!("Skopiowano", "Copied"),
+            Verb::Mixed => tr!("Skopiowano lub utworzono", "Copied or created"),
+        }
+    }
+}
+
 pub struct Book {
     e: Entry,
-    verb: &'static str,
+    verb: Verb,
     first: String,
     n: usize,
     bytes: u64,
@@ -55,7 +77,7 @@ impl Book {
     pub fn new(who: &str) -> Book {
         Book {
             e: Entry { id: 0, when: 0, who: who.into(), text: String::new(), freed: 0, undo: Undo::Nothing },
-            verb: "",
+            verb: Verb::Mixed,
             first: String::new(),
             n: 0,
             bytes: 0,
@@ -75,13 +97,13 @@ impl Book {
         self.bytes += bytes;
         self.e.freed += freed;
         self.verb = match (&undo, dst) {
-            (Undo::Restore(_), _) => "Do Kosza",
-            (Undo::Impossible, _) => "Usunięto na stałe",
-            (Undo::MoveBack(_), _) => "Przeniesiono",
-            (_, "+") if self.n == 1 || self.verb == "Utworzono folder" => "Utworzono folder",
-            (_, "+") => "Skopiowano lub utworzono",
-            _ if self.n == 1 || self.verb == "Skopiowano" => "Skopiowano",
-            _ => "Skopiowano lub utworzono",
+            (Undo::Restore(_), _) => Verb::Binned,
+            (Undo::Impossible, _) => Verb::Deleted,
+            (Undo::MoveBack(_), _) => Verb::Moved,
+            (_, "+") if self.n == 1 || self.verb == Verb::Folder => Verb::Folder,
+            (_, "+") => Verb::Mixed,
+            _ if self.n == 1 || self.verb == Verb::Copied => Verb::Copied,
+            _ => Verb::Mixed,
         };
         match (&mut self.e.undo, undo) {
             (Undo::MoveBack(a), Undo::MoveBack(b)) => a.extend(b),
@@ -96,9 +118,9 @@ impl Book {
             return None;
         }
         self.e.when = now().as_secs();
-        let more = if self.n > 1 { format!(" i {} więcej", self.n - 1) } else { String::new() };
+        let more = if self.n > 1 { trf!(" i {} więcej", " and {} more", self.n - 1) } else { String::new() };
         let size = if self.bytes > 0 { format!(" ({})", fmt_size(self.bytes)) } else { String::new() };
-        self.e.text = format!("{}: {}{more}{size}", self.verb, self.first);
+        self.e.text = format!("{}: {}{more}{size}", self.verb.text(), self.first);
         let r = write(&self.e).err();
         (self.dirty, self.saved) = (r.is_some(), Some(Instant::now()));
         r
@@ -158,9 +180,10 @@ fn info(b: &[u8]) -> Option<(String, u64)> {
 }
 fn restore(path: &str, when: u64) -> Result<(), String> {
     if exists(path) {
-        return Err(format!("W tym miejscu coś już jest: {path}"));
+        return Err(trf!("W tym miejscu coś już jest: {path}", "Something is already there: {path}"));
     }
-    let (data, desc) = in_bin(path, when).ok_or(format!("Nie ma tego w Koszu: {path}"))?;
+    let (data, desc) =
+        in_bin(path, when).ok_or(trf!("Nie ma tego w Koszu: {path}", "Not in the Recycle Bin: {path}"))?;
     if let Some(q) = parent(path) {
         fs::create_dir_all(vp(q)).map_err(|e| why(&e, q))?
     }
@@ -178,7 +201,7 @@ pub fn undo(id: u64) -> Result<(), String> {
     {
         let mut v = now();
         if v.contains(&id) {
-            return Err("Ten wpis jest już cofany".into());
+            return Err(tr!("Ten wpis jest już cofany", "This entry is already being undone").into());
         }
         v.push(id);
     }
@@ -190,17 +213,24 @@ fn undo_one(id: u64) -> Result<(), String> {
     static ONE: Mutex<()> = Mutex::new(());
     let _g = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let _busy = match BUSY.try_write() {
-        Err(TryLockError::WouldBlock) => return Err("Najpierw poczekaj na koniec planu".into()),
+        Err(TryLockError::WouldBlock) => {
+            return Err(tr!("Najpierw poczekaj na koniec planu", "Wait for the plan to finish first").into())
+        }
         Err(TryLockError::Poisoned(e)) => e.into_inner(),
         Ok(g) => g,
     };
     hook("cofanie");
-    let mut e = history().into_iter().find(|e| e.id == id).ok_or("Nie ma takiego wpisu w historii")?;
+    let mut e = history()
+        .into_iter()
+        .find(|e| e.id == id)
+        .ok_or(tr!("Nie ma takiego wpisu w historii", "No such history entry"))?;
     let mut errs = vec![];
     let left = match &e.undo {
-        Undo::Nothing => return Err("Tu nie ma czego cofać".into()),
-        Undo::Impossible => return Err("Usunięcia na stałe nie da się cofnąć".into()),
-        Undo::Undone => return Err("To już zostało cofnięte".into()),
+        Undo::Nothing => return Err(tr!("Tu nie ma czego cofać", "Nothing to undo here").into()),
+        Undo::Impossible => {
+            return Err(tr!("Usunięcia na stałe nie da się cofnąć", "A permanent deletion cannot be undone").into())
+        }
+        Undo::Undone => return Err(tr!("To już zostało cofnięte", "Already undone").into()),
         Undo::MoveBack(v) => {
             let mut left: Vec<(String, String)> = vec![];
             for (at, from) in v.iter().rev() {
@@ -210,11 +240,11 @@ fn undo_one(id: u64) -> Result<(), String> {
                     continue;
                 }
                 let r = match protected(at, &[]).or_else(|| protected(from, &[])) {
-                    Some(w) => Err(Fail::Msg(format!("miejsce chronione, {w}: {at}"))),
+                    Some(w) => Err(Fail::Msg(trf!("miejsce chronione, {w}: {at}", "protected, {w}: {at}"))),
                     _ => transfer(at, from, true, false, &Exec::default()),
                 };
                 if let Err(f) = r {
-                    errs.push(if let Fail::Msg(m) = f { m } else { "zatrzymano".into() });
+                    errs.push(if let Fail::Msg(m) = f { m } else { tr!("zatrzymano", "stopped").into() });
                     left.push((at.clone(), from.clone()))
                 }
             }

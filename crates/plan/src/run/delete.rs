@@ -1,0 +1,175 @@
+//! Usuwanie: na stałe i do Kosza.
+use super::{
+    bad,
+    files::{del_listed, free_name, held, mv},
+    list::{list, sums, Ent},
+    why, Fail, Res,
+};
+use crate::{
+    hist::{Book, BUSY},
+    path::*,
+    plan::{exists, vol_of},
+    sys, Exec, Removed, Undo,
+};
+use px_core::{fmt_size, norm, tr, trf};
+use std::collections::{BTreeMap, HashSet};
+use std::fs;
+use std::io;
+use std::path::Path;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+/// Spis elementu do usunięcia razem z próbą dostępu do każdego wpisu.
+fn doomed(s: &Path, p: &Exec) -> Res<Vec<Ent>> {
+    let l = list(s, p)?;
+    for e in &l {
+        let at = e.at(s);
+        sys::probe(&at).map_err(|x| bad(x, &at))?
+    }
+    Ok(l)
+}
+/// Usuwa na stałe. Najpierw zmiana nazwy: jeśli coś w środku jest używane, nic nie ginie.
+pub fn destroy(path: &str, p: &Exec) -> Res<(u64, u64)> {
+    let s = vp(path);
+    doomed(&s, p)?;
+    let old = free_name(path, "pixtree-old");
+    mv(&s, &old, 4).map_err(|e| held(e, &s))?;
+    let l = match list(&old, &Exec::default()) {
+        Ok(n) => n,
+        Err(f) => {
+            let _ = mv(&old, &s, 8);
+            return Err(f);
+        }
+    };
+    if let Some(e) = del_listed(&old, &l) {
+        return Err(trf!(
+            "usunięto tylko część, reszta jest w {}: {e}",
+            "only partly deleted, the rest is in {}: {e}",
+            show(&old)
+        )
+        .into());
+    }
+    Ok(sums(&l))
+}
+/// Powód, dla którego Kosz tego nie przyjmie. Gdy brakuje miejsca, powłoka po cichu kasuje z niego najstarsze rzeczy.
+pub fn refuse(room: u64, cap: u64, used: Option<u64>) -> Option<String> {
+    if room >= cap {
+        return Some(trf!(
+            "nie zmieści się w Koszu ({}, a Kosz mieści {}). Usuń na stałe, jeśli na pewno tego chcesz",
+            "does not fit in the Recycle Bin ({}, it holds {}). Delete permanently if you are sure",
+            fmt_size(room),
+            fmt_size(cap)
+        ));
+    }
+    let Some(used) = used else {
+        return Some(tr!("nie mogę sprawdzić, ile miejsca zostało w Koszu. Opróżnij Kosz albo usuń na stałe, jeśli na pewno tego chcesz", "cannot check how much room the Recycle Bin has left. Empty it, or delete permanently if you are sure").into());
+    };
+    (used.saturating_add(room) >= cap).then(|| trf!("nie zmieści się w Koszu ({}, a w Koszu zajęte jest {} z {}). Opróżnij Kosz albo usuń na stałe, jeśli na pewno tego chcesz", "does not fit in the Recycle Bin ({}, it already holds {} of {}). Empty it, or delete permanently if you are sure", fmt_size(room), fmt_size(used), fmt_size(cap)))
+}
+/// Do Kosza; nigdy po cichu na stałe.
+pub fn bin(path: &str, p: &Exec) -> Res<(u64, u64)> {
+    let l = doomed(&vp(path), p)?;
+    let (size, files) = sums(&l);
+    // z zapasem: miejsce liczone klastrami i 2% marginesu
+    let room = l.iter().map(|e| e.size.next_multiple_of(4096) + 4096).sum::<u64>() / 100 * 102;
+    let v = parent(path)
+        .and_then(vol_of)
+        .ok_or(trf!("nie mogę rozpoznać dysku: {path}", "cannot identify the drive: {path}"))?;
+    let cap = sys::bin_capacity(&v).ok_or(trf!(
+        "dysk {} nie ma Kosza. Usuń na stałe, jeśli na pewno tego chcesz: {path}",
+        "drive {} has no Recycle Bin. Delete permanently if you are sure: {path}",
+        v.root
+    ))?;
+    if path.encode_utf16().count() >= 260 {
+        return Err(trf!(
+            "ścieżka jest za długa dla Kosza: {path}",
+            "the path is too long for the Recycle Bin: {path}"
+        )
+        .into());
+    }
+    // zajętość Kosza: odczyt trwa przy pełnym Koszu, więc pamiętamy go chwilę i doliczamy własne elementy; blokada, bo paczek może być kilka naraz
+    static USED: Mutex<BTreeMap<String, (Instant, u64)>> = Mutex::new(BTreeMap::new());
+    let mut m = USED.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut at, mut used) = m
+        .get(&v.id)
+        .filter(|x| x.0.elapsed() < Duration::from_secs(5))
+        .map_or((Instant::now(), None), |x| (x.0, Some(x.1)));
+    if refuse(room, cap, used).is_some() {
+        (at, used) = (Instant::now(), sys::bin_used(&v))
+    }
+    if let Some(w) = refuse(room, cap, used) {
+        return Err(format!("{w}: {path}").into());
+    }
+    m.insert(v.id, (at, used.unwrap_or(0) + room));
+    sys::to_bin(path).map_err(|e| match e {
+        sys::BinErr::Refused => trf!(
+            "Windows nie może dać tego do Kosza, nic nie usunięto: {path}",
+            "Windows cannot put this in the Recycle Bin, nothing was deleted: {path}"
+        ),
+        sys::BinErr::Gone => trf!(
+            "zniknęło, ale Windows nie potwierdził, że trafiło do Kosza: {path}",
+            "it is gone, but Windows did not confirm it reached the Recycle Bin: {path}"
+        ),
+        sys::BinErr::Io(x) => {
+            trf!("nie udało się przenieść do Kosza: {}", "could not move to the Recycle Bin: {}", why(&x, path))
+        }
+    })?;
+    Ok((size, files))
+}
+
+fn each(paths: &[String], who: &str, forever: bool) -> Removed {
+    let _busy = BUSY.read().unwrap_or_else(|e| e.into_inner()); // nie w trakcie cofania
+    let mut b = Book::new(who);
+    let err = each_in(paths, &mut b, forever).err();
+    // brak odpowiedzi dysku to nie to samo co brak pliku
+    let gone = |p: &String| {
+        clean(p).is_ok_and(|c| {
+            exists(&c[..3]) && fs::symlink_metadata(vp(&c)).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+        })
+    };
+    Removed { gone: paths.iter().map(gone).collect(), id: b.id(), err }
+}
+fn each_in(paths: &[String], b: &mut Book, forever: bool) -> Result<(), String> {
+    let mut keys = HashSet::new();
+    let mut v: Vec<String> = vec![];
+    for p in paths {
+        let c = clean(p)?;
+        if let Some(w) = protected(&c, &[]) {
+            return Err(trf!("Nie można usunąć {c}: {w}", "Cannot delete {c}: {w}"));
+        }
+        if !exists(&c) {
+            return Err(trf!("Nie ma już: {c}", "No longer there: {c}"));
+        }
+        if keys.insert(norm(&c)) {
+            v.push(c)
+        }
+    }
+    v.retain(|p| !ups(&norm(p)).any(|u| keys.contains(u)));
+    let (p, mut errs) = (Exec::default(), vec![]);
+    for x in &v {
+        match if forever { destroy(x, &p) } else { bin(x, &p) } {
+            Ok((n, _)) => b.add(
+                x,
+                "",
+                n,
+                if forever { Undo::Impossible } else { Undo::Restore(vec![x.clone()]) },
+                if forever { n } else { 0 },
+            ),
+            Err(Fail::Msg(m)) => errs.push(m),
+            Err(Fail::Stopped) => {}
+        }
+        errs.extend(b.tick());
+    }
+    errs.extend(b.flush());
+    if errs.is_empty() {
+        Ok(())
+    } else {
+        Err(errs.join("\n"))
+    }
+}
+pub fn recycle(paths: &[String], who: &str) -> Removed {
+    each(paths, who, false)
+}
+pub fn delete_forever(paths: &[String], who: &str) -> Removed {
+    each(paths, who, true)
+}

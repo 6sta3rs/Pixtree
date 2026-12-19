@@ -1,4 +1,4 @@
-# Każde wysłanie zmian na main buduje nową wersję, którą pixtree pobiera z "Aktualizacje".
+# Every push to main builds a new version that pixtree downloads from "Updates".
 name: release
 on:
   push:
@@ -14,6 +14,8 @@ jobs:
         with:
           fetch-depth: 0 # numer wersji to liczba commitów
       - run: rustup default stable
+      - run: cargo fmt --all --check
+      - run: cargo test --locked -p px-core
       - run: cargo build --release --locked
       - shell: bash
         env:

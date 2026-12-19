@@ -1,0 +1,81 @@
+//! Jedna klatka: kolejność pasów, nakładek i wykonanie zebranych poleceń.
+use super::*;
+use super::{content::*, footer::*, keys::*, path_bar::*, strip::*, title_bar::*, toast::*};
+use crate::cards;
+use crate::{menu, pages, panels};
+use eframe::egui::{pos2, Rect, Ui, ViewportCommand};
+
+impl App {
+    pub(crate) fn frame(&mut self, ui: &mut Ui) {
+        let a = self;
+        a.tick();
+        let ctx = ui.ctx().clone();
+        keys(a, &ctx);
+        let r = ctx.content_rect();
+        fill(ui.painter(), r, BG);
+        a.hover = None;
+        title_bar(a, ui, r);
+        let full = matches!(a.page, Page::Start | Page::Settings);
+        let body;
+        if full {
+            body = Rect::from_min_max(pos2(r.left(), TITLE + 1.0), r.max);
+            pages::draw(a, ui, body)
+        } else {
+            strip(a, ui, r);
+            path_bar(a, ui, r);
+            body = Rect::from_min_max(pos2(r.left(), TOP), pos2(r.right(), r.bottom() - FOOT));
+            if a.page == Page::Tree {
+                content(a, ui, body)
+            } else {
+                pages::draw(a, ui, body)
+            }
+            footer(a, ui, r);
+        }
+        cards::drag_end(a, &ctx);
+        if a.page == Page::Tree && a.s.plan_open && !a.map_full && a.s.plan_pos != 4 {
+            let mut z = body;
+            if a.s.map_open {
+                z.max.y -= (body.height() * a.s.map_h).round()
+            }
+            if a.hits.is_some() {
+                z.max.y -= 48.0
+            }
+            panels::plan_panel(a, ui, z)
+        }
+        if a.agents_open && !full {
+            panels::agents(a, ui, body)
+        }
+        menu::draw(a, ui);
+        if ctx.input(|i| i.viewport().close_requested())
+            && (a.deleting || a.exec.as_ref().is_some_and(|e| e.report.is_none()))
+        {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            a.note(
+                "Jeszcze pracuję na plikach",
+                if a.deleting {
+                    "Zamknij okno, gdy usuwanie albo cofanie się skończy."
+                } else {
+                    "Zatrzymaj wykonywanie planu albo poczekaj na koniec."
+                },
+                true,
+            );
+        }
+        toast(a, &ctx, r);
+        if !ctx.input(|i| i.viewport().maximized.unwrap_or(false)) {
+            edges(ui, r);
+            if a.script.is_none() {
+                a.s.size = (r.width(), r.height())
+            }
+        }
+        // układ i pokazane dyski zapamiętują się same
+        if a.boot.is_none() {
+            // dopóki dyski się nie wczytały, układ jest pusty i skasowałby zapamiętany
+            a.s.shown = a.shown().iter().map(|&d| a.disks[d as usize].d.root.clone()).collect();
+            a.s.lay = a.lay.clone();
+        }
+        for c in std::mem::take(&mut a.cmds) {
+            a.run(c);
+            ctx.request_repaint()
+        }
+    }
+}

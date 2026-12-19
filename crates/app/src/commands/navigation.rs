@@ -1,0 +1,113 @@
+//! Przechodzenie między ekranami, okno wyboru pliku, pokazywanie i zaznaczanie.
+use crate::commands::*;
+use px_core::ROOT;
+use std::collections::HashSet;
+
+impl App {
+    pub(crate) fn go_to(&mut self, p: Page) {
+        let p =
+            if p == Page::Review && self.exec.as_ref().is_some_and(|e| e.report.is_none()) { Page::Exec } else { p };
+        if p == Page::History {
+            self.hist = px_plan::history()
+        }
+        if self.page != p && !matches!(self.page, Page::Start) {
+            self.prev = self.page
+        }
+        self.page = p;
+        if p == Page::Struct {
+            self.setup_struct()
+        } else if self.focus >= ST_L {
+            self.focus = self.shown().first().copied().unwrap_or(0)
+        }
+    }
+    pub(crate) fn go_back(&mut self) {
+        let p = if self.prev == self.page { Page::Tree } else { self.prev };
+        self.run(Cmd::Page(if self.shown().is_empty() { Page::Start } else { p }))
+    }
+    pub(crate) fn pick_dialog(&mut self, k: Pick) {
+        if matches!(k, Pick::Move | Pick::Copy) {
+            self.held = self.targets().to_vec();
+            if self.held.is_empty() {
+                return;
+            }
+        }
+        self.pick(k)
+    }
+    pub(crate) fn pick(&mut self, k: Pick) {
+        let d = rfd::FileDialog::new();
+        self.bg(move || {
+            let r = match k {
+                Pick::Scan | Pick::Move | Pick::Copy | Pick::Rule(_) => d.pick_folder(),
+                Pick::PlanLoad => d.add_filter("Plan", &["filemap", "txt"]).pick_file(),
+                Pick::PlanSave => d.add_filter("Plan", &["filemap"]).set_file_name("plan.filemap").save_file(),
+                Pick::Csv => d.add_filter("CSV", &["csv"]).set_file_name("pixtree.csv").save_file(),
+                Pick::Report => d.add_filter("Tekst", &["txt"]).set_file_name("wydajnosc-dyskow.txt").save_file(),
+            };
+            r.map_or(Msg::Note(String::new(), false), |p| Msg::Picked(k, p))
+        });
+    }
+    pub(crate) fn setup_struct(&mut self) {
+        let f = self.shown().first().copied().unwrap_or(0);
+        let open = self.views.get(&f).map(|v| v.open.clone()).unwrap_or_default();
+        self.view(ST_L).open.extend(open.iter().copied());
+        let mut r: HashSet<Key> = open;
+        // miejsca docelowe od razu widać
+        for (h, v) in &self.ov.virt {
+            let mut k = Some((v.disk, RKey::Virt(*h)));
+            while let Some(x) = k {
+                let p = self.cx().parent(x);
+                if let Some(p) = p {
+                    r.insert(p);
+                }
+                k = p
+            }
+        }
+        self.view(ST_R).open.extend(r);
+        for d in self.ov.targets.clone() {
+            self.need(d);
+            self.view(ST_R).open.insert((d, RKey::Real(ROOT)));
+        }
+        self.focus = ST_R;
+    }
+    pub(crate) fn reveal_key(&mut self, k: Key) {
+        self.page = Page::Tree;
+        self.map_full = false;
+        if self.hits.is_some() && self.qmode != 0 {
+            self.qmode = 0
+        }
+        if !self.shown().contains(&k.0) {
+            self.show(k.0)
+        }
+        self.open_to(k.0, k);
+        self.select(k.0, k)
+    }
+    pub(crate) fn set_density(&mut self, n: u8) {
+        self.s.dense = n;
+        for v in self.views.values_mut() {
+            v.reveal = true
+        }
+    }
+    pub(crate) fn toggle_plan_panel(&mut self) {
+        self.s.plan_open = !self.s.plan_open;
+        self.page = Page::Tree
+    }
+    pub(crate) fn search_for(&mut self, q: String) {
+        self.query = q;
+        self.page = Page::Tree
+    }
+    pub(crate) fn select_hits(&mut self) {
+        let f = self.cur();
+        let Some(h) = &self.hits else { return };
+        let v: HashSet<Key> =
+            h.list.iter().filter(|x| x.0 == f && !h.prot.contains_key(x)).map(|&(d, i)| (d, RKey::Real(i))).collect();
+        let w = self.view(f);
+        w.sel = if w.sel == v { HashSet::new() } else { v };
+        self.focus = f
+    }
+    pub(crate) fn clear_selection(&mut self) {
+        if let Some(v) = self.views.get_mut(&self.focus) {
+            v.sel.clear()
+        }
+        self.dupsel.clear()
+    }
+}

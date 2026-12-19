@@ -1,0 +1,119 @@
+//! Zmiany nazw, usuwanie i sprzątanie po nieudanej kopii.
+use super::{
+    bad,
+    list::{list, Ent, K},
+    why, Fail,
+};
+use crate::{path::*, plan::exists, sys, Exec};
+use px_core::trf;
+use std::fs;
+use std::io;
+use std::os::windows::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// Krótkie ponawianie (antywirus i indeksowanie chwilowo trzymają świeże pliki).
+pub(super) fn mv(a: &Path, b: &Path, tries: u32) -> io::Result<()> {
+    again(tries, || sys::rename(a, b))
+}
+pub(super) fn again(tries: u32, f: impl Fn() -> io::Result<()>) -> io::Result<()> {
+    let mut n = 0;
+    loop {
+        let r = f();
+        n += 1;
+        match &r {
+            Err(e) if n < tries && matches!(e.raw_os_error(), Some(5 | 32 | 33)) => {
+                std::thread::sleep(Duration::from_millis(150))
+            }
+            _ => return r,
+        }
+    }
+}
+/// Powód nieudanej zmiany nazwy; dla folderu szuka programu, który trzyma coś w środku.
+pub(super) fn held(e: io::Error, src: &Path) -> Fail {
+    if !matches!(e.raw_os_error(), Some(5 | 32 | 33)) {
+        return bad(e, src);
+    }
+    let l = list(src, &Exec::default()).unwrap_or_default();
+    let files: Vec<PathBuf> = l.iter().filter(|x| x.kind == K::File).map(|x| x.at(src)).collect();
+    let w = files.chunks(500).take(40).map(sys::who_locks).find(|w| !w.is_empty()).unwrap_or_default();
+    let p = show(src);
+    Fail::Msg(if w.is_empty() {
+        trf!(
+            "{p} jest używany przez jakiś program (np. terminal lub edytor) albo brakuje uprawnień",
+            "{p} is in use by a program (such as a terminal or editor), or access is denied"
+        )
+    } else {
+        trf!("{p} jest używany przez: {}", "{p} is in use by: {}", w.join(", "))
+    })
+}
+pub(super) fn free_name(base: &str, ext: &str) -> PathBuf {
+    (1..)
+        .map(|i| format!("{base}.{ext}{}", if i == 1 { String::new() } else { i.to_string() }))
+        .find(|p| !exists(p))
+        .map(|p| vp(&p))
+        .unwrap()
+}
+fn del_one(p: &Path, k: K) -> io::Result<()> {
+    let go = || if matches!(k, K::Dir | K::Link(true)) { fs::remove_dir(p) } else { fs::remove_file(p) };
+    go().or_else(|e| match e.raw_os_error() {
+        Some(5) => {
+            if let Ok(m) = fs::symlink_metadata(p) {
+                if m.file_attributes() & 1 != 0 {
+                    let _ = sys::set_attrs(p, m.file_attributes() & 0x26);
+                }
+            }
+            go()
+        }
+        Some(32 | 145) => {
+            std::thread::sleep(Duration::from_millis(50));
+            go()
+        }
+        _ => Err(e),
+    })
+}
+/// Usuwa dokładnie to, co jest w spisie (nic, co pojawiło się później). Zwraca pierwszy błąd.
+pub(super) fn del_listed(root: &Path, l: &[Ent]) -> Option<String> {
+    let mut first = None;
+    for e in l.iter().rev() {
+        let p = e.at(root);
+        let ok = match fs::symlink_metadata(&p) {
+            Ok(m) if e.kind == K::File && (m.len(), m.last_write_time()) != (e.size, e.mtime) => Err(trf!(
+                "plik zmienił się w ostatniej chwili: {}",
+                "the file changed at the last moment: {}",
+                show(&p)
+            )),
+            Ok(_) => del_one(&p, e.kind).map_err(|x| why(&x, &p.to_string_lossy())),
+            Err(x) => Err(why(&x, &p.to_string_lossy())),
+        };
+        if let Err(x) = ok {
+            first.get_or_insert(x);
+        }
+    }
+    first
+}
+/// Sprząta naszą własną kopię; tekst, gdy coś zostało.
+fn scrap(part: &Path) -> Option<String> {
+    for _ in 0..5 {
+        if fs::symlink_metadata(part).is_err() {
+            return None;
+        }
+        del_listed(part, &list(part, &Exec::default()).unwrap_or_default());
+        if fs::symlink_metadata(part).is_err() {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    Some(trf!(
+        "Niepełna kopia została w {}, można ją usunąć",
+        "An incomplete copy is left in {}, you can delete it",
+        show(part)
+    ))
+}
+pub(super) fn scrapped(f: Fail, part: &Path) -> Fail {
+    match (scrap(part), f) {
+        (Some(n), Fail::Msg(m)) => Fail::Msg(format!("{m}. {n}")),
+        (Some(n), _) => Fail::Msg(trf!("Zatrzymano. {n}", "Stopped. {n}")),
+        (_, f) => f,
+    }
+}

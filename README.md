@@ -51,6 +51,8 @@ Nowa wersja powstaje sama po `git push` na `main` (`.github/workflows/release.ym
 | Ctrl+Z, Ctrl+H | cofnij, historia |
 
 ## Testy
+Żaden plik źródłowy nie może przekroczyć 300 linii po `cargo fmt`; pilnuje tego test `crates/core/tests/source_size.rs`, tam też dopisuje się wyjątki.
+
 
 ```
 cargo test --workspace

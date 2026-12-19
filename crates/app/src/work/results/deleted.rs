@@ -1,0 +1,106 @@
+//! Wynik usuwania: drzewo, plan, duplikaty i Cofnij nadążają za dyskiem.
+use crate::{state::*, work::*};
+use px_core::{fmt_size, inside, plural, Id};
+use std::collections::HashSet;
+use std::sync::Arc;
+use std::time::Instant;
+
+impl App {
+    pub(crate) fn got_deleted(
+        &mut self,
+        epoch: u64,
+        mut ids: Vec<(u8, Id)>,
+        paths: Vec<String>,
+        forever: bool,
+        rm: px_plan::Removed,
+    ) {
+        self.deleting = false;
+        let r = match rm.err {
+            Some(e) => Err(e),
+            None => Ok(()),
+        };
+        // drzewo podmienione w trakcie: szukamy po ścieżkach
+        let found: Vec<bool> = if epoch == self.epoch {
+            vec![true; ids.len()]
+        } else {
+            ids.iter_mut()
+                .zip(&paths)
+                .map(|(x, p)| match self.trees[x.0 as usize].as_ref().and_then(|t| t.find(p)) {
+                    Some(i) => {
+                        x.1 = i;
+                        true
+                    }
+                    None => false,
+                })
+                .collect()
+        };
+        let one = paths.first().map(|p| p.rsplit('\\').next().unwrap_or(p).to_string()).unwrap_or_default();
+        let size: u64 =
+            ids.iter().zip(&found).filter(|x| *x.1).map(|x| x.0).map(|&(d, i)| self.cx().tree(d).get(i).size).sum();
+        let gone: Vec<_> =
+            ids.iter().zip(&found).zip(&rm.gone).filter(|((_, f), g)| **f && **g).map(|((i, _), _)| *i).collect();
+        for &(d, _) in &gone {
+            self.disks[d as usize].map.hold = true
+        }
+        for &(d, i) in &gone {
+            if let Some(t) = &mut self.trees[d as usize] {
+                Arc::make_mut(t).remove(i)
+            }
+        }
+        let what = if paths.len() == 1 {
+            one
+        } else {
+            format!("{} {}", paths.len(), plural(paths.len() as u64, "element", "elementy", "elementów"))
+        };
+        if let Some(id) = rm.id {
+            self.undo.push(Und::History(id, gone.clone()))
+        }
+        match r {
+            Ok(()) => {
+                let n = if forever { "usunięte na stałe" } else { "w Koszu" };
+                let text = if forever {
+                    format!("zwolnione {}", fmt_size(size))
+                } else {
+                    format!("{} zwolni się po opróżnieniu Kosza", fmt_size(size))
+                };
+                let btn = rm.id.map(|_| ("Cofnij".to_string(), Cmd::Undo));
+                self.toast = Some(Toast {
+                    title: format!("{what}: {n}"),
+                    text,
+                    btn,
+                    until: Instant::now() + std::time::Duration::from_secs(12),
+                    err: false,
+                });
+            }
+            Err(e) => self.note(&format!("Nie wszystko usunięte: {what}"), &e, true),
+        }
+        let del: Vec<&String> = paths.iter().zip(&rm.gone).filter(|x| *x.1).map(|x| x.0).collect();
+        if self.plan.ops.iter().any(|o| del.iter().any(|p| inside(&o.src, p))) {
+            self.plan.ops.retain(|o| !del.iter().any(|p| inside(&o.src, p)));
+            self.save_plan()
+        }
+        self.dupsel.clear();
+        if let Some((d, g)) = &mut self.dups {
+            if let Some(t) = &self.trees[*d as usize] {
+                for x in g.iter_mut() {
+                    x.retain(|&i| t.alive(i))
+                }
+                g.retain(|x| x.len() > 1)
+            }
+        }
+        // dysk bez dziennika zmian: zapisany skan trzeba poprawić samemu
+        for d in gone.iter().map(|x| x.0).collect::<HashSet<_>>() {
+            if let Some(t) = self.trees[d as usize].clone().filter(|t| t.journal.0 == 0) {
+                self.bg(move || {
+                    let _ = t.save(&px_core::store::snapshot_path(&t.root));
+                    Msg::Note(String::new(), false)
+                })
+            }
+        }
+        (self.types, self.dirty) = (None, true);
+        if !self.query.is_empty() {
+            self.qwhen = Some(Instant::now())
+        }
+        self.refresh_drives();
+    }
+}

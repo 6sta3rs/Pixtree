@@ -1,0 +1,70 @@
+//! Dymek z komunikatem.
+use super::*;
+use crate::icons::Ic;
+use eframe::egui::{self, Rect, Sense};
+
+pub(crate) fn toast(a: &mut App, ctx: &egui::Context, r: Rect) {
+    let Some(x) = &a.toast else { return };
+    if x.title.is_empty() {
+        a.toast = None;
+        return;
+    }
+    let bw = x.btn.as_ref().map_or(0.0, |b| w(&b.0, 12.0) + 44.0);
+    let wd =
+        (w(&x.title, 12.0).max(w(&x.text, 12.0)) + bw + 84.0).clamp(280.0, (r.width() - 600.0).clamp(400.0, 860.0));
+    let h = if x.text.is_empty() { 34.0 } else { 46.0 };
+    let q = r4(
+        (r.center().x - wd / 2.0).round(),
+        r.bottom()
+            - FOOT
+            - h
+            - if a.page == Page::Tree && (a.hits.is_some() || a.map_full) || a.page == Page::Dups {
+                58.0
+            } else {
+                14.0
+            },
+        wd,
+        h,
+    );
+    let (mut run, mut shut) = (None, false);
+    egui::Area::new(egui::Id::unique("toast")).order(egui::Order::Foreground).fixed_pos(q.min).constrain(false).show(
+        ctx,
+        |ui| {
+            ui.allocate_space(q.size());
+            let p = ui.painter().clone();
+            boxed(&p, q, CARD, if x.err { RM } else { GD });
+            ic(
+                &p,
+                if x.err { Ic::Warn } else { Ic::Check },
+                q.left() + 20.0,
+                q.center().y,
+                if x.err { RM } else { AD },
+                1.0,
+            );
+            let m = wd - bw - 78.0;
+            tb(
+                &p,
+                q.left() + 40.0,
+                if x.text.is_empty() { q.center().y } else { q.top() + 15.0 },
+                &elide(&x.title, 12.0, m),
+                WH,
+                12.0,
+            );
+            tm(&p, q.left() + 40.0, q.top() + 31.0, &x.text, DIM, 12.0, m);
+            if let Some((l, c)) = &x.btn {
+                if button(ui, r4(q.right() - bw - 30.0, q.center().y - 12.0, bw, 24.0), l, None, St::Plain) {
+                    run = Some(c.clone())
+                }
+            }
+            let re = ui.interact(r4(q.right() - 26.0, q.top(), 24.0, h), ui.scope_id().with("x"), Sense::click());
+            ic(&p, Ic::Cross, q.right() - 15.0, q.center().y, if re.hovered() { WH } else { DIM }, 1.0);
+            shut = re.clicked();
+        },
+    );
+    if let Some(c) = run {
+        a.toast = None;
+        a.cmds.push(c)
+    } else if shut {
+        a.toast = None
+    }
+}

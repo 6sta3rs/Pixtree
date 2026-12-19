@@ -1,0 +1,113 @@
+//! Stan programu: to, co okno pamięta między klatkami. Rysowanie jest w pozostałych modułach.
+mod activity;
+mod disk;
+mod disks;
+mod page;
+mod paths;
+mod selection;
+mod settings;
+mod startup;
+mod view;
+
+pub use activity::*;
+pub use disk::*;
+pub use page::*;
+pub use paths::*;
+pub use settings::*;
+pub use view::*;
+
+use crate::system::update;
+use crate::{commands::*, model::*, widgets::*, work::*};
+use crate::{menu::Menu, panes::Lay};
+use eframe::egui::Context;
+use px_core::Id;
+use px_plan::Plan;
+use px_tools::{DupProgress, TypeRow};
+use std::collections::{HashMap, HashSet};
+use std::sync::{mpsc, Arc};
+use std::time::Instant;
+use std::{cell::RefCell, rc::Rc};
+
+pub const ST_L: u8 = 200;
+pub const ST_R: u8 = 201;
+
+pub struct App {
+    pub s: Settings,
+    pub(crate) saved_json: String,
+    pub disks: Vec<Disk>,
+    pub trees: Trees,
+    pub views: HashMap<u8, View>,
+    pub focus: u8,
+    pub lay: Option<Lay>,
+    pub solo: Option<u8>,
+    pub plan: Plan,
+    pub ov: Overlay,
+    pub rev: u64,
+    pub(crate) trev: u64,
+    pub(crate) dirty: bool,
+    pub issues: Vec<px_plan::Issue>,
+    pub checking: bool,
+    pub page: Page,
+    pub prev: Page,
+    pub menu: Option<Menu>,
+    pub cmds: Vec<Cmd>,
+    pub toast: Option<Toast>,
+    pub query: String,
+    pub(crate) qold: String,
+    pub(crate) qwhen: Option<Instant>,
+    pub(crate) qseq: u64,
+    pub qerr: Option<String>,
+    pub qmode: u8,
+    pub hits: Option<Hits>,
+    pub qfocus: bool,
+    pub hit_at: usize,
+    pub drag: Option<Drag>,
+    pub hover: Option<Key>,
+    pub edit: Option<Edit>,
+    pub undo: Vec<Und>,
+    pub agents_open: bool,
+    pub props: Vec<px_agent::Proposal>,
+    pub alog: Vec<px_agent::LogLine>,
+    pub acfg: px_agent::Config,
+    pub picks: HashMap<String, HashSet<usize>>,
+    pub(crate) polled: Instant,
+    pub exec: Option<ExecJob>,
+    pub bench: Option<BenchJob>,
+    pub bquick: bool,
+    pub dups: Option<(u8, Vec<Vec<Id>>)>,
+    pub dupjob: Option<(u8, Arc<DupProgress>)>,
+    pub dupsel: HashSet<Id>,
+    pub types: Option<(u64, u8, Vec<TypeRow>, Vec<Id>)>,
+    pub(crate) types_job: Option<(u64, u8)>,
+    pub start_sel: HashSet<String>,
+    pub start_mode: u8,
+    pub hist: Vec<px_plan::Entry>,
+    pub scroll: HashMap<&'static str, f32>,
+    pub table_none: Vec<(String, u64)>,
+    pub map_full: bool,
+    pub settings_tab: u8,
+    pub hold: f32,
+    pub tx: mpsc::Sender<Msg>,
+    pub(crate) rx: mpsc::Receiver<Msg>,
+    pub ctx: Context,
+    pub(crate) drives_at: Instant,
+    pub(crate) drives_busy: bool,
+    pub admin: bool,
+    pub script: Option<crate::system::script::Script>,
+    pub fs_seen: bool,
+    /// rośnie przy każdej podmianie drzewa: stare numery węzłów przestają wtedy być ważne
+    pub upd: update::State,
+    pub(crate) epoch: u64,
+    pub deleting: bool,
+    pub boot: Option<Vec<String>>,
+    pub(crate) held: Vec<Key>,
+    pub(crate) cache: RefCell<Cache>,
+}
+/// Policzone raz, a nie w każdej klatce: wybrane wiersze z sumami i powody ochrony.
+#[derive(Default)]
+pub(crate) struct Cache {
+    pub(crate) key: Option<(bool, u8, u64, Option<Key>, u64)>,
+    pub(crate) list: Rc<Vec<Key>>,
+    pub(crate) sum: (u64, u64),
+    pub(crate) prot: HashMap<(u8, Id), Option<String>>,
+}

@@ -56,6 +56,22 @@ macro_rules! trf {
     };
 }
 
+/// Właściwe słowo dla liczby: `trn!(n, "dysk", "dyski", "dysków"; "disk", "disks")`.
+#[macro_export]
+macro_rules! trn {
+    ($n:expr, $one:literal, $few:literal, $many:literal; $en_one:literal, $en_many:literal $(,)?) => {
+        if $crate::lang::en() {
+            if $n == 1 {
+                $en_one
+            } else {
+                $en_many
+            }
+        } else {
+            $crate::plural($n, $one, $few, $many)
+        }
+    };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

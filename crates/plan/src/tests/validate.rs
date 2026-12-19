@@ -1,0 +1,79 @@
+use super::*;
+
+#[test]
+fn validate_finds_problems() {
+    let t = tmp();
+    for f in ["a\\1", "b\\1", "c\\1", "e\\1", "e\\y\\1", "plik"] {
+        put(&t.c(f), "x")
+    }
+    let e = |ops: Vec<Op>| errors(&plan(ops)).join(",");
+    assert_eq!(e(vec![op(Move, &t.c("brak"), &t.d("x"))]), "Nie ma źródła");
+    assert_eq!(e(vec![op(Move, &t.c("a"), &t.c("b"))]), "Cel już istnieje");
+    assert_eq!(e(vec![op(Move, &t.c("a"), &t.c("a\\w"))]), "Cel leży w przenoszonym folderze");
+    assert_eq!(
+        e(vec![op(Move, &t.c("a"), &t.c("n")), op(Copy, &t.c("b"), &t.c("N"))]),
+        "Ten sam cel dwa razy,Ten sam cel dwa razy"
+    );
+    assert_eq!(e(vec![op(Move, &t.c("a"), &t.c("a"))]), "Cel taki sam jak źródło");
+    assert_eq!(
+        e(vec![op(Delete, &t.c("a"), ""), op(Move, &t.c("A"), &t.c("z"))]),
+        "Dwie operacje na tym samym elemencie"
+    );
+    assert_eq!(e(vec![op(Move, &t.c("a"), &t.c("b\\a")), op(Delete, &t.c("b"), "")]), "Cel leży w usuwanym folderze");
+    assert_eq!(
+        e(vec![op(Move, &t.c("a"), &t.c("b")), op(Move, &t.c("b"), &t.c("a"))]),
+        "Operacje zależą od siebie nawzajem,Operacje zależą od siebie nawzajem"
+    );
+    assert_eq!(e(vec![op(Move, &t.c("e"), &t.c("f")), op(Move, &t.c("a"), &t.c("f\\y"))]), "Cel już istnieje");
+    assert_eq!(e(vec![op(Move, &t.c("a"), &t.c("x|y"))]), "Nieprawidłowa ścieżka");
+    assert_eq!(e(vec![op(Move, &t.c("a"), &t.c(&"d".repeat(256)))]), "Nieprawidłowa ścieżka");
+    assert_eq!(e(vec![op(Move, &t.c("a"), "Q:\\a")]), "Nie ma dysku docelowego");
+    assert_eq!(
+        e(vec![op(Delete, "C:\\Windows\\notepad.exe", ""), op(Move, &t.c("a"), "C:\\Program Files\\a")]),
+        "Miejsce chronione,Miejsce chronione"
+    );
+    // poprawne: łańcuch, zamiana miejsc po kolei, zmiana wielkości liter
+    assert_eq!(
+        e(vec![
+            op(Move, &t.c("a"), &t.c("b")),
+            op(Move, &t.c("b"), &t.c("n")),
+            op(Rename, &t.c("c"), &t.c("C")),
+            op(Move, &t.c("e"), &t.c("f")),
+            op(Move, &t.c("e\\y"), &t.c("f\\y2"))
+        ]),
+        ""
+    );
+    // cel w źródle przez dowiązanie
+    junction(&t.c("skrót"), &t.c("a"));
+    assert_eq!(e(vec![op(Move, &t.c("a"), &t.c("skrót\\w"))]), "Cel leży w przenoszonym folderze");
+    assert_eq!(
+        e(vec![op(Move, &t.c("b"), &t.c("skrót\\w")), op(Delete, &t.c("a"), "")]),
+        "Cel leży w usuwanym folderze"
+    );
+}
+#[test]
+fn validate_space_git_and_slow_disk() {
+    let t = tmp();
+    put(&t.c("r\\.git\\config"), "[core]\n");
+    put(&t.c("ok\\.git\\config"), "[remote \"origin\"]\n");
+    put(&t.c("wt\\.git"), "gitdir: ../r/.git/worktrees/wt\n");
+    put(&t.c("r\\.git\\worktrees\\wt\\commondir"), "../..\n");
+    // drzewo udaje ogromny folder
+    let mut b = Builder::new(4);
+    let r = b.push(0, "r", 0, 0, 0, DIR);
+    b.push(r, "dane", 1 << 50, 1 << 50, 0, 0);
+    let g = b.push(r, ".git", 0, 0, 0, DIR);
+    b.push(g, "config", 1, 1, 0, 0);
+    let tree = b.finish(&t.0);
+    let all = plan(vec![op(Move, &t.c("r"), &t.d("r")), op(Move, &t.c("ok"), &t.d("ok"))]).validate(&[&tree]);
+    let has = |s: &str| all.iter().any(|i| i.title.contains(s));
+    if t.1.starts_with("D:") {
+        assert!(has("Za mało miejsca na D:") && has("dysku zewnętrznym") && has("wolniejszy dysk"), "{all:?}")
+    }
+    let v = plan(["r", "ok", "wt"].iter().map(|p| op(Delete, &t.c(p), "")).collect()).validate(&[]);
+    assert_eq!(
+        v.iter().filter(|i| i.title == "Repozytorium bez kopii w sieci").map(|i| i.op.unwrap()).collect::<Vec<_>>(),
+        [0, 2],
+        "{v:?}"
+    );
+}
