@@ -6,6 +6,7 @@ mod empty;
 mod header;
 mod hits;
 mod mouse;
+mod note_box;
 mod paint;
 mod row_cells;
 mod row_plan;
@@ -14,7 +15,7 @@ mod scroll;
 
 pub(crate) use hits::toggle;
 
-use self::{build::*, columns::*, edit::*, empty::*, header::*, mouse::*, paint::*, scroll::*};
+use self::{build::*, columns::*, edit::*, empty::*, header::*, mouse::*, note_box::*, paint::*, scroll::*};
 use crate::cards::drag_over;
 use crate::panes::preset;
 use crate::{commands::*, model::*, state::*, widgets::*};
@@ -115,7 +116,11 @@ pub fn tree(a: &mut App, ui: &Ui, r: Rect, vid: u8, roots: &[Key], after: bool) 
         drag_over(a, ui, k, rr)
     }
     if let Some(q) = edit_at {
-        edit(a, ui, q, f)
+        if a.edit.as_ref().is_some_and(|e| e.note) {
+            note_box(a, ui, q, body)
+        } else {
+            edit(a, ui, q, f)
+        }
     }
 }
 

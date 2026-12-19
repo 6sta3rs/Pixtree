@@ -19,7 +19,7 @@ fn save(v: &[Note]) -> Result<(), String> {
 }
 /// Nowa albo zmieniona uwaga do ścieżki. Pusty tekst usuwa uwagę.
 pub fn set_note(path: &str, text: &str) -> Result<(), String> {
-    let text = clean(text, 1000);
+    let text = clean(&text.replace(['\r', '\n'], " "), 1000);
     let mut v = notes();
     let at = v.iter().position(|n| norm(&n.path) == norm(path));
     match (at, text.is_empty()) {

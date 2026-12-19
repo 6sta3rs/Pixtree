@@ -67,11 +67,12 @@ pub(super) fn row_cells(
         };
         ic(p, i, nx - 12.0, cy, name, 1.0);
         let editing = a.edit.as_ref().is_some_and(|e| e.key == k && e.view == vid);
+        // uwaga dla agenta: okienko pod wierszem, nazwa zostaje widoczna
+        let note = editing && a.edit.as_ref().is_some_and(|e| e.note);
         if editing {
-            let note = a.edit.as_ref().is_some_and(|e| e.note);
-            let wide = if note { (r.right() - nx - 14.0).clamp(240.0, 560.0) } else { (end - nx).clamp(120.0, 340.0) };
-            *edit_at = Some(r4(nx - 3.0, y, wide, h))
-        } else {
+            *edit_at = Some(r4(nx - 3.0, y, (end - nx).clamp(120.0, 340.0), h))
+        }
+        if !editing || note {
             let shown = if (flat || root) && w(&nm, f) > end - nx {
                 tail(&nm, ((end - nx) / (f * CW)) as usize)
             } else {
