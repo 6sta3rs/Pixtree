@@ -880,7 +880,7 @@ fn settings(a: &mut App, ui: &Ui, r: Rect) {
     fill(&p, r4(l.right(), r.top(), 1.0, r.height()), LN);
     if button(ui, r4(l.left() + 12.0, r.top() + 12.0, 206.0, 26.0), "Wróć", Some(Ic::Undo), St::Plain) { a.cmds.push(Cmd::Back) }
     tc(&p, r4(l.left(), r.top() + 42.0, 230.0, 20.0), "albo klawisz Esc", DIM, 11.0);
-    for (i, (ico, n)) in [(Ic::Gear, "Widok"), (Ic::Treemap, "Treemapa"), (Ic::Scan, "Skanowanie"), (Ic::Trash, "Usuwanie"), (Ic::Agent, "Agenci")].iter().enumerate() {
+    for (i, (ico, n)) in [(Ic::Gear, "Widok"), (Ic::Treemap, "Treemapa"), (Ic::Scan, "Skanowanie"), (Ic::Trash, "Usuwanie"), (Ic::Agent, "Agenci"), (Ic::Refresh, "Aktualizacje")].iter().enumerate() {
         let c = r4(l.left() + 8.0, r.top() + 72.0 + i as f32 * 28.0, 214.0, 26.0);
         let re = ui.interact(c, ui.scope_id().with(("st", i)), Sense::click());
         re.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, *n));
@@ -969,6 +969,24 @@ fn settings(a: &mut App, ui: &Ui, r: Rect) {
             y += 46.0;
             if a.s.protect.is_empty() { t(&p, x, y, "Brak. Prawy przycisk na folderze, potem Chroń przed usunięciem.", DIM, 12.0); }
             for f in a.s.protect.clone() { t(&p, x + 24.0, y, &f, TX, 12.0); if cross(ui, x + 6.0, y, &f) { a.s.protect.retain(|q| *q != f) } y += 22.0 }
+        }
+        5 => {
+            use crate::update::{self, State::*};
+            tb(&p, x, y, &format!("pixtree {}", update::version(update::current())), WH, 13.0);
+            y += 26.0;
+            if let Some(i) = opt(ui, &mut y, "Sprawdzaj przy starcie", "Tylko sprawdza. Instalacja zawsze po Twoim kliknięciu", &["tak", "nie"], !a.s.update_check as usize) { a.s.update_check = i == 0 }
+            y += 16.0;
+            let (text, color, next) = match &a.upd {
+                Idle => ("Nowe wersje przychodzą z GitHuba.".to_string(), DIM, Some(("Sprawdź teraz", Cmd::CheckUpdate))),
+                Checking => ("Sprawdzam…".into(), DIM, None),
+                Latest => ("Masz najnowszą wersję.".into(), TX, Some(("Sprawdź ponownie", Cmd::CheckUpdate))),
+                Found(n) => (format!("Jest nowa wersja {}.", update::version(n.build)), WH, Some(("Pobierz i zainstaluj", Cmd::InstallUpdate))),
+                Installing(n) => (format!("Pobieram {}…", update::version(*n)), WH, None),
+                Ready(n) => (format!("Wersja {} jest zainstalowana. Zadziała po ponownym uruchomieniu.", update::version(*n)), WH, Some(("Uruchom ponownie", Cmd::Restart))),
+                Failed(e) => (e.clone(), HIT, Some(("Sprawdź ponownie", Cmd::CheckUpdate))),
+            };
+            tm(&p, x, y, &text, color, 12.0, e - x);
+            if let Some((l, c)) = next { if button(ui, r4(x, y + 18.0, 180.0, 28.0), l, None, St::Primary) { a.cmds.push(c) } }
         }
         _ => {
             use px_agent::Access::*;

@@ -10,6 +10,7 @@ mod pages;
 mod pane;
 mod rows;
 mod script;
+mod update;
 
 use app::*;
 use eframe::egui::{self, pos2, vec2, CursorIcon, Margin, Rect, ResizeDirection, Sense, TextEdit, Ui, ViewportBuilder, ViewportCommand};
@@ -48,7 +49,7 @@ fn icon() -> egui::IconData {
 impl eframe::App for App {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         if let Some(mut s) = self.script.take() {
-            s.busy = self.boot.is_some() || self.deleting || self.disks.iter().any(|d| d.job.is_some()) || self.dupjob.is_some() || self.bench.is_some() || self.exec.as_ref().is_some_and(|e| e.report.is_none());
+            s.busy = self.boot.is_some() || self.deleting || self.disks.iter().any(|d| d.job.is_some()) || self.dupjob.is_some() || self.bench.is_some() || matches!(self.upd, update::State::Checking | update::State::Installing(_)) || self.exec.as_ref().is_some_and(|e| e.report.is_none());
             s.input(ctx, raw);
             self.script = Some(s);
         }
@@ -125,6 +126,14 @@ fn title_bar(a: &mut App, ui: &Ui, r: Rect) {
         else if open && re.clicked() { a.menu = None }
         else if show { let mut m = menu::Menu::new(pos2(b.left(), TITLE), menu::top_items(a, i)); m.top = Some(i); a.menu = Some(m) }
         x = b.right();
+    }
+    if matches!(a.upd, update::State::Found(_) | update::State::Ready(_)) {
+        let (l, b) = ("● Nowa wersja", r4(x + 8.0, 3.0, w("● Nowa wersja", 12.0) + 16.0, 24.0));
+        let re = ui.interact(b, ui.scope_id().with("upd"), Sense::click());
+        re.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, l));
+        if re.hovered() { p.rect_filled(b, 3.0, SELB); }
+        t(p, b.left() + 8.0, cy, l, AD, 12.0);
+        if re.clicked() { a.cmds.push(Cmd::Updates) }
     }
     for (i, n) in ["Zamknij", "Maksymalizuj", "Minimalizuj"].iter().enumerate() {
         let b = r4(r.right() - 38.0 * (i as f32 + 1.0) - 4.0, 0.0, 38.0, TITLE);

@@ -1,0 +1,23 @@
+# Każde wysłanie zmian na main buduje nową wersję, którą pixtree pobiera z "Aktualizacje".
+name: wydanie
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # numer wersji to liczba commitów
+      - run: rustup default stable
+      - run: cargo build --release --locked
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="0.1.$(git rev-list --count HEAD)"
+          gh release create "v$v" target/release/pixtree.exe target/release/pixtree-cli.exe --target "$GITHUB_SHA" --title "pixtree $v" --notes "$(git log -1 --format=%B)"

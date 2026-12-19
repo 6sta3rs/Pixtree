@@ -1,5 +1,5 @@
 //! Stan programu, praca w tle i polecenia. Rysowanie jest w pozostałych modułach.
-use crate::{kit, layout::Lay, map::MapState, menu::Menu, rows::*};
+use crate::{kit, update, layout::Lay, map::MapState, menu::Menu, rows::*};
 use eframe::egui::{self, Context, Pos2, Rect};
 use px_core::{fmt_size, inside, plural, Id, Tree, ROOT};
 use px_plan::{Kind, Op, Plan};
@@ -29,10 +29,11 @@ pub struct Settings {
     #[allow(clippy::type_complexity)]
     pub guard: Vec<((String, u64, u32), Vec<(String, u64, u32)>)>,
     pub bench: HashMap<String, Vec<BenchResult>>, pub known: Vec<String>, pub size: (f32, f32),
+    pub update_check: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
-        Settings { dense: 0, plan_pos: 3, plan_open: true, tri: false, soft: false, new_disk: 0, map_start: 0, map_open: false, map_h: 0.42, map_plan: false, cols: HashMap::new(), scan: 0, del_key: 0, hash: true, permanent: false, protect: vec![], rules: vec![], folders: vec![], shown: vec![], lay: None, guard: vec![], bench: HashMap::new(), known: vec![], size: (1440.0, 900.0) }
+        Settings { dense: 0, plan_pos: 3, plan_open: true, tri: false, soft: false, new_disk: 0, map_start: 0, map_open: false, map_h: 0.42, map_plan: false, cols: HashMap::new(), scan: 0, del_key: 0, hash: true, permanent: false, protect: vec![], rules: vec![], folders: vec![], shown: vec![], lay: None, guard: vec![], bench: HashMap::new(), known: vec![], size: (1440.0, 900.0), update_check: true }
     }
 }
 impl Settings {
@@ -90,6 +91,9 @@ pub enum Msg {
     Undone(u64, u64, Vec<(u8, Id)>, Result<(), String>),
     Admin(Result<(), String>),
     Issues(u64, Vec<px_plan::Issue>),
+    /// (sprawdzenie ciche, przy starcie; wynik)
+    Update(bool, Result<Option<update::Release>, String>),
+    Installed(u32, Result<(), String>),
 }
 pub enum Und { Plan(Plan), History(u64, Vec<(u8, Id)>) }
 pub struct Toast { pub title: String, pub text: String, pub btn: Option<(String, Cmd)>, pub until: Instant, pub err: bool }
@@ -106,6 +110,7 @@ pub enum Cmd {
     PlanTo(Kind, String), PlanDrop(String), PlanDel, PlanRemove, Rename, NewDir(Option<Key>), Undo, PlanClear, PlanCheck, Junk, Execute, Retry, SkipFailed, HistUndo(u64),
     Map, MapFull, MapZoom(u8, Id), MapUp, Reveal(Key), Dense(u8), PlanPanel, Agents, Bench(Vec<String>, bool), BenchStop, Search(String), SelectHits, ClearSel,
     Accept(String, Vec<usize>), Reject(String), Block(String), PauseAgents, DupScan, DupSelect, DragTo(Vec<Key>, Key), SetDisk(usize, String), UnknownOp,
+    Updates, CheckUpdate, InstallUpdate, Restart,
 }
 
 pub struct App {
@@ -119,6 +124,7 @@ pub struct App {
     pub start_sel: HashSet<String>, pub start_mode: u8, pub hist: Vec<px_plan::Entry>, pub scroll: HashMap<&'static str, f32>, pub table_none: Vec<(String, u64)>, pub map_full: bool, pub settings_tab: u8, pub hold: f32,
     pub tx: mpsc::Sender<Msg>, rx: mpsc::Receiver<Msg>, pub ctx: Context, drives_at: Instant, drives_busy: bool, pub admin: bool, pub script: Option<crate::script::Script>, pub fs_seen: bool,
     /// rośnie przy każdej podmianie drzewa: stare numery węzłów przestają wtedy być ważne
+    pub upd: update::State,
     epoch: u64, pub deleting: bool, pub boot: Option<Vec<String>>, held: Vec<Key>, cache: RefCell<Cache>,
 }
 /// Policzone raz, a nie w każdej klatce: wybrane wiersze z sumami i powody ochrony.
@@ -157,7 +163,7 @@ impl App {
             drag: None, hover: None, edit: None, undo: vec![], agents_open: false, props: vec![], alog: vec![], acfg: px_agent::config(), picks: HashMap::new(), polled: Instant::now(),
             exec: None, bench: None, bquick: true, dups: None, dupjob: None, dupsel: HashSet::new(), types: None, types_job: None,
             start_sel: HashSet::new(), start_mode: 0, hist: vec![], scroll: HashMap::new(), table_none: vec![], map_full: false, settings_tab: 0, hold: 0.0,
-            tx, rx, ctx: cc.egui_ctx.clone(), drives_at: Instant::now(), drives_busy: false, admin: px_scan::is_admin(), script, fs_seen: false, epoch: 0, deleting: false, boot: None, held: vec![], cache: Default::default(), s,
+            tx, rx, ctx: cc.egui_ctx.clone(), drives_at: Instant::now(), drives_busy: false, admin: px_scan::is_admin(), script, fs_seen: false, upd: Default::default(), epoch: 0, deleting: false, boot: None, held: vec![], cache: Default::default(), s,
         };
         a.boot = Some(args);
         px_plan::set_protected(a.s.protect.clone());
@@ -165,7 +171,15 @@ impl App {
         if a.s.map_start == 0 { a.s.map_open = false }
         // uśpiony dysk budzi się nawet 10 s, a okno ma być od razu
         a.refresh_drives();
+        update::cleanup();
+        if a.s.update_check && a.script.is_none() { a.check_update(true) }
         a
+    }
+    fn check_update(&mut self, quiet: bool) {
+        use update::State::*;
+        if matches!(self.upd, Checking | Installing(_) | Ready(_)) { return }
+        self.upd = Checking;
+        self.bg(move || Msg::Update(quiet, update::check()));
     }
     /// Pierwsza lista dysków: wraca układ z poprzedniego razu albo rusza skan z argumentów.
     fn restore(&mut self, args: Vec<String>) {
@@ -545,6 +559,16 @@ impl App {
                 }
             }
             Msg::Note(t, e) => self.note(&t, "", e),
+            Msg::Update(quiet, r) => self.upd = match r {
+                Ok(Some(n)) => {
+                    if quiet && self.toast.is_none() { self.toast = Some(Toast { title: format!("Jest nowa wersja {}", update::version(n.build)), text: String::new(), btn: Some(("Zobacz".into(), Cmd::Updates)), until: Instant::now() + std::time::Duration::from_secs(15), err: false }) }
+                    update::State::Found(n)
+                }
+                Ok(None) => update::State::Latest,
+                // bez sieci przy starcie nie ma o czym mówić
+                Err(e) => if quiet { update::State::Idle } else { update::State::Failed(e) },
+            },
+            Msg::Installed(n, r) => self.upd = match r { Ok(()) => update::State::Ready(n), Err(e) => update::State::Failed(e) },
             Msg::Undone(epoch, id, ids, r) => {
                 if !self.query.is_empty() { self.qwhen = Some(Instant::now()) }
                 self.deleting = false;
@@ -693,6 +717,17 @@ impl App {
             Cmd::LoadSnap(d) => { self.show(d); self.page = Page::Tree; self.load_snap(d) }
             Cmd::Quit => self.ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             Cmd::Refresh => self.refresh_drives(),
+            Cmd::Updates => { self.settings_tab = 5; self.run(Cmd::Page(Page::Settings)) }
+            Cmd::CheckUpdate => { self.run(Cmd::Updates); self.check_update(false) }
+            Cmd::InstallUpdate => match std::mem::take(&mut self.upd) {
+                update::State::Found(n) => { self.upd = update::State::Installing(n.build); self.bg(move || Msg::Installed(n.build, update::dir().and_then(|d| update::install(&n, &d)))) }
+                x => self.upd = x,
+            },
+            Cmd::Restart => {
+                if self.deleting || self.exec.as_ref().is_some_and(|e| e.report.is_none()) { return self.note("Jeszcze pracuję na plikach", "Uruchom ponownie, gdy skończę.", true) }
+                self.s.save();
+                match update::restart() { Ok(()) => self.ctx.send_viewport_cmd(egui::ViewportCommand::Close), Err(e) => self.note("Aktualizacja", &e, true) }
+            }
             Cmd::Toggle(d) => { if self.shown().contains(&d) { self.hide(d) } else { self.show(d); self.page = Page::Tree; self.need(d) } }
             Cmd::Only(d) => { if self.solo.is_some_and(|s| s != d) { self.solo = None } if !self.shown().contains(&d) { self.lay = Some(Lay::Leaf(d)); self.view(d).open.insert((d, RKey::Real(ROOT))); self.need(d) } self.focus = d; if self.page == Page::Start { self.page = Page::Tree } }
             Cmd::Columns => {
