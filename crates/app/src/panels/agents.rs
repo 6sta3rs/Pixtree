@@ -226,7 +226,7 @@ pub fn agents(a: &mut App, ui: &Ui, area: Rect) {
                 Some(Ic::Gear),
                 St::Plain,
             ) {
-                a.settings_tab = 4;
+                a.settings_tab = 5;
                 a.cmds.push(Cmd::Page(Page::Settings))
             }
         },

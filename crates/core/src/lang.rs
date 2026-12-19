@@ -26,6 +26,11 @@ fn use_english(choice: u8, system_language: u16) -> bool {
     }
 }
 
+/// Czy „systemowy” daje angielski, niezależnie od tego, co jest wybrane teraz.
+pub fn system_english() -> bool {
+    // SAFETY: a parameterless Windows call that only reads the user's settings.
+    use_english(SYSTEM, unsafe { GetUserDefaultUILanguage() })
+}
 pub fn set(choice: u8) {
     // SAFETY: a parameterless Windows call that only reads the user's settings.
     let system = unsafe { GetUserDefaultUILanguage() };

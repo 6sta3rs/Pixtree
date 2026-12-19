@@ -6,19 +6,6 @@ use eframe::egui::{self, Painter, Sense, Ui};
 
 pub(super) fn tab(a: &mut App, ui: &Ui, p: &Painter, x: f32, e: f32, mut y: f32) {
     let opt = options(p, x, e);
-    if let Some(i) = opt(
-        ui,
-        &mut y,
-        "Język / Language",
-        tr!(
-            "Systemowy: język Windows, a gdy to nie polski, angielski",
-            "System: Polish if Windows is Polish, otherwise English"
-        ),
-        &[tr!("systemowy", "system"), "Polski", "English"],
-        a.s.lang as usize,
-    ) {
-        a.set_lang(i as u8)
-    }
     y += 16.0;
     tb(p, x, y, tr!("Rozmiar listy", "List size"), WH, 13.0);
     y += 18.0;

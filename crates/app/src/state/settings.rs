@@ -9,6 +9,10 @@ use std::collections::HashMap;
 pub struct Settings {
     /// 0 język Windows, 1 polski, 2 angielski (czyta to też pixtree-cli)
     pub lang: u8,
+    /// język odpowiedzi AI: 0 jak program, 1 polski, 2 angielski
+    pub ai_lang: u8,
+    /// nazwy proponowane przez AI: 0 jak program, 1 polskie, 2 angielskie, 3 bez zmian
+    pub ai_names: u8,
     pub dense: u8,
     pub plan_pos: u8,
     pub plan_open: bool,
@@ -44,6 +48,8 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             lang: 0,
+            ai_lang: 0,
+            ai_names: 3,
             dense: 0,
             plan_pos: 3,
             plan_open: true,

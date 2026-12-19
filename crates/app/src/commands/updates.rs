@@ -13,7 +13,7 @@ impl App {
         self.bg(move || Msg::Update(quiet, update::check()));
     }
     pub(crate) fn show_updates(&mut self) {
-        self.settings_tab = 5;
+        self.settings_tab = 6;
         self.run(Cmd::Page(Page::Settings))
     }
     pub(crate) fn check_update_now(&mut self) {

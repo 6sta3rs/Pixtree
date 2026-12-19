@@ -1,6 +1,7 @@
 //! Ustawienia: lista zakładek po lewej i wspólny wiersz z przełącznikiem.
 mod agents;
 mod deleting;
+mod lang;
 mod scanning;
 mod treemap;
 mod updates;
@@ -21,10 +22,11 @@ pub(super) fn settings(a: &mut App, ui: &Ui, r: Rect) {
     tc(&p, r4(l.left(), r.top() + 42.0, 230.0, 20.0), tr!("albo klawisz Esc", "or press Esc"), DIM, 11.0);
     for (i, (ico, n)) in [
         (Ic::Gear, tr!("Widok", "View")),
+        (Ic::Flag, tr!("Język", "Language")),
         (Ic::Treemap, tr!("Treemapa", "Treemap")),
         (Ic::Scan, tr!("Skanowanie", "Scanning")),
         (Ic::Trash, tr!("Usuwanie", "Deleting")),
-        (Ic::Agent, tr!("Agenci", "Agents")),
+        (Ic::Agent, tr!("AI i agenci", "AI and agents")),
         (Ic::Refresh, tr!("Aktualizacje", "Updates")),
     ]
     .iter()
@@ -48,10 +50,11 @@ pub(super) fn settings(a: &mut App, ui: &Ui, r: Rect) {
     let y = r.top() + 24.0;
     match a.settings_tab {
         0 => view::tab(a, ui, &p, x, e, y),
-        1 => treemap::tab(a, ui, &p, x, e, y),
-        2 => scanning::tab(a, ui, &p, x, e, y),
-        3 => deleting::tab(a, ui, &p, x, e, y),
-        5 => updates::tab(a, ui, &p, x, e, y),
+        1 => lang::tab(a, ui, &p, x, e, y),
+        2 => treemap::tab(a, ui, &p, x, e, y),
+        3 => scanning::tab(a, ui, &p, x, e, y),
+        4 => deleting::tab(a, ui, &p, x, e, y),
+        6 => updates::tab(a, ui, &p, x, e, y),
         _ => agents::tab(a, ui, &p, x, e, y),
     }
 }
