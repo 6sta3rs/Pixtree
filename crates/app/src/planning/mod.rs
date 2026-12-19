@@ -5,3 +5,5 @@ mod junk;
 pub mod library;
 
 pub use edit::retarget;
+#[cfg(test)]
+mod library_tests;

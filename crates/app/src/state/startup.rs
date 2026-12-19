@@ -1,7 +1,6 @@
 //! Start programu: pusty stan i powrót układu z poprzedniego razu.
 use crate::state::*;
 use crate::system::update;
-use px_plan::Plan;
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc;
 use std::time::Instant;
@@ -11,6 +10,7 @@ impl App {
         fonts(&cc.egui_ctx);
         let s = Settings::load();
         let (tx, rx) = mpsc::channel();
+        let lib = crate::planning::library::Library::load();
         let mut a = App {
             saved_json: serde_json::to_string(&s).unwrap_or_default(),
             disks: vec![],
@@ -19,8 +19,8 @@ impl App {
             focus: 0,
             lay: None,
             solo: None,
-            plan: Plan::load(&plan_file()).unwrap_or_default(),
-            lib: crate::planning::library::Library::load(),
+            plan: lib.startup(&plan_file()),
+            lib,
             plans_open: false,
             plan_name: None,
             import: None,
@@ -97,8 +97,10 @@ impl App {
         };
         a.boot = Some(args);
         px_plan::set_protected(a.s.protect.clone());
-        // plan sprzed listy planów trafia na nią jako „Mój plan”
-        if a.lib.current().is_none() && !a.plan.ops.is_empty() {
+        // plan sprzed listy planów trafia na nią jako „Mój plan”; po przerwanym wykonaniu kopia na liście
+        // dostaje to, co zostało w plan.filemap
+        let listed = a.lib.current().is_some();
+        if (!listed && !a.plan.ops.is_empty()) || (listed && !a.lib.in_sync(&a.plan, &plan_file())) {
             a.save_plan()
         }
         a.lib.refresh();

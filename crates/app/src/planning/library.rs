@@ -35,12 +35,55 @@ pub fn file(id: &str) -> PathBuf {
 
 impl Library {
     pub fn load() -> Self {
-        std::fs::read(index()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+        let Ok(b) = std::fs::read(index()) else { return Self::default() };
+        serde_json::from_slice(&b).unwrap_or_else(|_| {
+            // uszkodzona lista zostaje obok do ręcznego odzyskania; pliki planów w plany\ są nietknięte
+            let _ = std::fs::copy(index(), index().with_extension("json.bad"));
+            Self::default()
+        })
     }
     pub fn save(&self) -> Result<(), String> {
         let _ = std::fs::create_dir_all(px_core::data_dir().join("plany"));
         let j = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
-        std::fs::write(index(), j).map_err(|e| e.to_string())
+        // przez plik tymczasowy: przerwany zapis nie zostawia połowy listy
+        let tmp = index().with_extension("json.tmp");
+        std::fs::write(&tmp, j).and_then(|_| std::fs::rename(&tmp, index())).map_err(|e| e.to_string())
+    }
+    /// Zapisuje otwarty plan do `main` (plan.filemap) i do jego kopii na liście.
+    /// Plan bez wpisu dostaje go (z nazwą `name`) przy pierwszej zmianie.
+    pub fn store(&mut self, plan: &Plan, main: &Path, name: &str, now: u64) -> Result<(), String> {
+        if self.current().is_none() {
+            self.active = (!plan.ops.is_empty()).then(|| self.add(name, now))
+        }
+        let mut r = plan.save(main);
+        if let Some(id) = self.active.clone() {
+            r = r.and(plan.save(&file(&id)));
+            if let Some(e) = self.get_mut(&id) {
+                e.when = now;
+                e.ops = plan.ops.len();
+                e.route = route(plan)
+            }
+            r = r.and(self.save())
+        }
+        r
+    }
+    /// Plan na start programu. plan.filemap jest ważniejszy (po przerwanym wykonaniu ma już tylko resztę planu);
+    /// gdy go brak albo jest uszkodzony, wraca kopia otwartego planu z listy.
+    pub fn startup(&self, main: &Path) -> Plan {
+        let copy = || Plan::load(&file(&self.current()?.id)).ok();
+        Plan::load(main).ok().or_else(copy).unwrap_or_default()
+    }
+    /// Czy plan.filemap i kopia otwartego planu na liście mają to samo co `plan`.
+    pub fn in_sync(&self, plan: &Plan, main: &Path) -> bool {
+        let same = |p: &Path| Plan::load(p).ok().as_ref() == Some(plan);
+        same(main) && self.current().is_none_or(|e| same(&file(&e.id)))
+    }
+    /// Usuwa plan z listy razem z jego plikiem. Otwarty plan trzeba najpierw zamknąć.
+    pub fn remove(&mut self, id: &str) {
+        if self.get(id).is_some() && self.active.as_deref() != Some(id) {
+            let _ = std::fs::remove_file(file(id));
+            self.list.retain(|e| e.id != id)
+        }
     }
     pub fn get(&self, id: &str) -> Option<&Entry> {
         self.list.iter().find(|e| e.id == id)
@@ -92,58 +135,43 @@ pub fn route(p: &Plan) -> String {
         format!("{f} → {}", to.join(", "))
     }
 }
-/// Numery operacji, których źródła już nie ma na dysku, a nie powstaje ono wcześniej w tym samym planie.
+/// Numery operacji, których źródła nie będzie w chwili wykonania: nie ma go na dysku
+/// i nie zrobi go wcześniejsza, wykonalna operacja tego samego planu.
 pub fn missing(p: &Plan, exists: impl Fn(&str) -> bool) -> Vec<usize> {
-    let mut made: Vec<&str> = vec![];
+    // (cel, źródło) wcześniejszych operacji; nowy folder nie ma źródła
+    let mut made: Vec<(&str, Option<&str>)> = vec![];
     let mut out = vec![];
     for (i, o) in p.ops.iter().enumerate() {
         if o.kind == Kind::NewDir {
-            made.push(&o.src);
-            continue;
-        }
-        if !exists(&o.src) && !made.iter().any(|m| inside(&o.src, m)) {
+            made.push((&o.src, None))
+        } else if !there(&o.src, &made, &exists) {
+            // jej celu też nie będzie, więc dalsze operacje na nim również odpadają
             out.push(i)
-        }
-        if !o.dst.is_empty() {
-            made.push(&o.dst)
+        } else if !o.dst.is_empty() {
+            made.push((&o.dst, Some(&o.src)))
         }
     }
     out
 }
+/// Czy `path` będzie istnieć: jest na dysku albo trafi tam z istniejącego źródła wcześniejszej operacji.
+fn there(path: &str, made: &[(&str, Option<&str>)], exists: &impl Fn(&str) -> bool) -> bool {
+    if exists(path) {
+        return true;
+    }
+    // ostatnia operacja, w której celu leży ścieżka
+    let Some(at) = made.iter().rposition(|m| inside(path, m.0)) else { return false };
+    let cut = |s: &str| s.replace('/', "\\").trim_end_matches('\\').to_string();
+    match made[at] {
+        // sam nowy folder powstanie; plik w nim musiałaby tam przenieść inna operacja
+        (dir, None) => px_core::norm(path) == px_core::norm(dir),
+        // "D:\\x\\a\\f" po `move C:\\a -> D:\\x\\a` to dziś "C:\\a\\f"
+        (dst, Some(src)) => match cut(path).get(cut(dst).len()..) {
+            Some(rest) => there(&format!("{}{rest}", cut(src)), &made[..at], exists),
+            None => false,
+        },
+    }
+}
 /// Nazwa planu z nazwy pliku: "pixtree-plan-C-na-D.filemap" -> "pixtree-plan-C-na-D".
 pub fn name_of(p: &Path) -> String {
     p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "Plan".into())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use px_plan::Op;
-    fn op(kind: Kind, src: &str, dst: &str) -> Op {
-        Op { kind, src: src.into(), dst: dst.into(), task: String::new() }
-    }
-    #[test]
-    fn missing_skips_what_the_plan_makes_itself() {
-        let p = Plan {
-            ops: vec![
-                op(Kind::Move, "C:\\a", "D:\\x\\a"),
-                op(Kind::Rename, "D:\\x\\a", "D:\\x\\b"),
-                op(Kind::Delete, "C:\\gone", ""),
-                op(Kind::NewDir, "D:\\n", ""),
-                op(Kind::Move, "D:\\n\\f", "D:\\m"),
-            ],
-            tasks: vec![],
-        };
-        assert_eq!(missing(&p, |s| s == "C:\\a"), vec![2]);
-        assert_eq!(route(&Plan { ops: p.ops[..1].to_vec(), tasks: vec![] }), "C: → D:");
-        assert_eq!(route(&Plan { ops: p.ops[2..3].to_vec(), tasks: vec![] }), "C:");
-    }
-    #[test]
-    fn new_plans_get_different_flags() {
-        let mut l = Library::default();
-        let a = l.add("A", 1);
-        let b = l.add("B", 1);
-        assert_ne!(a, b);
-        assert_ne!(l.get(&a).unwrap().color, l.get(&b).unwrap().color);
-    }
 }

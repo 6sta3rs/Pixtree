@@ -29,9 +29,15 @@ impl App {
                 }
             }
             PlanCmd::Open(id) => {
-                let p = Plan::load(&file(&id)).unwrap_or_default();
-                if self.switch_plan(Some(id), p) {
-                    self.plans_open = false
+                // nieczytelnego planu nie otwieram jako pustego: pierwszy zapis skasowałby jego plik
+                match Plan::load(&file(&id)) {
+                    Ok(p) if self.lib.get(&id).is_some() => {
+                        if self.switch_plan(Some(id), p) {
+                            self.plans_open = false
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(e) => self.note(tr!("Nie otworzyłem planu", "Could not open the plan"), &e, true),
                 }
             }
             PlanCmd::Close => {
@@ -57,8 +63,7 @@ impl App {
                 if self.lib.active.as_deref() == Some(id.as_str()) && !self.switch_plan(None, Plan::default()) {
                     return;
                 }
-                let _ = std::fs::remove_file(file(&id));
-                self.lib.list.retain(|e| e.id != id);
+                self.lib.remove(&id);
                 self.store_lib()
             }
             PlanCmd::Color(id, c) => {
@@ -106,6 +111,10 @@ impl App {
     }
     fn import_plan(&mut self, name: &str, p: Plan) {
         let c = p.ops.len() as u64;
+        // w trakcie wykonywania planu nic nie dodaję: wpis bez pliku zostałby na liście
+        if self.working() {
+            return;
+        }
         let id = self.lib.add(name, crate::widgets::now());
         if self.switch_plan(Some(id), p) {
             self.note(
