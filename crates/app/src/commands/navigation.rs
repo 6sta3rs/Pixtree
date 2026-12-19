@@ -72,10 +72,22 @@ impl App {
         self.focus = ST_R;
     }
     /// Pokazuje dyski z planu i rozwija ich drzewa aż do zmienianych folderów.
-    /// Zwraca false, gdy żadnego miejsca z planu nie ma jeszcze w skanach.
+    /// Zwraca false, gdy skany dysków z planu nie są jeszcze wczytane.
     pub(crate) fn show_plan(&mut self) -> bool {
+        // czekamy na skany wszystkich dysków z planu (przy starcie wczytują się po kolei)
+        let roots = self.roots();
+        let waiting = self.plan.ops.iter().flat_map(|o| [&o.src, &o.dst]).filter(|p| !p.is_empty()).any(|p| {
+            crate::model::disk_of(&roots, p)
+                .is_some_and(|d| self.trees[d].is_none() && (self.disks[d].snap || self.disks[d].job.is_some()))
+        });
+        if waiting {
+            return false;
+        }
         let cx = self.cx();
-        let mut at: Vec<Key> = self.plan.ops.iter().filter_map(|o| cx.at(&o.src)).collect();
+        let srcs: Vec<&str> = self.plan.ops.iter().map(|o| o.src.as_str()).filter(|s| !s.is_empty()).collect();
+        // to, co leży w środku innej operacji (np. target w przenoszonym projekcie), zostaje zwinięte
+        let top = |s: &str| !srcs.iter().any(|o| *o != s && px_core::inside(s, o));
+        let mut at: Vec<Key> = srcs.iter().filter(|s| top(s)).filter_map(|s| cx.at(s)).collect();
         at.extend(self.ov.virt.iter().filter(|(_, v)| v.op.is_some()).map(|(h, v)| (v.disk, RKey::Virt(*h))));
         let mut open: Vec<Key> = vec![];
         for &k in &at {
