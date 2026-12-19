@@ -28,9 +28,9 @@ pub fn head(a: &mut App, ui: &Ui, r: Rect, area: Rect) {
         a.cmds.push(Cmd::MapFull)
     }
     ic(&p, Ic::Treemap, r.left() + 18.0, cy, WH, 1.0);
-    tb(&p, r.left() + 33.0, cy, "Treemapa", WH, 12.0);
-    t(&p, r.left() + 123.0, cy, "kolor:", DIM, 12.0);
-    let (s, mut x) = seg(ui, r.left() + 176.0, cy, &["typ pliku", "plan"], a.s.map_plan as usize);
+    tb(&p, r.left() + 33.0, cy, tr!("Treemapa", "Treemap"), WH, 12.0);
+    t(&p, r.left() + 123.0, cy, tr!("kolor:", "color:"), DIM, 12.0);
+    let (s, mut x) = seg(ui, r.left() + 176.0, cy, &[tr!("typ pliku", "file type"), "plan"], a.s.map_plan as usize);
     if let Some(i) = s {
         a.s.map_plan = i == 1
     }
@@ -38,8 +38,9 @@ pub fn head(a: &mut App, ui: &Ui, r: Rect, area: Rect) {
     if let Some(Some(t)) = a.trees.get(d as usize) {
         let root = a.disks[d as usize].map.root;
         if root != ROOT && (root as usize) < t.nodes.len() {
-            let l = format!(
+            let l = trf!(
                 "Wyżej: {}",
+                "Up: {}",
                 if t.get(root).parent == ROOT {
                     a.disks[d as usize].letter().into()
                 } else {
@@ -54,7 +55,10 @@ pub fn head(a: &mut App, ui: &Ui, r: Rect, area: Rect) {
         }
     }
     let mut rx = r.right() - 12.0;
-    for (l, c) in [("zamknij", Cmd::Map), (if a.map_full { "zmniejsz" } else { "cały ekran" }, Cmd::MapFull)] {
+    for (l, c) in [
+        (tr!("zamknij", "close"), Cmd::Map),
+        (if a.map_full { tr!("zmniejsz", "shrink") } else { tr!("cały ekran", "full screen") }, Cmd::MapFull),
+    ] {
         let b = r4(rx - w(l, 12.0) - 6.0, r.top(), w(l, 12.0) + 12.0, r.height());
         let re = ui.interact(b, ui.scope_id().with(l), Sense::click());
         re.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, l));
@@ -68,22 +72,22 @@ pub fn head(a: &mut App, ui: &Ui, r: Rect, area: Rect) {
         let mut v: Vec<_> =
             a.ov.targets
                 .iter()
-                .map(|&t| (panes::disk_color(a, Some(t)), format!("na {}", a.disks[t as usize].letter())))
+                .map(|&t| (panes::disk_color(a, Some(t)), trf!("na {}", "to {}", a.disks[t as usize].letter())))
                 .collect();
-        v.push((RM, "usuwane".into()));
-        v.push((STAY, "zostaje".into()));
+        v.push((RM, tr!("usuwane", "deleted").into()));
+        v.push((STAY, tr!("zostaje", "stays").into()));
         v
     } else {
         [
-            (Cat::Video, "wideo"),
-            (Cat::Image, "obrazy"),
-            (Cat::Audio, "dźwięk"),
-            (Cat::Data, "dane"),
-            (Cat::App, "programy"),
+            (Cat::Video, tr!("wideo", "video")),
+            (Cat::Image, tr!("obrazy", "images")),
+            (Cat::Audio, tr!("dźwięk", "audio")),
+            (Cat::Data, tr!("dane", "data")),
+            (Cat::App, tr!("programy", "apps")),
             (Cat::System, "system"),
-            (Cat::Code, "kod"),
-            (Cat::Archive, "archiwa"),
-            (Cat::Other, "inne"),
+            (Cat::Code, tr!("kod", "code")),
+            (Cat::Archive, tr!("archiwa", "archives")),
+            (Cat::Other, tr!("inne", "other")),
         ]
         .iter()
         .map(|(c, l)| (cat_color(*c), l.to_string()))

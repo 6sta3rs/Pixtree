@@ -1,13 +1,13 @@
 //! Zmiany w planie: zapis, cofanie, nowe cele.
 use crate::{model::*, state::*};
-use px_core::{inside, plural, ROOT};
+use px_core::{inside, ROOT};
 use px_plan::{Kind, Op, Plan};
 
 impl App {
     pub(crate) fn save_plan(&mut self) {
         self.dirty = true;
         if let Err(e) = self.plan.save(&plan_file()) {
-            self.note("Nie zapisałem planu", &e, true)
+            self.note(tr!("Nie zapisałem planu", "Could not save the plan"), &e, true)
         }
     }
     pub fn edit_plan(&mut self, f: impl FnOnce(&mut Plan) -> Result<(), String>) -> bool {
@@ -18,7 +18,7 @@ impl App {
         let old = self.plan.clone();
         if let Err(e) = f(&mut self.plan) {
             self.plan = old;
-            self.note("Tego nie da się dodać do planu", &e, true);
+            self.note(tr!("Tego nie da się dodać do planu", "This cannot be added to the plan"), &e, true);
             return false;
         }
         if old != self.plan {
@@ -56,7 +56,9 @@ impl App {
         let ok = self.edit_plan(|p| {
             for (a, b, virt) in list {
                 if inside(&dir, &a) {
-                    return Err("Folder nie może trafić do samego siebie.".into());
+                    return Err(
+                        tr!("Folder nie może trafić do samego siebie.", "A folder cannot go into itself.").into()
+                    );
                 }
                 if virt {
                     retarget(p, &a, &b)
@@ -70,8 +72,16 @@ impl App {
         });
         if ok && n > 0 {
             self.note(
-                &format!("W planie: {n} {} do {}", plural(n, "element", "elementy", "elementów"), tail(&dir, 40)),
-                "Pliki na dysku się nie ruszają, dopóki nie wykonasz planu.",
+                &trf!(
+                    "W planie: {n} {} do {}",
+                    "In plan: {n} {} to {}",
+                    trn!(n, "element", "elementy", "elementów"; "item", "items"),
+                    tail(&dir, 40)
+                ),
+                tr!(
+                    "Pliki na dysku się nie ruszają, dopóki nie wykonasz planu.",
+                    "Files on disk don't move until you run the plan."
+                ),
                 false,
             )
         }

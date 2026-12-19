@@ -64,7 +64,7 @@ impl App {
             }
             Err(e) => {
                 if !job.as_ref().is_some_and(|j| j.p.cancel.load(Relaxed)) {
-                    self.note("Test dysku się nie udał", &e, true)
+                    self.note(tr!("Test dysku się nie udał", "The drive test failed"), &e, true)
                 }
             }
         }

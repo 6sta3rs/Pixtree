@@ -3,18 +3,25 @@ use super::*;
 use crate::cards;
 use crate::{menu, panes};
 use eframe::egui::{self, epaint::Mesh, vec2, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Ui};
-use px_core::{fmt_num, fmt_size, plural, Id, ROOT};
+use px_core::{fmt_num, fmt_size, Id, ROOT};
 use px_plan::Kind;
 use std::sync::Arc;
 
 pub fn draw(a: &mut App, ui: &Ui, r: Rect, d: u8) {
     let p = ui.painter().with_clip_rect(r);
     let Some(tr) = a.trees[d as usize].clone() else {
-        t(&p, r.left() + 16.0, r.top() + 24.0, "Brak skanu tego dysku.", DIM, 12.0);
+        t(&p, r.left() + 16.0, r.top() + 24.0, tr!("Brak skanu tego dysku.", "This drive has no scan."), DIM, 12.0);
         return;
     };
     if a.disks[d as usize].job.as_ref().is_some_and(|j| !j.load) {
-        t(&p, r.left() + 16.0, r.top() + 24.0, "Mapa pojawi się po skanie.", DIM, 12.0);
+        t(
+            &p,
+            r.left() + 16.0,
+            r.top() + 24.0,
+            tr!("Mapa pojawi się po skanie.", "The map appears after the scan."),
+            DIM,
+            12.0,
+        );
         return;
     }
     let mut m = std::mem::take(&mut a.disks[d as usize].map);
@@ -93,7 +100,7 @@ pub fn draw(a: &mut App, ui: &Ui, r: Rect, d: u8) {
             let q = rect(x);
             p.rect(q, 0.0, BG, Stroke::new(1.0, GD), StrokeKind::Inside);
             if x.r.w > 60.0 && x.r.h > 30.0 {
-                t(&p, q.left() + 6.0, q.top() + 10.0, "usunięte", DIM, 11.0);
+                t(&p, q.left() + 6.0, q.top() + 10.0, tr!("usunięte", "deleted"), DIM, 11.0);
                 t(&p, q.left() + 6.0, q.top() + 24.0, &fmt_size(tr.get(x.id).size), DIM, 11.0);
             }
         }
@@ -246,28 +253,36 @@ pub fn draw(a: &mut App, ui: &Ui, r: Rect, d: u8) {
         a.hover = Some((d, RKey::Real(x.id)));
         let n = tr.get(x.id);
         let path = tr.path(x.id);
-        let mut l = vec![cards::Line("gdzie", path.rsplit_once('\\').map_or(String::new(), |v| v.0.to_string()), DIM)];
+        let mut l = vec![cards::Line(
+            tr!("gdzie", "where"),
+            path.rsplit_once('\\').map_or(String::new(), |v| v.0.to_string()),
+            DIM,
+        )];
         if x.rest {
-            l.push(cards::Line("", "drobne pliki tego folderu".into(), TX))
+            l.push(cards::Line("", tr!("drobne pliki tego folderu", "small files of this folder").into(), TX))
         } else if n.is_dir() {
             l.push(cards::Line(
-                "pliki",
-                format!("{} {}", fmt_num(n.files as u64), plural(n.files as u64, "plik", "pliki", "plików")),
+                tr!("pliki", "files"),
+                format!(
+                    "{} {}",
+                    fmt_num(n.files as u64),
+                    trn!(n.files as u64, "plik", "pliki", "plików"; "file", "files")
+                ),
                 TX,
             ))
         }
         if let Some((i, _)) = a.ov.op_of(&tr, d, x.id) {
             match a.plan.ops[i].kind {
-                Kind::Delete => l.push(cards::Line("plan", "do usunięcia".into(), RM)),
+                Kind::Delete => l.push(cards::Line("plan", tr!("do usunięcia", "to be deleted").into(), RM)),
                 _ => {
                     if let Some(to) = a.cx().planned(d, x.id) {
-                        l.push(cards::Line("dokąd", to, panes::disk_color(a, a.ov.dst.get(&i).copied())))
+                        l.push(cards::Line(tr!("dokąd", "to"), to, panes::disk_color(a, a.ov.dst.get(&i).copied())))
                     }
                 }
             }
         }
         if let Some(w) = a.prot((d, RKey::Real(x.id))).filter(|_| x.id != ROOT) {
-            l.push(cards::Line("ochrona", w, HIT))
+            l.push(cards::Line(tr!("ochrona", "locked"), w, HIT))
         }
         cards::card(&ctx, q + vec2(16.0, 16.0), tr.name(x.id), &fmt_size(n.size), &l, EDGE2, 30.0);
     }

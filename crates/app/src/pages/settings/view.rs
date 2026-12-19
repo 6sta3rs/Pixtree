@@ -6,10 +6,31 @@ use eframe::egui::{self, Painter, Sense, Ui};
 
 pub(super) fn tab(a: &mut App, ui: &Ui, p: &Painter, x: f32, e: f32, mut y: f32) {
     let opt = options(p, x, e);
-    tb(p, x, y, "Rozmiar listy", WH, 13.0);
+    if let Some(i) = opt(
+        ui,
+        &mut y,
+        "Język / Language",
+        tr!(
+            "Systemowy: język Windows, a gdy to nie polski, angielski",
+            "System: Polish if Windows is Polish, otherwise English"
+        ),
+        &[tr!("systemowy", "system"), "Polski", "English"],
+        a.s.lang as usize,
+    ) {
+        a.set_lang(i as u8)
+    }
+    y += 16.0;
+    tb(p, x, y, tr!("Rozmiar listy", "List size"), WH, 13.0);
     y += 18.0;
     let cw = ((e - x - 32.0) / 3.0).min(368.0);
-    for (i, n) in ["gęsty, wiersz 19 px", "zwykły, wiersz 24 px", "duży, wiersz 28 px"].iter().enumerate() {
+    for (i, n) in [
+        tr!("gęsty, wiersz 19 px", "compact, 19 px rows"),
+        tr!("zwykły, wiersz 24 px", "normal, 24 px rows"),
+        tr!("duży, wiersz 28 px", "large, 28 px rows"),
+    ]
+    .iter()
+    .enumerate()
+    {
         let c = r4(x + i as f32 * (cw + 16.0), y, cw, 154.0);
         let re = ui.interact(c, ui.scope_id().with(("dn", i)), Sense::click());
         re.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, a.s.dense == i as u8, *n));
@@ -18,10 +39,16 @@ pub(super) fn tab(a: &mut App, ui: &Ui, p: &Painter, x: f32, e: f32, mut y: f32)
         t(p, c.left() + 12.0, c.top() + 17.0, n, if on { WH } else { DIM }, 11.0);
         let (h, f, sm, ind) = panes::preset(i as u8);
         for (j, (nm, pc, sz, col, d)) in [
-            ("Media", "35,3%", "21,5 GB", WH, 0.0),
-            ("AI-Video-Studio", "98,3%", "21,1 GB", MV, 1.0),
-            ("Czesci", "0,6%", "138,5 MB", MV, 1.0),
-            ("Projekty-wideo", "0,6%", "122,0 MB", WH, 1.0),
+            ("Media", px_core::fmt_dec("35.3%".into()), px_core::fmt_dec("21.5 GB".into()), WH, 0.0),
+            ("AI-Video-Studio", px_core::fmt_dec("98.3%".into()), px_core::fmt_dec("21.1 GB".into()), MV, 1.0),
+            (tr!("Czesci", "Parts"), px_core::fmt_dec("0.6%".into()), px_core::fmt_dec("138.5 MB".into()), MV, 1.0),
+            (
+                tr!("Projekty-wideo", "Video-projects"),
+                px_core::fmt_dec("0.6%".into()),
+                px_core::fmt_dec("122.0 MB".into()),
+                WH,
+                1.0,
+            ),
         ]
         .iter()
         .enumerate()
@@ -47,9 +74,18 @@ pub(super) fn tab(a: &mut App, ui: &Ui, p: &Painter, x: f32, e: f32, mut y: f32)
         }
     }
     y += 176.0;
-    tb(p, x, y, "Położenie panelu planu", WH, 13.0);
+    tb(p, x, y, tr!("Położenie panelu planu", "Plan panel position"), WH, 13.0);
     y += 16.0;
-    for (i, n) in ["lewy górny", "prawy górny", "lewy dolny", "prawy dolny", "przypięty z boku"].iter().enumerate() {
+    for (i, n) in [
+        tr!("lewy górny", "top left"),
+        tr!("prawy górny", "top right"),
+        tr!("lewy dolny", "bottom left"),
+        tr!("prawy dolny", "bottom right"),
+        tr!("przypięty z boku", "docked to the side"),
+    ]
+    .iter()
+    .enumerate()
+    {
         let c = r4(x + i as f32 * 144.0, y, 128.0, 70.0);
         let re = ui.interact(c, ui.scope_id().with(("pp", i)), Sense::click());
         re.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, a.s.plan_pos == i as u8, *n));
@@ -80,22 +116,32 @@ pub(super) fn tab(a: &mut App, ui: &Ui, p: &Painter, x: f32, e: f32, mut y: f32)
         }
     }
     y += 102.0;
-    if let Some(i) =
-        opt(ui, &mut y, "Rozwijanie folderów", "Znak przed ikoną folderu", &["+ i −", "trójkąty"], a.s.tri as usize)
-    {
+    if let Some(i) = opt(
+        ui,
+        &mut y,
+        tr!("Rozwijanie folderów", "Folder expanders"),
+        tr!("Znak przed ikoną folderu", "The mark before the folder icon"),
+        &[tr!("+ i −", "+ and −"), tr!("trójkąty", "triangles")],
+        a.s.tri as usize,
+    ) {
         a.s.tri = i == 1
     }
-    if let Some(i) =
-        opt(ui, &mut y, "Linie drzewa", "Łączą folder z każdym plikiem", &["widoczne", "delikatne"], a.s.soft as usize)
-    {
+    if let Some(i) = opt(
+        ui,
+        &mut y,
+        tr!("Linie drzewa", "Tree lines"),
+        tr!("Łączą folder z każdym plikiem", "Connect a folder with each file"),
+        &[tr!("widoczne", "visible"), tr!("delikatne", "subtle")],
+        a.s.soft as usize,
+    ) {
         a.s.soft = i == 1
     }
     if let Some(i) = opt(
         ui,
         &mut y,
-        "Nowy dysk",
-        "Gdzie pojawia się po zaznaczeniu na liście",
-        &["automatycznie", "zawsze obok"],
+        tr!("Nowy dysk", "New drive"),
+        tr!("Gdzie pojawia się po zaznaczeniu na liście", "Where it appears when checked in the list"),
+        &[tr!("automatycznie", "automatically"), tr!("zawsze obok", "always beside")],
         a.s.new_disk as usize,
     ) {
         a.s.new_disk = i as u8

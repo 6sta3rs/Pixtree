@@ -48,14 +48,14 @@ impl App {
                         Arc::make_mut(t).restore(i)
                     }
                 }
-                self.note("Cofnięte", "", false);
+                self.note(tr!("Cofnięte", "Undone"), "", false);
                 self.refresh_drives()
             }
             Err(e) => {
                 if !ids.is_empty() {
                     self.undo.push(Und::History(id, ids))
                 }
-                self.note("Nie udało się cofnąć", &e, true)
+                self.note(tr!("Nie udało się cofnąć", "Could not undo"), &e, true)
             }
         }
         self.hist = px_plan::history();

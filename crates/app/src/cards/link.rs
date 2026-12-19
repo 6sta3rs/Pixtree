@@ -3,7 +3,7 @@ use super::*;
 use crate::panes::{disk_color, preset};
 use crate::{model::*, state::*, widgets::*};
 use eframe::egui::{self, pos2, vec2, Order, Rect, Stroke, StrokeKind, Ui};
-use px_core::{fmt_num, fmt_size, plural};
+use px_core::{fmt_num, fmt_size};
 
 /// Skąd i dokąd: wiersze źródła i celu dla wskazanego miejsca.
 pub(crate) fn pair(a: &App, k: Key) -> Option<(Vec<Key>, Vec<Key>)> {
@@ -99,23 +99,31 @@ pub(crate) fn link(a: &mut App, ui: &Ui) {
     let from = || -> Vec<Line> {
         let mut v = vec![];
         if src.len() == 1 {
-            v.push(Line("skąd", cx.path(src[0]), TX))
+            v.push(Line(tr!("skąd", "from"), cx.path(src[0]), TX))
         } else {
             v.push(Line(
-                "skąd",
-                format!("{} {}", src.len(), plural(src.len() as u64, "element", "elementy", "elementów")),
+                tr!("skąd", "from"),
+                format!(
+                    "{} {}",
+                    src.len(),
+                    trn!(src.len() as u64, "element", "elementy", "elementów"; "item", "items")
+                ),
                 TX,
             ));
             for k in src.iter().take(6) {
                 v.push(Line("", format!("{}  {}", tail(&cx.path(*k), 60), fmt_size(cx.size(*k, true).0)), TX))
             }
             if src.len() > 6 {
-                v.push(Line("", format!("i {} więcej", src.len() - 6), DIM))
+                v.push(Line("", trf!("i {} więcej", "and {} more", src.len() - 6), DIM))
             }
         }
         v
     };
-    let there = Line("dokąd", format!("{to}{}", if new { "  (nowy folder)" } else { "" }), color);
+    let there = Line(
+        tr!("dokąd", "to"),
+        format!("{to}{}", if new { tr!("  (nowy folder)", "  (new folder)") } else { "" }),
+        color,
+    );
     if k == dst[0] {
         l.push(there);
         l.extend(from())
@@ -126,7 +134,11 @@ pub(crate) fn link(a: &mut App, ui: &Ui) {
     if let RKey::Real(i) = src.first().map_or(RKey::Virt(0), |k| k.1) {
         if src.len() == 1 {
             if let Some(p) = a.ov.part.get(&(src[0].0, i)).filter(|p| p.rm > 0) {
-                l.push(Line("usuń", format!("{} w środku nie jedzie dalej", fmt_size(p.rm)), RM))
+                l.push(Line(
+                    tr!("usuń", "delete"),
+                    trf!("{} w środku nie jedzie dalej", "{} inside is not carried over", fmt_size(p.rm)),
+                    RM,
+                ))
             }
         }
     }
@@ -134,12 +146,18 @@ pub(crate) fn link(a: &mut App, ui: &Ui) {
     let free = a.disks[dd].d.free;
     let (aft, _) = a.ov.free_after(dd, free);
     l.push(Line(
-        "wolne",
-        format!("{} → {} na {} po całym planie", fmt_size(free), fmt_size(aft), a.disks[dd].letter()),
+        tr!("wolne", "free"),
+        trf!(
+            "{} → {} na {} po całym planie",
+            "{} → {} on {} after the whole plan",
+            fmt_size(free),
+            fmt_size(aft),
+            a.disks[dd].letter()
+        ),
         TX,
     ));
     if files > 0 {
-        l.push(Line("pliki", fmt_num(files), DIM))
+        l.push(Line(tr!("pliki", "files"), fmt_num(files), DIM))
     }
     if let Some(q) = ctx.pointer_hover_pos() {
         card(ctx, q + vec2(18.0, 14.0), &cx.name(dst[0]), &fmt_size(size), &l, color, 34.0)

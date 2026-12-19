@@ -123,7 +123,7 @@ impl App {
         // ponytail: przy tysiącach ścieżek tylko pierwsze; usuwanie i plan i tak sprawdzają każdą w tle
         for p in paths.iter().take(200) {
             if let Some(r) = px_plan::protected(p, &self.s.protect) {
-                self.note(&format!("Chronione: {}", short(p)), &r, true);
+                self.note(&trf!("Chronione: {}", "Protected: {}", short(p)), &r, true);
                 return true;
             }
         }
@@ -132,7 +132,7 @@ impl App {
     pub fn prot(&self, k: Key) -> Option<String> {
         let (d, i) = self.cx().real(k)?;
         if i == ROOT {
-            return Some("cały dysk".into());
+            return Some(tr!("cały dysk", "whole drive").into());
         }
         // sprawdzanie zagląda na dysk, więc tylko raz na element
         if let Some(r) = self.cache.borrow().prot.get(&(d, i)) {

@@ -42,10 +42,10 @@ pub(crate) fn under_hit(a: &App, k: Key) -> bool {
 pub fn plan_sum(p: &Painter, x: f32, cy: f32, s: Part, size: f32, room: f32) {
     let mut v = vec![];
     if s.mv > 0 {
-        v.push(format!("przenieś {}", fmt_size(s.mv)))
+        v.push(trf!("przenieś {}", "move {}", fmt_size(s.mv)))
     }
     if s.rm > 0 {
-        v.push(format!("usuń {}", fmt_size(s.rm)))
+        v.push(trf!("usuń {}", "delete {}", fmt_size(s.rm)))
     }
     if !v.is_empty() {
         tm(p, x, cy, &v.join("  "), DIM, size, room);

@@ -3,13 +3,13 @@ use super::*;
 use crate::icons::Ic;
 use crate::{panes, tree};
 use eframe::egui::{self, pos2, Rect, Ui};
-use px_core::{plural, ROOT};
+use px_core::ROOT;
 use px_plan::{Kind, Level};
 
 pub(crate) fn structure(a: &mut App, ui: &Ui, r: Rect) {
     let p = ui.painter().with_clip_rect(r);
-    title(&p, r, Some(Ic::Model), "Struktura: TERAZ → SZKIC", "");
-    t(&p, r.left() + 236.0, r.top() + 17.0, "pliki na dysku bez zmian", AD, 12.0);
+    title(&p, r, Some(Ic::Model), tr!("Struktura: TERAZ → SZKIC", "Structure: NOW → DRAFT"), "");
+    t(&p, r.left() + 236.0, r.top() + 17.0, tr!("pliki na dysku bez zmian", "files on disk unchanged"), AD, 12.0);
     let cy = r.top() + 17.0;
     let (er, wa) = a.count_issues();
     let mut x = r.right() - 12.0;
@@ -21,10 +21,14 @@ pub(crate) fn structure(a: &mut App, ui: &Ui, r: Rect) {
         c
     };
     let has = if a.plan.ops.is_empty() { St::Off } else { St::Primary };
-    if b("Przejrzyj plan", Ic::Move, has, &mut x) {
+    if b(tr!("Przejrzyj plan", "Review plan"), Ic::Move, has, &mut x) {
         a.cmds.push(Cmd::Page(Page::Review))
     }
-    let s = format!("{er} {}, {wa} {}", plural(er, "błąd", "błędy", "błędów"), plural(wa, "uwaga", "uwagi", "uwag"));
+    let s = format!(
+        "{er} {}, {wa} {}",
+        trn!(er, "błąd", "błędy", "błędów"; "error", "errors"),
+        trn!(wa, "uwaga", "uwagi", "uwag"; "warning", "warnings")
+    );
     x = tr(
         &p,
         x - 6.0,
@@ -39,17 +43,24 @@ pub(crate) fn structure(a: &mut App, ui: &Ui, r: Rect) {
         },
         12.0,
     ) - 14.0;
-    if b("Nowy folder", Ic::Plus, St::Plain, &mut x) {
+    if b(tr!("Nowy folder", "New folder"), Ic::Plus, St::Plain, &mut x) {
         a.cmds.push(Cmd::NewDir(None))
     }
-    if b("Cofnij", Ic::Undo, if a.undo.is_empty() { St::Off } else { St::Plain }, &mut x) {
+    if b(tr!("Cofnij", "Undo"), Ic::Undo, if a.undo.is_empty() { St::Off } else { St::Plain }, &mut x) {
         a.cmds.push(Cmd::Undo)
     }
     let body = cut(r, 34.0);
     let m = (body.left() + body.width() * 0.4).round();
     let src = a.shown().first().copied().unwrap_or(0);
     if a.trees[src as usize].is_none() {
-        t(&p, body.left() + 34.0, body.top() + 34.0, "Najpierw przeskanuj dysk.", DIM, 12.0);
+        t(
+            &p,
+            body.left() + 34.0,
+            body.top() + 34.0,
+            tr!("Najpierw przeskanuj dysk.", "Scan a drive first."),
+            DIM,
+            12.0,
+        );
         return;
     }
     // na górze dyski źródłowe, pod nimi cele planu i reszta pokazanych
@@ -88,7 +99,7 @@ pub(crate) fn structure(a: &mut App, ui: &Ui, r: Rect) {
         let c = r4(body.right() - 372.0, body.bottom() - h - 12.0, 360.0, h);
         let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Middle, ui.scope_id().with("uwagi")));
         boxed(&p, c, PAN, EDGE2);
-        tb(&p, c.left() + 12.0, c.top() + 17.0, "Uwagi po sprawdzeniu", WH, 12.0);
+        tb(&p, c.left() + 12.0, c.top() + 17.0, tr!("Uwagi po sprawdzeniu", "Check results"), WH, 12.0);
         for (i, x) in v.iter().enumerate() {
             let y = c.top() + 42.0 + i as f32 * 36.0;
             let (col, ico) = if x.level == Level::Error { (RM, Ic::Cross) } else { (HIT, Ic::Warn) };
@@ -105,7 +116,7 @@ pub(crate) fn structure(a: &mut App, ui: &Ui, r: Rect) {
                 &p,
                 c.left() + 36.0,
                 c.bottom() - 14.0,
-                &format!("i jeszcze {more}, wszystkie w przeglądzie planu"),
+                &trf!("i jeszcze {more}, wszystkie w przeglądzie planu", "and {more} more, all in the plan review"),
                 DIM,
                 11.0,
             );

@@ -8,7 +8,13 @@ pub(crate) fn tabs(a: &mut App, ui: &Ui, r: Rect, sel: usize, right: &str) {
     let p = ui.painter();
     fill(p, r4(r.left(), r.top(), r.width(), 34.0), PAN);
     line(p, r.left(), r.top() + 33.0, r.width());
-    let (s, x) = seg(ui, r.left() + 12.0, r.top() + 17.0, &["foldery", "typy plików", "duplikaty"], sel);
+    let (s, x) = seg(
+        ui,
+        r.left() + 12.0,
+        r.top() + 17.0,
+        &[tr!("foldery", "folders"), tr!("typy plików", "file types"), tr!("duplikaty", "duplicates")],
+        sel,
+    );
     if let Some(i) = s {
         a.cmds.push(Cmd::Page([Page::Tree, Page::Types, Page::Dups][i]))
     }
@@ -18,7 +24,7 @@ pub(crate) fn tabs(a: &mut App, ui: &Ui, r: Rect, sel: usize, right: &str) {
 }
 pub(crate) fn types(a: &mut App, ui: &Ui, r: Rect) {
     let d = a.cur();
-    tabs(a, ui, r, 1, "klik w typ podświetla go w drzewie");
+    tabs(a, ui, r, 1, tr!("klik w typ podświetla go w drzewie", "click a type to highlight it in the tree"));
     a.want_types(d);
     let p = ui.painter().with_clip_rect(r);
     let b = cut(r, 34.0);
@@ -28,9 +34,9 @@ pub(crate) fn types(a: &mut App, ui: &Ui, r: Rect) {
             b.left() + 34.0,
             b.top() + 30.0,
             if a.trees.get(d as usize).is_some_and(|t| t.is_some()) {
-                "Liczę typy plików…"
+                tr!("Liczę typy plików…", "Counting file types…")
             } else {
-                "Najpierw przeskanuj dysk."
+                tr!("Najpierw przeskanuj dysk.", "Scan a drive first.")
             },
             DIM,
             12.0,
@@ -51,13 +57,20 @@ pub(crate) fn types(a: &mut App, ui: &Ui, r: Rect) {
         l.right() - 110.0,
         l.right() - 18.0,
     ];
-    for (i, s) in [(0, "Typ"), (1, "Udział")] {
+    for (i, s) in [(0, tr!("Typ", "Type")), (1, tr!("Udział", "Share"))] {
         t(&p, c[i], cy, s, DIM, 11.0);
     }
-    for (i, s) in [(3, "Rozmiar ▾"), (4, "Pliki")] {
+    for (i, s) in [(3, tr!("Rozmiar ▾", "Size ▾")), (4, tr!("Pliki", "Files"))] {
         tr(&p, c[i], cy, s, DIM, 11.0);
     }
-    t(&p, g.left() + 14.0, cy, &format!("Największe pliki na {}", a.disks[d as usize].letter()), DIM, 11.0);
+    t(
+        &p,
+        g.left() + 14.0,
+        cy,
+        &trf!("Największe pliki na {}", "Largest files on {}", a.disks[d as usize].letter()),
+        DIM,
+        11.0,
+    );
     let total = ty.iter().map(|t| t.size).sum::<u64>().max(1) as f32;
     let top = ty.first().map_or(1, |t| t.size).max(1) as f32;
     let h = 19.0;
@@ -81,13 +94,13 @@ pub(crate) fn types(a: &mut App, ui: &Ui, r: Rect) {
             &q,
             c[0] + 22.0,
             cy,
-            &if x.ext.is_empty() { "bez rozszerzenia".to_string() } else { format!(".{}", x.ext) },
+            &if x.ext.is_empty() { tr!("bez rozszerzenia", "no extension").to_string() } else { format!(".{}", x.ext) },
             WH,
             12.0,
             c[1] - c[0] - 28.0,
         );
         bar(&q, c[1], cy, x.size as f32 / top, k, n, 10.0);
-        tr(&q, c[2], cy, &format!("{:.1}%", x.size as f32 / total * 100.0).replace('.', ","), DIM, 12.0);
+        tr(&q, c[2], cy, &px_core::fmt_dec(format!("{:.1}%", x.size as f32 / total * 100.0)), DIM, 12.0);
         tr(&q, c[3], cy, &fmt_size(x.size), WH, 12.0);
         tr(&q, c[4], cy, &fmt_num(x.files), DIM, 12.0);
         if re.clicked() && !x.ext.is_empty() {

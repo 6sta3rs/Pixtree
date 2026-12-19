@@ -3,7 +3,7 @@ use super::*;
 use crate::icons::Ic;
 use crate::menu;
 use eframe::egui::{Rect, Sense, Ui};
-use px_core::{fmt_size, plural};
+use px_core::fmt_size;
 use px_plan::{Kind, Level};
 
 pub(crate) fn review(a: &mut App, ui: &Ui, r: Rect) {
@@ -13,19 +13,26 @@ pub(crate) fn review(a: &mut App, ui: &Ui, r: Rect) {
     let (mv, rm, rest) = (n(Kind::Move), n(Kind::Delete), n(Kind::Copy) + n(Kind::Rename) + n(Kind::NewDir));
     let mut what = vec![];
     if mv > 0 {
-        what.push(format!("{mv} {}", plural(mv, "przeniesienie", "przeniesienia", "przeniesień")))
+        what.push(format!("{mv} {}", trn!(mv, "przeniesienie", "przeniesienia", "przeniesień"; "move", "moves")))
     }
     if rm > 0 {
-        what.push(format!("{rm} {}", plural(rm, "usunięcie", "usunięcia", "usunięć")))
+        what.push(format!("{rm} {}", trn!(rm, "usunięcie", "usunięcia", "usunięć"; "deletion", "deletions")))
     }
     if rest > 0 {
-        what.push(format!("{rest} {}", plural(rest, "inna zmiana", "inne zmiany", "innych zmian")))
+        what.push(format!(
+            "{rest} {}",
+            trn!(rest, "inna zmiana", "inne zmiany", "innych zmian"; "other change", "other changes")
+        ))
     }
     title(
         &p,
         l,
         None,
-        &format!("Przegląd planu: {}", if what.is_empty() { "pusty".into() } else { what.join(", ") }),
+        &trf!(
+            "Przegląd planu: {}",
+            "Plan review: {}",
+            if what.is_empty() { tr!("pusty", "empty").into() } else { what.join(", ") }
+        ),
         "",
     );
     let mut order: Vec<usize> = (0..a.plan.ops.len()).collect();
@@ -38,19 +45,27 @@ pub(crate) fn review(a: &mut App, ui: &Ui, r: Rect) {
             let (st, c, ic) = match is {
                 Some(x) if x.level == Level::Error => (x.title.clone(), RM, Ic::Cross),
                 Some(x) => (x.title.clone(), HIT, Ic::Warn),
-                None if o.kind == Kind::Delete => ("usuwane".into(), RM, Ic::Trash),
-                None => ("gotowy".into(), AD, Ic::Check),
+                None if o.kind == Kind::Delete => (tr!("usuwane", "delete").into(), RM, Ic::Trash),
+                None => (tr!("gotowy", "ready").into(), AD, Ic::Check),
             };
             (o, op_size(a, i), st, c, ic)
         })
         .collect();
     if rows.is_empty() {
-        tm(&p, l.left() + 34.0, l.top() + 70.0, "Plan jest pusty.", WH, 12.0, l.width() - 46.0);
+        tm(
+            &p,
+            l.left() + 34.0,
+            l.top() + 70.0,
+            tr!("Plan jest pusty.", "The plan is empty."),
+            WH,
+            12.0,
+            l.width() - 46.0,
+        );
         tm(
             &p,
             l.left() + 34.0,
             l.top() + 90.0,
-            "W drzewie kliknij folder prawym przyciskiem.",
+            tr!("W drzewie kliknij folder prawym przyciskiem.", "Right-click a folder in the tree."),
             DIM,
             12.0,
             l.width() - 46.0,
@@ -66,13 +81,16 @@ pub(crate) fn review(a: &mut App, ui: &Ui, r: Rect) {
                 a.menu = Some(menu::Menu::new(
                     at,
                     vec![
-                        menu::act(Ic::Open, "Pokaż w drzewie", "", Cmd::Reveal(k)),
-                        menu::act(Ic::Undo, "Wycofaj z planu", "", Cmd::PlanRemove),
+                        menu::act(Ic::Open, tr!("Pokaż w drzewie", "Show in tree"), "", Cmd::Reveal(k)),
+                        menu::act(Ic::Undo, tr!("Wycofaj z planu", "Remove from plan"), "", Cmd::PlanRemove),
                     ],
                 ))
             } else {
                 let at = ui.ctx().pointer_interact_pos().unwrap_or(l.center());
-                a.menu = Some(menu::Menu::new(at, vec![menu::act(Ic::Undo, "Wycofaj z planu", "", Cmd::PlanDrop(src))]))
+                a.menu = Some(menu::Menu::new(
+                    at,
+                    vec![menu::act(Ic::Undo, tr!("Wycofaj z planu", "Remove from plan"), "", Cmd::PlanDrop(src))],
+                ))
             }
         } else {
             reveal(a, &src)
@@ -81,7 +99,7 @@ pub(crate) fn review(a: &mut App, ui: &Ui, r: Rect) {
     // prawa strona
     let (x, e) = (s.left() + 20.0, s.right() - 20.0);
     let mut y = s.top() + 24.0;
-    tb(&p, x, y, "Po wykonaniu", WH, 13.0);
+    tb(&p, x, y, tr!("Po wykonaniu", "After running"), WH, 13.0);
     y += 26.0;
     for (i, d) in a.disks.iter().enumerate() {
         let q = a.ov.sum.get(i).copied().unwrap_or_default();
@@ -90,7 +108,7 @@ pub(crate) fn review(a: &mut App, ui: &Ui, r: Rect) {
         }
         let (now, full) = a.ov.free_after(i, d.d.free);
         let after = if a.s.permanent { full } else { now };
-        t(&p, x, y, &format!("{} wolne", d.letter()), DIM, 12.0);
+        t(&p, x, y, &trf!("{} wolne", "{} free", d.letter()), DIM, 12.0);
         trb(
             &p,
             e,
@@ -101,7 +119,7 @@ pub(crate) fn review(a: &mut App, ui: &Ui, r: Rect) {
         );
         y += 19.0;
         if !a.s.permanent && q.del > 0 {
-            t(&p, x, y, "po opróżnieniu Kosza", DIM, 12.0);
+            t(&p, x, y, tr!("po opróżnieniu Kosza", "after emptying Recycle Bin"), DIM, 12.0);
             tr(&p, e, y, &fmt_size(full), TX, 12.0);
             y += 19.0
         }
@@ -110,7 +128,18 @@ pub(crate) fn review(a: &mut App, ui: &Ui, r: Rect) {
     let (er, wa) = a.count_issues();
     let foot = s.bottom() - 100.0;
     if er + wa > 0 {
-        tb(&p, x, y, &if er > 0 { format!("Błędy ({er}) i uwagi ({wa})") } else { format!("Uwagi ({wa})") }, WH, 13.0);
+        tb(
+            &p,
+            x,
+            y,
+            &if er > 0 {
+                trf!("Błędy ({er}) i uwagi ({wa})", "Errors ({er}) and warnings ({wa})")
+            } else {
+                trf!("Uwagi ({wa})", "Warnings ({wa})")
+            },
+            WH,
+            13.0,
+        );
         y += 22.0;
         let room = ((foot - 200.0 - y) / 34.0).max(1.0) as usize;
         let mut is: Vec<_> = a.issues.iter().collect();
@@ -133,19 +162,34 @@ pub(crate) fn review(a: &mut App, ui: &Ui, r: Rect) {
             y += 34.0;
         }
         if is.len() > room {
-            t(&p, x + 22.0, y, &format!("i {} więcej", is.len() - room), DIM, 11.0);
+            t(&p, x + 22.0, y, &trf!("i {} więcej", "and {} more", is.len() - room), DIM, 11.0);
             y += 20.0
         }
         y += 8.0;
     }
-    tb(&p, x, y, "Sprawdzanie kopii", WH, 13.0);
-    if let (Some(i), _) = seg(ui, x, y + 26.0, &["suma kontrolna", "rozmiar"], !a.s.hash as usize) {
+    tb(&p, x, y, tr!("Sprawdzanie kopii", "Copy check"), WH, 13.0);
+    if let (Some(i), _) =
+        seg(ui, x, y + 26.0, &[tr!("suma kontrolna", "checksum"), tr!("rozmiar", "size")], !a.s.hash as usize)
+    {
         a.s.hash = i == 0
     }
-    t(&p, x, y + 50.0, "Oryginał znika dopiero po sprawdzeniu kopii.", DIM, 11.0);
+    t(
+        &p,
+        x,
+        y + 50.0,
+        tr!("Oryginał znika dopiero po sprawdzeniu kopii.", "The original goes only after the copy is verified."),
+        DIM,
+        11.0,
+    );
     y += 78.0;
-    tb(&p, x, y, "Usuwane foldery", WH, 13.0);
-    if let (Some(i), _) = seg(ui, x, y + 26.0, &["do Kosza", "na stałe"], a.s.permanent as usize) {
+    tb(&p, x, y, tr!("Usuwane foldery", "Deleted folders"), WH, 13.0);
+    if let (Some(i), _) = seg(
+        ui,
+        x,
+        y + 26.0,
+        &[tr!("do Kosza", "to Recycle Bin"), tr!("na stałe", "permanently")],
+        a.s.permanent as usize,
+    ) {
         a.s.permanent = i == 1
     }
     let del: u64 = a.ov.sum.iter().map(|s| s.del).sum();
@@ -154,9 +198,13 @@ pub(crate) fn review(a: &mut App, ui: &Ui, r: Rect) {
         x,
         y + 50.0,
         &if a.s.permanent {
-            format!("{} zniknie bez możliwości cofnięcia.", fmt_size(del))
+            trf!("{} zniknie bez możliwości cofnięcia.", "{} will be gone with no way to undo.", fmt_size(del))
         } else {
-            format!("W Koszu nadal zajmują {}, do opróżnienia.", fmt_size(del))
+            trf!(
+                "W Koszu nadal zajmują {}, do opróżnienia.",
+                "Still take {} in Recycle Bin until emptied.",
+                fmt_size(del)
+            )
         },
         if a.s.permanent { RM } else { DIM },
         11.0,
@@ -165,13 +213,14 @@ pub(crate) fn review(a: &mut App, ui: &Ui, r: Rect) {
     if button(
         ui,
         r4(x, foot + 10.0, e - x, 34.0),
-        if a.checking { "Sprawdzam plan…" } else { "Wykonaj plan" },
+        if a.checking { tr!("Sprawdzam plan…", "Checking plan…") } else { tr!("Wykonaj plan", "Run plan") },
         Some(Ic::Move),
         if go { St::Primary } else { St::Off },
     ) {
         a.cmds.push(Cmd::Execute)
     }
-    if button(ui, r4(x, foot + 54.0, e - x, 28.0), "Wróć do edycji", Some(Ic::Undo), St::Plain) {
+    if button(ui, r4(x, foot + 54.0, e - x, 28.0), tr!("Wróć do edycji", "Back to editing"), Some(Ic::Undo), St::Plain)
+    {
         a.cmds.push(Cmd::Page(Page::Tree))
     }
 }

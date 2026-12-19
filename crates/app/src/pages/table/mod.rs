@@ -8,7 +8,7 @@ use crate::icons::Ic;
 use crate::pages::plan::reveal;
 use crate::panes;
 use eframe::egui::{self, Color32, Rect, Sense, Ui};
-use px_core::{fmt_size, plural};
+use px_core::fmt_size;
 use px_plan::{Kind, Op};
 
 pub(crate) fn table(a: &mut App, ui: &Ui, r: Rect) {
@@ -20,14 +20,19 @@ pub(crate) fn table(a: &mut App, ui: &Ui, r: Rect) {
         &p,
         l,
         None,
-        &format!("Rozdziel {} {} na dyski", ids.len(), plural(ids.len() as u64, "element", "elementy", "elementów")),
+        &trf!(
+            "Rozdziel {} {} na dyski",
+            "Split {} {} across drives",
+            ids.len(),
+            trn!(ids.len() as u64, "element", "elementy", "elementów"; "item", "items")
+        ),
         "",
     );
     let rules = !a.s.rules.is_empty() && !ids.is_empty();
     if button(
         ui,
         r4(l.right() - 212.0, l.top() + 5.0, 200.0, 24.0),
-        "Podziel według reguł",
+        tr!("Podziel według reguł", "Split by rules"),
         Some(Ic::Model),
         if rules { St::Plain } else { St::Off },
     ) {
@@ -35,7 +40,7 @@ pub(crate) fn table(a: &mut App, ui: &Ui, r: Rect) {
             .iter()
             .filter_map(|&i| {
                 let c = class(a, &a.plan.ops[i].src)?;
-                let d = &a.s.rules.iter().find(|r| r.0 == RULES[c].0 && !r.1.is_empty())?.1;
+                let d = &a.s.rules.iter().find(|r| r.0 == RULES[c] && !r.1.is_empty())?.1;
                 Some((
                     i,
                     format!("{}\\{}", d.trim_end_matches('\\'), a.plan.ops[i].dst.rsplit('\\').next().unwrap_or("")),
@@ -59,10 +64,10 @@ pub(crate) fn table(a: &mut App, ui: &Ui, r: Rect) {
     fill(&p, r4(l.left(), l.top() + 34.0, l.width(), 21.0), THEAD);
     line(&p, l.left(), l.top() + 54.0, l.width());
     let cy = l.top() + 44.0;
-    t(&p, cx[0], cy, "Skąd", DIM, 11.0);
-    tr(&p, cx[1], cy, "Rozmiar ▾", DIM, 11.0);
-    t(&p, cx[2], cy, "Dysk", DIM, 11.0);
-    t(&p, cd, cy, "Dokąd", DIM, 11.0);
+    t(&p, cx[0], cy, tr!("Skąd", "From"), DIM, 11.0);
+    tr(&p, cx[1], cy, tr!("Rozmiar ▾", "Size ▾"), DIM, 11.0);
+    t(&p, cx[2], cy, tr!("Dysk", "Drive"), DIM, 11.0);
+    t(&p, cd, cy, tr!("Dokąd", "To"), DIM, 11.0);
     let b = cut(l, 55.0);
     let h = 22.0;
     let none = a.table_none.clone();
@@ -103,14 +108,14 @@ pub(crate) fn table(a: &mut App, ui: &Ui, r: Rect) {
                 let k = &a.disks[d as usize];
                 let x = cx[2] + j as f32 * (bw + 4.0);
                 if Some(d) == from {
-                    t(&q, x + bw / 2.0 - 10.0, cy, "tu", GD, 11.0);
+                    t(&q, x + bw / 2.0 - 10.0, cy, tr!("tu", "here"), GD, 11.0);
                     continue;
                 }
                 if seg1(ui, x, cy, &k.letter()[..1], (to == Some(d)).then_some(col), bw, (i, j)) {
                     a.cmds.push(Cmd::SetDisk(i, k.d.root.clone()))
                 }
             }
-            if seg1(ui, cx[2] + dd.len() as f32 * (bw + 4.0), cy, "brak", None, 46.0, (i, 99)) {
+            if seg1(ui, cx[2] + dd.len() as f32 * (bw + 4.0), cy, tr!("brak", "none"), None, 46.0, (i, 99)) {
                 a.table_none.push((o.src.clone(), op_size(a, i)));
                 let s = o.src.clone();
                 a.edit_plan(|p| {
@@ -150,17 +155,24 @@ pub(crate) fn table(a: &mut App, ui: &Ui, r: Rect) {
                 return;
             }
         }
-        seg1(ui, cx[2] + dd.len() as f32 * (bw + 4.0), cy, "brak", Some(BAR), 46.0, (100_000 + n, 99));
-        t(&q, cd, cy, "zostaje na miejscu", DIM, 12.0);
+        seg1(ui, cx[2] + dd.len() as f32 * (bw + 4.0), cy, tr!("brak", "none"), Some(BAR), 46.0, (100_000 + n, 99));
+        t(&q, cd, cy, tr!("zostaje na miejscu", "stays in place"), DIM, 12.0);
         y += h;
     }
     if ids.is_empty() && none.is_empty() {
-        t(&q, l.left() + 34.0, b.top() + 24.0, "Najpierw dodaj foldery do planu przez Przenieś do.", DIM, 12.0);
+        t(
+            &q,
+            l.left() + 34.0,
+            b.top() + 24.0,
+            tr!("Najpierw dodaj foldery do planu przez Przenieś do.", "First add folders to the plan with Move to."),
+            DIM,
+            12.0,
+        );
     }
     // prawa strona
     let (x, e) = (s.left() + 20.0, s.right() - 20.0);
     let mut y = s.top() + 24.0;
-    tb(&p, x, y, "Dyski po planie", WH, 13.0);
+    tb(&p, x, y, tr!("Dyski po planie", "Drives after the plan"), WH, 13.0);
     y += 28.0;
     for (i, d) in a.disks.iter().enumerate() {
         let m = a.ov.sum.get(i).copied().unwrap_or_default();
@@ -196,17 +208,18 @@ pub(crate) fn table(a: &mut App, ui: &Ui, r: Rect) {
             &p,
             x,
             y + 37.0,
-            &format!("wolne {} → {}", fmt_size(d.d.free), fmt_size(now)),
+            &trf!("wolne {} → {}", "free {} → {}", fmt_size(d.d.free), fmt_size(now)),
             if m.inn > d.d.free + m.out { RM } else { TX },
             12.0,
         );
         y += 66.0;
     }
     y += 8.0;
-    tb(&p, x, y, "Reguły podziału", WH, 13.0);
+    tb(&p, x, y, tr!("Reguły podziału", "Split rules"), WH, 13.0);
     y += 26.0;
-    for (i, (n, def)) in RULES.iter().enumerate() {
-        t(&p, x, y, n, TX, 12.0);
+    for (i, n) in RULES.iter().enumerate() {
+        let (name, def) = rule_text(i);
+        t(&p, x, y, name, TX, 12.0);
         let at = a.s.rules.iter().position(|r| r.0 == *n);
         let v = at.map(|i| a.s.rules[i].1.clone());
         let c = r4(x + 130.0, y - 11.0, e - x - 160.0, 22.0);
@@ -216,7 +229,7 @@ pub(crate) fn table(a: &mut App, ui: &Ui, r: Rect) {
             &p,
             c.left() + 8.0,
             y,
-            &v.clone().map_or("wybierz folder…".into(), |v| format!("→ {v}")),
+            &v.clone().map_or(tr!("wybierz folder…", "choose folder…").into(), |v| format!("→ {v}")),
             if v.is_some() { WH } else { DIM },
             12.0,
             c.width() - 14.0,
@@ -240,13 +253,19 @@ pub(crate) fn table(a: &mut App, ui: &Ui, r: Rect) {
     if button(
         ui,
         r4(x, s.bottom() - 92.0, e - x, 34.0),
-        "Przejrzyj plan",
+        tr!("Przejrzyj plan", "Review plan"),
         Some(Ic::Move),
         if a.plan.ops.is_empty() { St::Off } else { St::Primary },
     ) {
         a.cmds.push(Cmd::Page(Page::Review))
     }
-    if button(ui, r4(x, s.bottom() - 48.0, e - x, 28.0), "Pokaż na dyskach", Some(Ic::Columns), St::Plain) {
+    if button(
+        ui,
+        r4(x, s.bottom() - 48.0, e - x, 28.0),
+        tr!("Pokaż na dyskach", "Show on drives"),
+        Some(Ic::Columns),
+        St::Plain,
+    ) {
         for d in a.ov.targets.clone() {
             if !a.shown().contains(&d) {
                 a.cmds.push(Cmd::Toggle(d))

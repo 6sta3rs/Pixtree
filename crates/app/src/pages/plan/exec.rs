@@ -9,7 +9,7 @@ use std::sync::atomic::Ordering::Relaxed;
 pub(crate) fn exec(a: &mut App, ui: &Ui, r: Rect) {
     let p = ui.painter().with_clip_rect(r);
     let Some(e) = &mut a.exec else {
-        t(&p, r.left() + 34.0, r.top() + 40.0, "Nic się teraz nie wykonuje.", DIM, 12.0);
+        t(&p, r.left() + 34.0, r.top() + 40.0, tr!("Nic się teraz nie wykonuje.", "Nothing is running."), DIM, 12.0);
         return;
     };
     let (tot, done, files, err) =
@@ -38,11 +38,17 @@ pub(crate) fn exec(a: &mut App, ui: &Ui, r: Rect) {
         &p,
         x,
         r.top() + 17.0,
-        &format!("{} {} z {}", if paused { "Wstrzymane na" } else { "Wykonuję" }, (n + 1).min(ops.len()), ops.len()),
+        &trf!(
+            "{} {} z {}",
+            "{} {} of {}",
+            if paused { tr!("Wstrzymane na", "Paused at") } else { tr!("Wykonuję", "Running") },
+            (n + 1).min(ops.len()),
+            ops.len()
+        ),
         WH,
         13.0,
     );
-    trb(&p, x + w0, r.top() + 17.0, &format!("{} z {}", fmt_size(done), fmt_size(tot)), WH, 12.0);
+    trb(&p, x + w0, r.top() + 17.0, &trf!("{} z {}", "{} of {}", fmt_size(done), fmt_size(tot)), WH, 12.0);
     bar(
         &p,
         x,
@@ -59,14 +65,19 @@ pub(crate) fn exec(a: &mut App, ui: &Ui, r: Rect) {
         .map(|(i, o)| {
             let (t, c, ic) = match st.get(i) {
                 Some(Status::Done) => (
-                    if matches!(o.kind, Kind::Move | Kind::Copy) { "sprawdzony" } else { "gotowe" }.to_string(),
+                    if matches!(o.kind, Kind::Move | Kind::Copy) {
+                        tr!("sprawdzony", "verified")
+                    } else {
+                        tr!("gotowe", "done")
+                    }
+                    .to_string(),
                     AD,
                     Ic::Check,
                 ),
-                Some(Status::Running) => ("trwa".into(), WH, Ic::Move),
+                Some(Status::Running) => (tr!("trwa", "running").into(), WH, Ic::Move),
                 Some(Status::Failed(e)) => (e.clone(), RM, Ic::Cross),
-                Some(Status::Skipped) => ("pominięty".into(), DIM, Ic::Cross),
-                _ => ("czeka".into(), DIM, Ic::Move),
+                Some(Status::Skipped) => (tr!("pominięty", "skipped").into(), DIM, Ic::Cross),
+                _ => (tr!("czeka", "waiting").into(), DIM, Ic::Move),
             };
             (o.clone(), op_size(a, i), t, c, ic)
         })
@@ -74,21 +85,29 @@ pub(crate) fn exec(a: &mut App, ui: &Ui, r: Rect) {
     op_rows(a, ui, cut(lft, 68.0), "exec", &rows);
     let (x, e) = (s.left() + 20.0, s.right() - 20.0);
     let mut y = s.top() + 24.0;
-    tb(&p, x, y, "Teraz", WH, 13.0);
+    tb(&p, x, y, tr!("Teraz", "Now"), WH, 13.0);
     y += 26.0;
     for (l, v, c) in [
-        ("prędkość", if v > 0.0 { format!("{} MB/s", fmt_num((v / 1e6) as u64)) } else { "—".into() }, WH),
-        ("zostało", if v > 1e5 { format!("ok. {}", hour((tot - done.min(tot)) as f32 / v)) } else { "—".into() }, WH),
-        ("skopiowane pliki", fmt_num(files), WH),
-        ("błędy", err.to_string(), if err > 0 { RM } else { WH }),
-        ("trwa", hour(el), WH),
+        (
+            tr!("prędkość", "speed"),
+            if v > 0.0 { format!("{} MB/s", fmt_num((v / 1e6) as u64)) } else { "—".into() },
+            WH,
+        ),
+        (
+            tr!("zostało", "left"),
+            if v > 1e5 { trf!("ok. {}", "about {}", hour((tot - done.min(tot)) as f32 / v)) } else { "—".into() },
+            WH,
+        ),
+        (tr!("skopiowane pliki", "files copied"), fmt_num(files), WH),
+        (tr!("błędy", "errors"), err.to_string(), if err > 0 { RM } else { WH }),
+        (tr!("trwa", "elapsed"), hour(el), WH),
     ] {
         t(&p, x, y, l, DIM, 12.0);
         tr(&p, e, y, &v, c, 12.0);
         y += 19.0
     }
     y += 14.0;
-    tb(&p, x, y, "Dziennik", WH, 13.0);
+    tb(&p, x, y, tr!("Dziennik", "Log"), WH, 13.0);
     y += 24.0;
     for (h, l, bad) in log {
         if y > s.bottom() - 150.0 {
@@ -99,12 +118,26 @@ pub(crate) fn exec(a: &mut App, ui: &Ui, r: Rect) {
         y += 19.0
     }
     let b = s.bottom();
-    t(&p, x, b - 124.0, "Po zatrzymaniu oryginał bieżącego folderu", DIM, 11.0);
-    t(&p, x, b - 108.0, "zostaje na miejscu, a niepełna kopia znika.", DIM, 11.0);
+    t(
+        &p,
+        x,
+        b - 124.0,
+        tr!("Po zatrzymaniu oryginał bieżącego folderu", "If stopped, the current folder's original"),
+        DIM,
+        11.0,
+    );
+    t(
+        &p,
+        x,
+        b - 108.0,
+        tr!("zostaje na miejscu, a niepełna kopia znika.", "stays in place and the partial copy is removed."),
+        DIM,
+        11.0,
+    );
     if button(
         ui,
         r4(x, b - 90.0, e - x, 32.0),
-        if paused { "Wznów" } else { "Wstrzymaj" },
+        if paused { tr!("Wznów", "Resume") } else { tr!("Wstrzymaj", "Pause") },
         Some(if paused { Ic::Move } else { Ic::Pause }),
         if stop { St::Off } else { St::Plain },
     ) {
@@ -113,7 +146,7 @@ pub(crate) fn exec(a: &mut App, ui: &Ui, r: Rect) {
     if button(
         ui,
         r4(x, b - 50.0, e - x, 32.0),
-        if stop { "Zatrzymuję…" } else { "Zatrzymaj" },
+        if stop { tr!("Zatrzymuję…", "Stopping…") } else { tr!("Zatrzymaj", "Stop") },
         Some(Ic::Cross),
         if stop { St::Off } else { St::Plain },
     ) {

@@ -4,7 +4,7 @@ use super::*;
 use crate::icons::Ic;
 use crate::{map, panels, panes};
 use eframe::egui::{self, pos2, vec2, Rect, Sense, Ui};
-use px_core::{fmt_num, plural};
+use px_core::fmt_num;
 
 pub(crate) fn content(a: &mut App, ui: &Ui, body: Rect) {
     let p = ui.painter();
@@ -36,7 +36,14 @@ pub(crate) fn content(a: &mut App, ui: &Ui, body: Rect) {
         b.max.y = m.top();
     }
     if a.lay.is_none() {
-        t(p, b.left() + 34.0, b.top() + 40.0, "Wybierz dysk z listy w lewym górnym rogu.", DIM, 12.0);
+        t(
+            p,
+            b.left() + 34.0,
+            b.top() + 40.0,
+            tr!("Wybierz dysk z listy w lewym górnym rogu.", "Choose a drive from the list in the top left corner."),
+            DIM,
+            12.0,
+        );
         return;
     }
     panes::panes(a, ui, b);
@@ -72,10 +79,11 @@ pub(crate) fn content(a: &mut App, ui: &Ui, body: Rect) {
                     c.left() + 40.0,
                     c.top() + 20.0,
                     &elide(
-                        &format!(
+                        &trf!(
                             "{} {} bez dostępu, rozmiar nie jest policzony",
+                            "{} {} without access, size not counted",
                             fmt_num(denied),
-                            plural(denied, "folder", "foldery", "folderów")
+                            trn!(denied, "folder", "foldery", "folderów"; "folder", "folders")
                         ),
                         12.0,
                         c.width() - 310.0,
@@ -87,7 +95,7 @@ pub(crate) fn content(a: &mut App, ui: &Ui, body: Rect) {
                 if button(
                     ui,
                     r4(c.right() - 254.0, c.center().y - 13.0, 206.0, 26.0),
-                    "Skanuj jako administrator",
+                    tr!("Skanuj jako administrator", "Scan as administrator"),
                     Some(Ic::Lock),
                     St::Plain,
                 ) {

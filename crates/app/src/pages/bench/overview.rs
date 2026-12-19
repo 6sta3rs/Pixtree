@@ -11,7 +11,7 @@ pub(crate) fn bench(a: &mut App, ui: &Ui, r: Rect) {
         return bench_run(a, ui, r);
     }
     let p = ui.painter().with_clip_rect(r);
-    title(&p, r, Some(Ic::Gauge), "Wydajność dysków", "");
+    title(&p, r, Some(Ic::Gauge), tr!("Wydajność dysków", "Drive speed"), "");
     let mut ds: Vec<u8> = a.shown().into_iter().filter(|&d| a.disks[d as usize].d.root.len() <= 3).collect();
     for d in 0..a.disks.len() as u8 {
         if !ds.contains(&d) && a.disks[d as usize].d.root.len() <= 3 && !a.disks[d as usize].gone {
@@ -25,7 +25,7 @@ pub(crate) fn bench(a: &mut App, ui: &Ui, r: Rect) {
     if button(
         ui,
         r4(x - 136.0, cy - 12.0, 136.0, 24.0),
-        "Zapisz raport",
+        tr!("Zapisz raport", "Save report"),
         Some(Ic::File),
         if any { St::Plain } else { St::Off },
     ) {
@@ -35,14 +35,20 @@ pub(crate) fn bench(a: &mut App, ui: &Ui, r: Rect) {
     if button(
         ui,
         r4(x - 160.0, cy - 12.0, 160.0, 24.0),
-        "Testuj wszystkie",
+        tr!("Testuj wszystkie", "Test all drives"),
         Some(Ic::Gauge),
         if ds.is_empty() { St::Off } else { St::Primary },
     ) {
         a.cmds.push(Cmd::Bench(ds.iter().map(|&d| a.disks[d as usize].d.root.clone()).collect(), a.bquick))
     }
     x -= 420.0;
-    if let (Some(i), _) = seg(ui, x, cy, &["szybki test, 30 s", "pełny, 3 min"], !a.bquick as usize) {
+    if let (Some(i), _) = seg(
+        ui,
+        x,
+        cy,
+        &[tr!("szybki test, 30 s", "quick test, 30 s"), tr!("pełny, 3 min", "full, 3 min")],
+        !a.bquick as usize,
+    ) {
         a.bquick = i == 0
     }
     let (l, s) = side(&p, cut(r, 34.0), 400.0f32.min(r.width() * 0.3));
@@ -64,8 +70,8 @@ pub(crate) fn bench(a: &mut App, ui: &Ui, r: Rect) {
         }
         let hx = c.left() + cw * 0.5;
         for (x, l, v, col) in [
-            (c.left() + 14.0, "ODCZYT", b.as_ref().and_then(|b| b.mbs[0]), RD),
-            (hx, "ZAPIS", b.as_ref().and_then(|b| b.mbs[1]), WR),
+            (c.left() + 14.0, tr!("ODCZYT", "READ"), b.as_ref().and_then(|b| b.mbs[0]), RD),
+            (hx, tr!("ZAPIS", "WRITE"), b.as_ref().and_then(|b| b.mbs[1]), WR),
         ] {
             t(&p, x, c.top() + 46.0, l, DIM, 10.0);
             tb(
@@ -80,20 +86,31 @@ pub(crate) fn bench(a: &mut App, ui: &Ui, r: Rect) {
         line(&p, c.left() + 1.0, c.top() + 92.0, cw - 2.0);
         for (j, (l, v)) in [
             ("model", k.d.model.clone()),
-            ("typ", k.kind()),
-            ("system plików", format!("{}, klaster {} KB", k.d.fs, k.d.cluster / 1024)),
+            (tr!("typ", "type"), k.kind()),
+            (
+                tr!("system plików", "file system"),
+                trf!("{}, klaster {} KB", "{}, {} KB cluster", k.d.fs, k.d.cluster / 1024),
+            ),
         ]
         .iter()
         .enumerate()
         {
             let y = c.top() + 108.0 + j as f32 * 18.0;
             t(&p, c.left() + 14.0, y, l, DIM, 11.0);
-            tm(&p, c.left() + 120.0, y, if v.is_empty() { "nieznany" } else { v }, TX, 11.0, cw - 130.0);
+            tm(
+                &p,
+                c.left() + 120.0,
+                y,
+                if v.is_empty() { tr!("nieznany", "unknown") } else { v },
+                TX,
+                11.0,
+                cw - 130.0,
+            );
         }
         if button_sz(
             ui,
             r4(c.right() - 92.0, if low { c.top() + 8.0 } else { c.bottom() - 29.0 }, 82.0, 21.0),
-            "Testuj",
+            tr!("Testuj", "Test"),
             None,
             St::Plain,
             11.0,
@@ -112,10 +129,10 @@ pub(crate) fn bench(a: &mut App, ui: &Ui, r: Rect) {
         t(&p, x0 + i as f32 * cx, y + 10.0, &elide(&a.disks[d as usize].title(), 11.0, cx - 10.0), DIM, 11.0);
     }
     if two {
-        tr(&p, l.right() - 14.0, y + 10.0, "Różnica", DIM, 11.0);
+        tr(&p, l.right() - 14.0, y + 10.0, tr!("Różnica", "Difference"), DIM, 11.0);
     }
     y += 24.0;
-    for (i, (name, sub)) in TNAME.iter().enumerate() {
+    for (i, (name, sub)) in tname().iter().enumerate() {
         tb(&p, l.left() + 12.0, y + 14.0, name, WH, 12.0);
         t(&p, l.left() + 12.0, y + 30.0, sub, DIM, 11.0);
         let v: Vec<f32> = res.iter().map(|b| b.as_ref().and_then(|b| b.mbs[i]).unwrap_or(0.0)).collect();
@@ -134,12 +151,13 @@ pub(crate) fn bench(a: &mut App, ui: &Ui, r: Rect) {
                 l.right() - 14.0,
                 y + 22.0,
                 &if z < 1.15 {
-                    "podobnie".into()
+                    tr!("podobnie", "similar").into()
                 } else {
-                    format!(
+                    trf!(
                         "{} {}× wolniej",
+                        "{} {}× slower",
                         a.disks[w as usize].letter(),
-                        if z < 10.0 { format!("{z:.1}").replace('.', ",") } else { format!("{z:.0}") }
+                        if z < 10.0 { px_core::fmt_dec(format!("{z:.1}")) } else { format!("{z:.0}") }
                     )
                 },
                 if z > 50.0 { RM } else { TX },
@@ -153,17 +171,34 @@ pub(crate) fn bench(a: &mut App, ui: &Ui, r: Rect) {
         .iter()
         .zip(&res)
         .filter_map(|(&d, b)| {
-            Some(format!("{} {:.1} ms", a.disks[d as usize].letter(), b.as_ref()?.access_ms?).replace('.', ","))
+            Some(px_core::fmt_dec(format!("{} {:.1} ms", a.disks[d as usize].letter(), b.as_ref()?.access_ms?)))
         })
         .collect();
     if !acc.is_empty() {
-        t(&p, l.left() + 12.0, y + 14.0, &format!("Czas dostępu (64 KB):  {}", acc.join("   ")), TX, 12.0);
+        t(
+            &p,
+            l.left() + 12.0,
+            y + 14.0,
+            &trf!("Czas dostępu (64 KB):  {}", "Access time (64 KB):  {}", acc.join("   ")),
+            TX,
+            12.0,
+        );
     }
-    t(&p, l.left() + 12.0, y + 36.0, "Pasek jest w skali najszybszego dysku w danym teście.", DIM, 11.0);
+    t(
+        &p,
+        l.left() + 12.0,
+        y + 36.0,
+        tr!(
+            "Pasek jest w skali najszybszego dysku w danym teście.",
+            "Bars are scaled to the fastest drive in each test."
+        ),
+        DIM,
+        11.0,
+    );
     // wnioski
     let (x, e) = (s.left() + 20.0, s.right() - 16.0);
     let mut y = s.top() + 24.0;
-    tb(&p, x, y, "Co to znaczy dla plików", WH, 13.0);
+    tb(&p, x, y, tr!("Co to znaczy dla plików", "What it means for your files"), WH, 13.0);
     y += 26.0;
     let mut said = false;
     for (i, &d) in ds.iter().enumerate() {
@@ -179,20 +214,30 @@ pub(crate) fn bench(a: &mut App, ui: &Ui, r: Rect) {
         if let Some(v) = b.mbs[0] {
             say(
                 v > 60.0,
-                format!("Wideo i archiwum na {l}"),
+                trf!("Wideo i archiwum na {l}", "Video and archives on {l}"),
                 if v > 60.0 {
-                    "odtwarzanie i kopie działają płynnie"
+                    tr!("odtwarzanie i kopie działają płynnie", "playback and copies run smoothly")
                 } else {
-                    "duże pliki będą się długo kopiować"
+                    tr!("duże pliki będą się długo kopiować", "large files will copy slowly")
                 },
                 &mut y,
             )
         }
         if let Some(v) = b.mbs[3] {
             if v < 60.0 {
-                say(false, format!("Projekty i programy na {l}"), "start i kompilacja dużo wolniejsze", &mut y)
+                say(
+                    false,
+                    trf!("Projekty i programy na {l}", "Projects and apps on {l}"),
+                    tr!("start i kompilacja dużo wolniejsze", "startup and builds much slower"),
+                    &mut y,
+                )
             } else {
-                say(true, format!("Projekty i programy na {l}"), "losowy odczyt jest wystarczająco szybki", &mut y)
+                say(
+                    true,
+                    trf!("Projekty i programy na {l}", "Projects and apps on {l}"),
+                    tr!("losowy odczyt jest wystarczająco szybki", "random reads are fast enough"),
+                    &mut y,
+                )
             }
         }
         if y > s.bottom() - 260.0 {
@@ -200,7 +245,7 @@ pub(crate) fn bench(a: &mut App, ui: &Ui, r: Rect) {
         }
     }
     if !said {
-        tm(&p, x, y, "Najpierw uruchom test.", DIM, 12.0, e - x);
+        tm(&p, x, y, tr!("Najpierw uruchom test.", "Run a test first."), DIM, 12.0, e - x);
         y += 22.0
     }
     line(&p, x, y, e - x);
@@ -210,10 +255,17 @@ pub(crate) fn bench(a: &mut App, ui: &Ui, r: Rect) {
     {
         let inn = a.ov.sum[d as usize].inn;
         if inn > 0 {
-            tb(&p, x, y, &format!("Kopiowanie planu na {}", a.disks[d as usize].letter()), WH, 13.0);
-            t(&p, x, y + 22.0, &format!("{} przy {}", fmt_size(inn), menu::mbs(Some(b))), TX, 12.0);
-            trb(&p, e, y + 22.0, &format!("ok. {}", hour(inn as f32 / b / 1e6)), WH, 12.0);
-            t(&p, x, y + 40.0, "Przy wielu drobnych plikach dłużej.", DIM, 11.0);
+            tb(
+                &p,
+                x,
+                y,
+                &trf!("Kopiowanie planu na {}", "Copying the plan to {}", a.disks[d as usize].letter()),
+                WH,
+                13.0,
+            );
+            t(&p, x, y + 22.0, &trf!("{} przy {}", "{} at {}", fmt_size(inn), menu::mbs(Some(b))), TX, 12.0);
+            trb(&p, e, y + 22.0, &trf!("ok. {}", "about {}", hour(inn as f32 / b / 1e6)), WH, 12.0);
+            t(&p, x, y + 40.0, tr!("Przy wielu drobnych plikach dłużej.", "Longer with many small files."), DIM, 11.0);
             y += 72.0;
         }
     }
@@ -222,7 +274,7 @@ pub(crate) fn bench(a: &mut App, ui: &Ui, r: Rect) {
         if y > s.bottom() - 110.0 {
             break;
         }
-        tb(&p, x, y, &format!("Poprzednie testy {}", a.disks[d as usize].letter()), WH, 13.0);
+        tb(&p, x, y, &trf!("Poprzednie testy {}", "Earlier tests {}", a.disks[d as usize].letter()), WH, 13.0);
         tr(&p, e, y, "MB/s", DIM, 11.0);
         y += 22.0;
         let best = v.iter().skip(1).filter_map(|b| b.mbs[0]).fold(0.0, f32::max);

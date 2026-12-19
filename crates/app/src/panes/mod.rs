@@ -19,7 +19,7 @@ pub fn disk_color(a: &App, d: Option<u8>) -> Color32 {
     d.and_then(|d| a.ov.targets.iter().position(|&x| x == d)).map_or(MV, |i| DISKS[i % DISKS.len()])
 }
 pub(crate) fn pct(f: f32) -> String {
-    format!("{:.1}%", f * 100.0).replace('.', ",")
+    px_core::fmt_dec(format!("{:.1}%", f * 100.0))
 }
 /// Wszystkie panele dysków albo jeden na całość.
 pub fn panes(a: &mut App, ui: &Ui, r: Rect) {

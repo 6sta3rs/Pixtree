@@ -26,7 +26,15 @@ pub(super) fn row_cells(
     let nx = if flat { r.left() + 45.0 } else { x + 29.0 };
     let end = r.left() + c.bar.map_or(c.pct - w("100,0%", s) - 6.0, |b| b.0 - 10.0);
     if more {
-        tm(p, x + 10.0, cy, &format!("pozostałe mniejsze ({})", fmt_num(row.more as u64)), DIM, f, end - x);
+        tm(
+            p,
+            x + 10.0,
+            cy,
+            &trf!("pozostałe mniejsze ({})", "smaller items ({})", fmt_num(row.more as u64)),
+            DIM,
+            f,
+            end - x,
+        );
     } else {
         let root = row.depth == 0 && !flat && matches!(k.1, RKey::Real(_));
         let (dir, nm) = (
@@ -74,9 +82,9 @@ pub(super) fn row_cells(
             if let Some(r) = real.filter(|_| !root) {
                 let n = cx.tree(r.0).get(r.1);
                 if n.flags & px_core::LINK != 0 && e + 60.0 < end {
-                    t(p, e + 8.0, cy, "skrót", DIM, 11.0);
+                    t(p, e + 8.0, cy, tr!("skrót", "link"), DIM, 11.0);
                 } else if n.flags & px_core::DENIED != 0 && e + 90.0 < end {
-                    t(p, e + 8.0, cy, "brak dostępu", DIM, 11.0);
+                    t(p, e + 8.0, cy, tr!("brak dostępu", "no access"), DIM, 11.0);
                 }
             }
         }

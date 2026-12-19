@@ -7,17 +7,28 @@ pub fn when(secs: u64) -> String {
     let s = secs as i64 + off;
     let (d, hm) = (s.div_euclid(86400), format!("{:02}:{:02}", s.rem_euclid(86400) / 3600, s.rem_euclid(3600) / 60));
     match now.div_euclid(86400) - d {
-        0 => format!("dziś {hm}"),
-        1 => format!("wczoraj {hm}"),
+        0 => trf!("dziś {hm}", "today {hm}"),
+        1 => trf!("wczoraj {hm}", "yesterday {hm}"),
         _ => {
             let (_, m, d) = civil(d);
-            format!("{d}.{m:02} {hm}")
+            if px_core::lang::en() {
+                format!("{d} {} {hm}", month(m))
+            } else {
+                format!("{d}.{m:02} {hm}")
+            }
         }
     }
 }
 pub fn date(secs: u64) -> String {
     let (y, m, d) = civil((secs as i64 + tz_offset()).div_euclid(86400));
-    format!("{d:02}.{m:02}.{y}")
+    if px_core::lang::en() {
+        format!("{d} {} {y}", month(m))
+    } else {
+        format!("{d:02}.{m:02}.{y}")
+    }
+}
+fn month(m: u32) -> &'static str {
+    ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][m as usize - 1]
 }
 pub fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)

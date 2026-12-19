@@ -12,7 +12,14 @@ impl App {
             return;
         }
         if self.exec.as_ref().is_some_and(|e| e.report.is_none()) {
-            self.note("Trwa wykonywanie planu", "Test zmierzyłby prędkość kopiowania, nie dysku.", true);
+            self.note(
+                tr!("Trwa wykonywanie planu", "The plan is running"),
+                tr!(
+                    "Test zmierzyłby prędkość kopiowania, nie dysku.",
+                    "The test would measure copying speed, not the drive."
+                ),
+                true,
+            );
             return;
         }
         let f = r.remove(0);

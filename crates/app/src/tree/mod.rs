@@ -74,7 +74,11 @@ pub fn tree(a: &mut App, ui: &Ui, r: Rect, vid: u8, roots: &[Key], after: bool) 
             &p,
             r.left() + 34.0,
             body.top() + 24.0,
-            if a.qmode == 2 { "Nic nie zaznaczono." } else { "Brak trafień na tym dysku." },
+            if a.qmode == 2 {
+                tr!("Nic nie zaznaczono.", "Nothing selected.")
+            } else {
+                tr!("Brak trafień na tym dysku.", "No matches on this drive.")
+            },
             DIM,
             12.0,
         );

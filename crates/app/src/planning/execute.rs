@@ -15,17 +15,29 @@ impl App {
             return;
         }
         if self.disks.iter().any(|d| d.job.is_some()) {
-            self.note("Trwa skan", "Wykonaj plan, gdy się skończy.", true);
+            self.note(
+                tr!("Trwa skan", "A scan is running"),
+                tr!("Wykonaj plan, gdy się skończy.", "Run the plan when it finishes."),
+                true,
+            );
             return;
         }
         if self.checking || self.dirty {
-            self.note("Jeszcze sprawdzam plan", "Spróbuj za chwilę.", false);
+            self.note(
+                tr!("Jeszcze sprawdzam plan", "Still checking the plan"),
+                tr!("Spróbuj za chwilę.", "Try again in a moment."),
+                false,
+            );
             return;
         }
         let (e, _) = self.count_issues();
         if e > 0 || self.plan.ops.is_empty() {
             self.page = Page::Review;
-            self.note("Plan ma błędy", "Popraw je przed startem.", true);
+            self.note(
+                tr!("Plan ma błędy", "The plan has errors"),
+                tr!("Popraw je przed startem.", "Fix them before running."),
+                true,
+            );
             return;
         }
         // duplikat wolno usunąć tylko wtedy, gdy ani on, ani kopia się nie zmieniły i kopia sama nie znika
@@ -43,8 +55,12 @@ impl App {
         if let Some(p) = bad {
             self.page = Page::Review;
             return self.note(
-                "Duplikat albo jego kopia się zmieniły",
-                &format!("Wycofaj z planu i poszukaj jeszcze raz: {}", tail(&p, 44)),
+                tr!("Duplikat albo jego kopia się zmieniły", "A duplicate or its copy has changed"),
+                &trf!(
+                    "Wycofaj z planu i poszukaj jeszcze raz: {}",
+                    "Remove it from the plan and search again: {}",
+                    tail(&p, 44)
+                ),
                 true,
             );
         }
@@ -68,7 +84,7 @@ impl App {
         );
         self.bg(move || {
             let r = safe(|| px_plan::execute(&plan, o, &p)).unwrap_or_else(|| px_plan::Report {
-                failed: vec![(String::new(), CRASH.into())],
+                failed: vec![(String::new(), crash().into())],
                 ..Default::default()
             });
             let st = p.status.lock().unwrap_or_else(|e| e.into_inner()).clone();

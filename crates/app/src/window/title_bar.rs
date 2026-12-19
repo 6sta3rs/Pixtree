@@ -38,7 +38,7 @@ pub(crate) fn title_bar(a: &mut App, ui: &Ui, r: Rect) {
         WH,
         12.5,
     ) + 18.0;
-    for (i, l) in menu::TOP.iter().enumerate() {
+    for (i, l) in menu::top_names().iter().enumerate() {
         let b = r4(x, 3.0, w(l, 12.0) + 20.0, 24.0);
         let re = ui.interact(b, ui.scope_id().with(("top", i)), Sense::click());
         re.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, *l));
@@ -63,7 +63,8 @@ pub(crate) fn title_bar(a: &mut App, ui: &Ui, r: Rect) {
         x = b.right();
     }
     if matches!(a.upd, update::State::Found(_) | update::State::Ready(_)) {
-        let (l, b) = ("● Nowa wersja", r4(x + 8.0, 3.0, w("● Nowa wersja", 12.0) + 16.0, 24.0));
+        let l = tr!("● Nowa wersja", "● New version");
+        let b = r4(x + 8.0, 3.0, w(l, 12.0) + 16.0, 24.0);
         let re = ui.interact(b, ui.scope_id().with("upd"), Sense::click());
         re.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, l));
         if re.hovered() {
@@ -74,7 +75,9 @@ pub(crate) fn title_bar(a: &mut App, ui: &Ui, r: Rect) {
             a.cmds.push(Cmd::Updates)
         }
     }
-    for (i, n) in ["Zamknij", "Maksymalizuj", "Minimalizuj"].iter().enumerate() {
+    for (i, n) in
+        [tr!("Zamknij", "Close"), tr!("Maksymalizuj", "Maximize"), tr!("Minimalizuj", "Minimize")].iter().enumerate()
+    {
         let b = r4(r.right() - 38.0 * (i as f32 + 1.0) - 4.0, 0.0, 38.0, TITLE);
         let re = ui.interact(b, ui.scope_id().with(("win", i)), Sense::click());
         re.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, *n));

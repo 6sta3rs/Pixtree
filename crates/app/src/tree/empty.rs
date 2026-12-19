@@ -12,7 +12,7 @@ pub(crate) fn empty(a: &mut App, ui: &Ui, r: Rect, d: u8) {
     if let Some(j) = &x.job {
         use std::sync::atomic::Ordering::Relaxed;
         if j.load {
-            t(&p, l, y, "Wczytuję zapisany skan…", DIM, 13.0);
+            t(&p, l, y, tr!("Wczytuję zapisany skan…", "Loading the saved scan…"), DIM, 13.0);
             return;
         }
         let mut top = j.p.top.lock().unwrap().clone();
@@ -47,28 +47,43 @@ pub(crate) fn empty(a: &mut App, ui: &Ui, r: Rect, d: u8) {
             y += h;
             row(y, 1.0, i + 1 == n, Ic::Folder, name, *b, *k)
         }
-        t(&p, l, y + h + 6.0, "Wyniki pojawiają się na bieżąco.", DIM, 12.0);
+        t(&p, l, y + h + 6.0, tr!("Wyniki pojawiają się na bieżąco.", "Results appear as they come."), DIM, 12.0);
         return;
     }
     let mut y = y;
     match &x.err {
         Some(e) => {
             ic(&p, Ic::Warn, l + 6.0, y, HIT, 1.0);
-            tb(&p, l + 22.0, y, "Skan się nie udał", WH, 13.0);
+            tb(&p, l + 22.0, y, tr!("Skan się nie udał", "The scan failed"), WH, 13.0);
             y += 20.0;
             tm(&p, l + 22.0, y, e, DIM, 12.0, r.right() - l - 30.0);
         }
         None => {
-            tb(&p, l, y, &format!("{} nie był jeszcze skanowany", x.title()), WH, 13.0);
+            tb(&p, l, y, &trf!("{} nie był jeszcze skanowany", "{} has not been scanned yet", x.title()), WH, 13.0);
             y += 20.0;
-            t(&p, l, y, "Skan tylko czyta, niczego nie zmienia.", DIM, 12.0);
+            t(
+                &p,
+                l,
+                y,
+                tr!("Skan tylko czyta, niczego nie zmienia.", "Scanning only reads, it changes nothing."),
+                DIM,
+                12.0,
+            );
         }
     }
     let snap = x.snap;
-    if button(ui, r4(l, y + 18.0, 120.0, 26.0), "Skanuj", Some(Ic::Scan), St::Primary) {
+    if button(ui, r4(l, y + 18.0, 120.0, 26.0), tr!("Skanuj", "Scan"), Some(Ic::Scan), St::Primary) {
         a.cmds.push(Cmd::Scan(d, None))
     }
-    if snap && button(ui, r4(l + 128.0, y + 18.0, 190.0, 26.0), "Wczytaj ostatni skan", Some(Ic::File), St::Plain) {
+    if snap
+        && button(
+            ui,
+            r4(l + 128.0, y + 18.0, 190.0, 26.0),
+            tr!("Wczytaj ostatni skan", "Load last scan"),
+            Some(Ic::File),
+            St::Plain,
+        )
+    {
         a.cmds.push(Cmd::LoadSnap(d))
     }
 }

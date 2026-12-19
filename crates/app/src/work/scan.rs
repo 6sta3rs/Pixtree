@@ -17,7 +17,13 @@ impl App {
         std::thread::spawn(move || {
             let r = px_scan::scan(&root, mode, &p).or_else(|e| {
                 if mode == Mode::Fast && !p.cancel.load(Relaxed) {
-                    let _ = tx.send(Msg::Note(format!("Szybki skan się nie udał, robię zwykły. {e}"), true));
+                    let _ = tx.send(Msg::Note(
+                        trf!(
+                            "Szybki skan się nie udał, robię zwykły. {e}",
+                            "Fast scan failed, doing a normal one. {e}"
+                        ),
+                        true,
+                    ));
                     px_scan::scan(&root, Mode::Normal, &p)
                 } else {
                     Err(e)
@@ -29,7 +35,7 @@ impl App {
             ctx.request_repaint();
             if let Some(t) = keep {
                 if let Err(e) = t.save(&px_core::store::snapshot_path(&root)) {
-                    let _ = tx.send(Msg::Note(format!("Nie zapisałem skanu: {e}"), true));
+                    let _ = tx.send(Msg::Note(trf!("Nie zapisałem skanu: {e}", "Could not save the scan: {e}"), true));
                 }
             }
         });

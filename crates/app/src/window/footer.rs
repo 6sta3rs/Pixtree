@@ -21,15 +21,20 @@ pub(crate) fn footer(a: &mut App, ui: &Ui, r: Rect) {
                 || matches!(page, Page::Review | Page::Exec | Page::Result | Page::Table),
             Cmd::PlanPanel,
         ),
-        ("Treemapa".into(), Ic::Treemap, page == Page::Tree && a.s.map_open, Cmd::Map),
-        ("Kolumny".into(), Ic::Columns, page == Page::Tree && a.shown().len() > 1, Cmd::Columns),
+        (tr!("Treemapa", "Treemap").into(), Ic::Treemap, page == Page::Tree && a.s.map_open, Cmd::Map),
+        (tr!("Kolumny", "Columns").into(), Ic::Columns, page == Page::Tree && a.shown().len() > 1, Cmd::Columns),
         (
-            "Struktura".into(),
+            tr!("Struktura", "Structure").into(),
             Ic::Model,
             page == Page::Struct,
             Cmd::Page(if page == Page::Struct { Page::Tree } else { Page::Struct }),
         ),
-        (if np > 0 { format!("Agenci {np}") } else { "Agenci".into() }, Ic::Agent, a.agents_open, Cmd::Agents),
+        (
+            if np > 0 { trf!("Agenci {np}", "Agents {np}") } else { tr!("Agenci", "Agents").into() },
+            Ic::Agent,
+            a.agents_open,
+            Cmd::Agents,
+        ),
     ] {
         let bw = w(&l, 12.0) + 34.0;
         let b = r4(x - bw, y + 2.0, bw, 20.0);
@@ -55,29 +60,51 @@ pub(crate) fn footer(a: &mut App, ui: &Ui, r: Rect) {
     let room = x - 24.0;
     if let Some(d) = a.shown().into_iter().find(|&d| a.disks[d as usize].job.as_ref().is_some_and(|j| !j.load)) {
         let c = a.disks[d as usize].job.as_ref().unwrap().p.current.lock().unwrap().clone();
-        t(p, 12.0, cy, &format!("Czytam: {}", tail(&c, (room / (12.0 * CW)) as usize - 8)), TX, 12.0);
+        let l = tr!("Czytam: ", "Reading: ");
+        t(p, 12.0, cy, &format!("{l}{}", tail(&c, (room / (12.0 * CW)) as usize - l.len())), TX, 12.0);
         return;
     }
     let hint = match page {
-        Page::Tree if !a.query.is_empty() && a.hover.is_none() => {
-            Some("Enter: pierwsze trafienie   Spacja: zaznacz   Esc: zamknij szukanie")
-        }
-        Page::Tree if a.map_full && a.hover.is_none() => {
-            Some("Dwuklik: wejdź   Backspace: wyżej   Kółko: przybliż   Przeciągnij: zaznacz ramką")
-        }
-        Page::Struct if a.hover.is_none() => {
-            Some("Przeciągnij, żeby przenieść   F2: zmień nazwę   Ctrl+N: nowy folder   Del: usuń w planie")
-        }
-        Page::Review => Some("Dwuklik pokazuje pozycję w drzewie, prawy przycisk wycofuje ją z planu"),
-        Page::Exec => Some("Oryginały są usuwane dopiero po sprawdzeniu kopii"),
-        Page::Result => Some("Raport jest w Historii. Cofnięcie przenosi foldery z powrotem"),
-        Page::History => Some("Historia obejmuje tylko zmiany zrobione w pixtree"),
-        Page::Types | Page::Dups => Some("~ oznacza Twój folder użytkownika"),
-        Page::Table => Some("Litera wybiera dysk, brak zostawia folder na miejscu"),
+        Page::Tree if !a.query.is_empty() && a.hover.is_none() => Some(tr!(
+            "Enter: pierwsze trafienie   Spacja: zaznacz   Esc: zamknij szukanie",
+            "Enter: first match   Space: select   Esc: close search"
+        )),
+        Page::Tree if a.map_full && a.hover.is_none() => Some(tr!(
+            "Dwuklik: wejdź   Backspace: wyżej   Kółko: przybliż   Przeciągnij: zaznacz ramką",
+            "Double-click: open   Backspace: up   Wheel: zoom   Drag: box select"
+        )),
+        Page::Struct if a.hover.is_none() => Some(tr!(
+            "Przeciągnij, żeby przenieść   F2: zmień nazwę   Ctrl+N: nowy folder   Del: usuń w planie",
+            "Drag to move   F2: rename   Ctrl+N: new folder   Del: delete in plan"
+        )),
+        Page::Review => Some(tr!(
+            "Dwuklik pokazuje pozycję w drzewie, prawy przycisk wycofuje ją z planu",
+            "Double-click shows the item in the tree, right-click removes it from the plan"
+        )),
+        Page::Exec => Some(tr!(
+            "Oryginały są usuwane dopiero po sprawdzeniu kopii",
+            "Originals are removed only after the copy is verified"
+        )),
+        Page::Result => Some(tr!(
+            "Raport jest w Historii. Cofnięcie przenosi foldery z powrotem",
+            "The report is in History. Undo moves the folders back"
+        )),
+        Page::History => Some(tr!(
+            "Historia obejmuje tylko zmiany zrobione w pixtree",
+            "History only covers changes made in pixtree"
+        )),
+        Page::Types | Page::Dups => Some(tr!("~ oznacza Twój folder użytkownika", "~ means your user folder")),
+        Page::Table => Some(tr!(
+            "Litera wybiera dysk, brak zostawia folder na miejscu",
+            "A letter picks the drive, none leaves the folder in place"
+        )),
         Page::Bench => Some(if a.bench.is_some() {
-            "Esc zatrzymuje test"
+            tr!("Esc zatrzymuje test", "Esc stops the test")
         } else {
-            "Wartości są zmierzone przez pixtree na Twoich dyskach"
+            tr!(
+                "Wartości są zmierzone przez pixtree na Twoich dyskach",
+                "Values were measured by pixtree on your drives"
+            )
         }),
         _ => None,
     };
@@ -102,7 +129,7 @@ pub(crate) fn footer(a: &mut App, ui: &Ui, r: Rect) {
         },
         _ => match cx.real(k) {
             Some((d, i)) => (here, "←", cx.tree(d).path(i), panes::disk_color(a, Some(k.0))),
-            None => (here, "", "nowy folder w planie".into(), AD),
+            None => (here, "", tr!("nowy folder w planie", "new folder in the plan").into(), AD),
         },
     };
     let half = if to.is_empty() { room } else { (room * 0.5).max(room - w(&to, 12.0) - 40.0) };

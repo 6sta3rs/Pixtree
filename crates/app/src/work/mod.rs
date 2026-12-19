@@ -10,7 +10,9 @@ pub use messages::Msg;
 use crate::{commands::*, model::*, state::*};
 use std::time::Instant;
 
-pub(crate) const CRASH: &str = "Błąd programu. Odśwież skan (F5) i sprawdź Historię.";
+pub(crate) fn crash() -> &'static str {
+    tr!("Błąd programu. Odśwież skan (F5) i sprawdź Historię.", "Program error. Rescan (F5) and check History.")
+}
 /// Błąd w wątku nie może zablokować okna na zawsze.
 pub(crate) fn safe<T>(f: impl FnOnce() -> T) -> Option<T> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).ok()
@@ -57,11 +59,19 @@ impl App {
     /// Trwa plan albo usuwanie: wtedy nie wolno zmieniać planu, skanować ani usuwać.
     pub(crate) fn working(&mut self) -> bool {
         if self.exec.as_ref().is_some_and(|e| e.report.is_none()) {
-            self.note("Trwa wykonywanie planu", "Poczekaj na koniec albo je zatrzymaj.", true);
+            self.note(
+                tr!("Trwa wykonywanie planu", "The plan is running"),
+                tr!("Poczekaj na koniec albo je zatrzymaj.", "Wait for it to finish or stop it."),
+                true,
+            );
             return true;
         }
         if self.deleting {
-            self.note("Trwa usuwanie albo cofanie", "Spróbuj za chwilę.", true);
+            self.note(
+                tr!("Trwa usuwanie albo cofanie", "Deleting or undo in progress"),
+                tr!("Spróbuj za chwilę.", "Try again in a moment."),
+                true,
+            );
             return true;
         }
         false

@@ -29,8 +29,11 @@ impl App {
         }
         if name.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|']) || name.ends_with('.') {
             self.note(
-                "Tej nazwy Windows nie przyjmie",
-                "Nie może mieć znaków \\ / : * ? \" < > | ani kropki na końcu.",
+                tr!("Tej nazwy Windows nie przyjmie", "Windows will not accept this name"),
+                tr!(
+                    "Nie może mieć znaków \\ / : * ? \" < > | ani kropki na końcu.",
+                    "It cannot contain \\ / : * ? \" < > | or end with a dot."
+                ),
                 true,
             );
             return;
@@ -46,7 +49,7 @@ impl App {
         let new = format!("{}\\{name}", path.rsplit_once('\\').map_or("", |x| x.0));
         let virt = matches!(e.key.1, RKey::Virt(_));
         if new != path && px_core::norm(&new) != px_core::norm(&path) && cx.at(&new).is_some() {
-            self.note("Taka nazwa już tu jest", &new, true);
+            self.note(tr!("Taka nazwa już tu jest", "That name already exists here"), &new, true);
             return;
         }
         let v = e.view;
@@ -85,8 +88,9 @@ impl App {
         let at = if cx.is_dir(at) { at } else { cx.parent(at).unwrap_or(at) };
         let dir = cx.path(at).trim_end_matches('\\').to_string();
         let mut n = 1;
+        let name = tr!("Nowy folder", "New folder");
         let p = loop {
-            let p = format!("{dir}\\Nowy folder{}", if n == 1 { String::new() } else { format!(" {n}") });
+            let p = format!("{dir}\\{name}{}", if n == 1 { String::new() } else { format!(" {n}") });
             if cx.at(&p).is_none() {
                 break p;
             }
@@ -102,7 +106,7 @@ impl App {
         if let Some(k) = self.cx().at(&path) {
             self.open_to(v, k);
             self.select(v, k);
-            self.edit = Some(Edit { key: k, view: v, text: "Nowy folder".into(), fresh: true })
+            self.edit = Some(Edit { key: k, view: v, text: name.into(), fresh: true })
         }
     }
     pub(crate) fn undo_last(&mut self) {
@@ -113,7 +117,11 @@ impl App {
                     self.save_plan()
                 }
                 Some(Und::History(id, ids)) => self.undo_hist(id, ids),
-                None => self.note("Nie ma czego cofać", "Starsze zmiany cofniesz w Historii.", false),
+                None => self.note(
+                    tr!("Nie ma czego cofać", "Nothing to undo"),
+                    tr!("Starsze zmiany cofniesz w Historii.", "Undo older changes in History."),
+                    false,
+                ),
             }
         }
     }
@@ -129,9 +137,16 @@ impl App {
         self.undo_hist(id, ids)
     }
     pub(crate) fn undo_hist(&mut self, id: u64, ids: Vec<(u8, Id)>) {
-        self.note("Cofam zmianę…", "Przy dużych folderach to potrwa. Nie wyłączaj komputera.", false);
+        self.note(
+            tr!("Cofam zmianę…", "Undoing the change…"),
+            tr!(
+                "Przy dużych folderach to potrwa. Nie wyłączaj komputera.",
+                "Large folders take a while. Don't turn off the computer."
+            ),
+            false,
+        );
         self.deleting = true;
         let e = self.epoch;
-        self.bg(move || Msg::Undone(e, id, ids, safe(|| px_plan::undo(id)).unwrap_or_else(|| Err(CRASH.into()))));
+        self.bg(move || Msg::Undone(e, id, ids, safe(|| px_plan::undo(id)).unwrap_or_else(|| Err(crash().into()))));
     }
 }

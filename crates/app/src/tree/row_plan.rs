@@ -18,27 +18,42 @@ pub(super) fn row_plan(a: &App, cx: &Cx, p: &Painter, g: &Geo, row: &Row, st: &R
         if hit {
             if let Some(w) = prot {
                 ic(p, Ic::Lock, x + 5.0, cy, DIM, 1.0);
-                tm(p, x + 18.0, cy, &format!("chroniony: {w}"), DIM, s, room - 18.0);
+                tm(p, x + 18.0, cy, &trf!("chroniony: {w}", "protected: {w}"), DIM, s, room - 18.0);
             } else {
                 check(p, x, cy, sel);
-                t(p, x + 18.0, cy, if sel { "zaznaczony" } else { "można usunąć" }, if sel { WH } else { DIM }, s);
+                t(
+                    p,
+                    x + 18.0,
+                    cy,
+                    if sel { tr!("zaznaczony", "selected") } else { tr!("można usunąć", "can delete") },
+                    if sel { WH } else { DIM },
+                    s,
+                );
             }
         } else if let Some((o, i, n)) = op {
             let del = part.rm;
             match o.kind {
                 Kind::Delete => {
-                    t(p, x, cy, "× usuń", RM, s);
+                    t(p, x, cy, tr!("× usuń", "× delete"), RM, s);
                 }
                 Kind::Rename if Some(n) == real.map(|r| r.1) => {
-                    tm(p, x, cy, &format!("nazwa → {}", o.dst.rsplit('\\').next().unwrap_or("")), RN, s, room);
+                    tm(
+                        p,
+                        x,
+                        cy,
+                        &trf!("nazwa → {}", "name → {}", o.dst.rsplit('\\').next().unwrap_or("")),
+                        RN,
+                        s,
+                        room,
+                    );
                 }
                 Kind::Rename => {}
                 _ => {
                     let dst = cx.planned(real.unwrap().0, real.unwrap().1).unwrap_or_default();
                     let cl = disk_color(a, a.ov.dst.get(&i).copied());
-                    let tx = if del > 0 { format!("usuń {}", fmt_size(del)) } else { String::new() };
+                    let tx = if del > 0 { trf!("usuń {}", "delete {}", fmt_size(del)) } else { String::new() };
                     let m = room - if del > 0 { w(&tx, s) + 14.0 } else { 0.0 };
-                    let a = if o.kind == Kind::Copy { "kopia →" } else { "→" };
+                    let a = if o.kind == Kind::Copy { tr!("kopia →", "copy →") } else { "→" };
                     let e = t(
                         &p,
                         x,
@@ -67,12 +82,12 @@ pub(super) fn row_plan(a: &App, cx: &Cx, p: &Painter, g: &Geo, row: &Row, st: &R
                     );
                 }
                 None => {
-                    t(p, x, cy, "+ nowy folder", AD, s);
+                    t(p, x, cy, tr!("+ nowy folder", "+ new folder"), AD, s);
                 }
             }
         } else if !matches!(k.1, RKey::Ghost(..)) {
             if after && row.size == 0 && part.mv > 0 {
-                t(p, x, cy, "pusty po przeniesieniu", DIM, s);
+                t(p, x, cy, tr!("pusty po przeniesieniu", "empty after move"), DIM, s);
             } else if !after && !ro {
                 plan_sum(p, x, cy, part, s, room)
             }

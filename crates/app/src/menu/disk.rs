@@ -11,34 +11,49 @@ pub fn disk_menu(a: &App, d: u8, at: Pos2) -> Menu {
     let x = &a.disks[d as usize];
     let root = x.d.root.clone();
     let mut v = vec![
-        act(Ic::Gauge, "Testuj wydajność…", "Ctrl+B", Bench(vec![root.clone()], true)),
-        act(Ic::Scan, "Skanuj ponownie", "F5", Scan(d, None)),
-        act(Ic::Folder, "Pokaż w Eksploratorze", "Ctrl+E", ExplorerPath(root.clone())),
-        act(Ic::Treemap, "Pokaż treemapę dysku", "M", MapZoom(d, ROOT)),
-        act(Ic::Plus, "Nowy folder na dysku", "Ctrl+N", NewDir(Some((d, RKey::Real(ROOT))))),
+        act(Ic::Gauge, tr!("Testuj wydajność…", "Test speed…"), "Ctrl+B", Bench(vec![root.clone()], true)),
+        act(Ic::Scan, tr!("Skanuj ponownie", "Rescan"), "F5", Scan(d, None)),
+        act(Ic::Folder, tr!("Pokaż w Eksploratorze", "Show in Explorer"), "Ctrl+E", ExplorerPath(root.clone())),
+        act(Ic::Treemap, tr!("Pokaż treemapę dysku", "Show drive treemap"), "M", MapZoom(d, ROOT)),
+        act(
+            Ic::Plus,
+            tr!("Nowy folder na dysku", "New folder on drive"),
+            "Ctrl+N",
+            NewDir(Some((d, RKey::Real(ROOT)))),
+        ),
         Item::Sep,
     ];
     v.extend(bench_info(a, &root));
     v.push(Item::Sep);
-    v.push(on(a.shown().len() > 1, act(Ic::Cross, "Zamknij panel dysku", "Ctrl+W", Toggle(d))));
-    v.push(act(Ic::File, "Właściwości dysku", "Alt+Enter", Props));
+    v.push(on(
+        a.shown().len() > 1,
+        act(Ic::Cross, tr!("Zamknij panel dysku", "Close drive pane"), "Ctrl+W", Toggle(d)),
+    ));
+    v.push(act(Ic::File, tr!("Właściwości dysku", "Drive properties"), "Alt+Enter", Props));
     Menu::new(at, v)
 }
 pub(crate) fn bench_info(a: &App, root: &str) -> Vec<Item> {
     let i = |l: &str, r: String, c| Item::Info(l.into(), r, c);
     match a.s.bench.get(root).and_then(|b| b.first()) {
-        None => vec![Item::Head("Wydajność".into()), i("jeszcze nie mierzona", String::new(), DIM)],
+        None => vec![
+            Item::Head(tr!("Wydajność", "Speed").into()),
+            i(tr!("jeszcze nie mierzona", "not measured yet"), String::new(), DIM),
+        ],
         Some(b) => {
-            let mut v = vec![Item::Head(format!("Wydajność, test {}", when(b.when)))];
+            let mut v = vec![Item::Head(trf!("Wydajność, test {}", "Speed, test {}", when(b.when)))];
             for (k, l, c) in [
-                (0, "odczyt ciągły", RD),
-                (1, "zapis ciągły", WR),
-                (2, "odczyt losowy 1 MB", RD),
-                (3, "odczyt losowy 64 KB", RD),
+                (0, tr!("odczyt ciągły", "sequential read"), RD),
+                (1, tr!("zapis ciągły", "sequential write"), WR),
+                (2, tr!("odczyt losowy 1 MB", "random read 1 MB"), RD),
+                (3, tr!("odczyt losowy 64 KB", "random read 64 KB"), RD),
             ] {
                 v.push(i(l, mbs(b.mbs[k]), c))
             }
-            v.push(i("czas dostępu", b.access_ms.map_or("—".into(), |m| format!("{m:.1} ms").replace('.', ",")), WH));
+            v.push(i(
+                tr!("czas dostępu", "access time"),
+                b.access_ms.map_or("—".into(), |m| px_core::fmt_dec(format!("{m:.1} ms"))),
+                WH,
+            ));
             v
         }
     }
@@ -48,7 +63,7 @@ pub fn mbs(v: Option<f32>) -> String {
         if m >= 100.0 {
             format!("{} MB/s", fmt_num(m.round() as u64))
         } else {
-            format!("{m:.1} MB/s").replace('.', ",")
+            px_core::fmt_dec(format!("{m:.1} MB/s"))
         }
     })
 }
@@ -64,12 +79,16 @@ pub fn disk_card(a: &App, p: &egui::Painter, at: Pos2, d: u8) {
     let n = v.len();
     for (l, r) in [
         ("model", k.d.model.clone()),
-        ("typ", k.kind()),
+        (tr!("typ", "type"), k.kind()),
         (
-            "system plików",
-            if k.d.cluster > 0 { format!("{}, klaster {} KB", k.d.fs, k.d.cluster / 1024) } else { k.d.fs.clone() },
+            tr!("system plików", "file system"),
+            if k.d.cluster > 0 {
+                trf!("{}, klaster {} KB", "{}, {} KB cluster", k.d.fs, k.d.cluster / 1024)
+            } else {
+                k.d.fs.clone()
+            },
         ),
-        ("pojemność", fmt_size(k.d.total)),
+        (tr!("pojemność", "capacity"), fmt_size(k.d.total)),
     ] {
         if !r.is_empty() {
             v.push((l.into(), r, TX))

@@ -54,8 +54,8 @@ impl App {
             Msg::Admin(r) => match r {
                 Ok(()) => self.ctx.send_viewport_cmd(egui::ViewportCommand::Close),
                 Err(e) => self.note(
-                    "Szybki skan wymaga zgody administratora",
-                    &format!("{e} Możesz użyć zwykłego skanu."),
+                    tr!("Szybki skan wymaga zgody administratora", "Fast scan needs administrator permission"),
+                    &trf!("{e} Możesz użyć zwykłego skanu.", "{e} You can use a normal scan."),
                     true,
                 ),
             },

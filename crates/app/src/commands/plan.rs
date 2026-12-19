@@ -37,7 +37,13 @@ impl App {
         }
         let keep = match self.keepers() {
             Ok(k) => k,
-            Err(e) => return self.note("Zostałby plik bez żadnej kopii", &e, true),
+            Err(e) => {
+                return self.note(
+                    tr!("Zostałby plik bez żadnej kopii", "A file would be left without any copy"),
+                    &e,
+                    true,
+                )
+            }
         };
         // pilnujemy, żeby w chwili wykonania planu kopia nadal istniała
         if let (false, Some((d, g))) = (keep.is_empty(), &self.dups) {
@@ -132,7 +138,7 @@ impl App {
             p.ops.clear();
             Ok(())
         });
-        self.note("Plan wyczyszczony", "Ctrl+Z przywraca.", false)
+        self.note(tr!("Plan wyczyszczony", "Plan cleared"), tr!("Ctrl+Z przywraca.", "Ctrl+Z restores it."), false)
     }
     pub(crate) fn plan_check(&mut self) {
         self.dirty = true;

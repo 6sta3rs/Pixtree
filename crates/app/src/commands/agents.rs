@@ -19,8 +19,9 @@ impl App {
             }
             for o in ops {
                 if let Some(x) = q.ops.iter().find(|x| px_core::norm(&x.src) == px_core::norm(&o.src)) {
-                    return Err(format!(
+                    return Err(trf!(
                         "Masz już w planie własną zmianę: {}. Odznacz tę pozycję albo wycofaj swoją.",
+                        "The plan already has your own change: {}. Uncheck this item or remove yours.",
                         x.src
                     ));
                 }
@@ -28,35 +29,35 @@ impl App {
             }
             Ok(())
         }) {
-            px_agent::close(&id, &format!("przyjęte {n} z {}", p.items.len()));
+            px_agent::close(&id, &trf!("przyjęte {n} z {}", "accepted {n} of {}", p.items.len()));
             self.props.retain(|p| p.id != id);
             self.s.plan_open = true;
             self.agents_open = !self.props.is_empty()
         }
     }
     pub(crate) fn reject_proposal(&mut self, id: String) {
-        px_agent::close(&id, "odrzucone");
+        px_agent::close(&id, tr!("odrzucone", "rejected"));
         self.props.retain(|p| p.id != id);
         self.agents_open = !self.props.is_empty()
     }
     pub(crate) fn block_agent(&mut self, who: String) {
         self.acfg = px_agent::config();
-        if let Some(i) = self.acfg.blocked.iter().position(|b| *b == who) {
+        if let Some(i) = self.acfg.blocked.iter().position(|b| px_agent::same_agent(b, &who)) {
             self.acfg.blocked.remove(i);
         } else {
             self.acfg.blocked.push(who.clone());
-            for p in self.props.iter().filter(|p| p.who == who) {
-                px_agent::close(&p.id, "odrzucone, agent zablokowany")
+            for p in self.props.iter().filter(|p| px_agent::same_agent(&p.who, &who)) {
+                px_agent::close(&p.id, tr!("odrzucone, agent zablokowany", "rejected, agent blocked"))
             }
-            self.props.retain(|p| p.who != who)
+            self.props.retain(|p| !px_agent::same_agent(&p.who, &who))
         }
         let r = px_agent::set_config(&self.acfg);
-        self.err("Agenci", r)
+        self.err(tr!("Agenci", "Agents"), r)
     }
     pub(crate) fn pause_agents(&mut self) {
         self.acfg = px_agent::config();
         self.acfg.paused = !self.acfg.paused;
         let r = px_agent::set_config(&self.acfg);
-        self.err("Agenci", r)
+        self.err(tr!("Agenci", "Agents"), r)
     }
 }

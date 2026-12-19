@@ -14,7 +14,7 @@ impl App {
     pub(crate) fn zoom_map(&mut self, d: u8, i: Id) {
         if self.trees[d as usize].is_none() {
             self.need(d);
-            return self.note("Najpierw przeskanuj ten dysk", "", true);
+            return self.note(tr!("Najpierw przeskanuj ten dysk", "Scan this drive first"), "", true);
         }
         let i = {
             let t = self.cx().tree(d);

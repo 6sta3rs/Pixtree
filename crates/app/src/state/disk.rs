@@ -34,24 +34,24 @@ impl Disk {
         let l = if !self.d.label.is_empty() {
             &self.d.label
         } else if self.d.network {
-            "Dysk sieciowy"
+            tr!("Dysk sieciowy", "Network Drive")
         } else if self.d.removable {
-            "Dysk wymienny"
+            tr!("Dysk wymienny", "Removable Disk")
         } else {
-            "Dysk lokalny"
+            tr!("Dysk lokalny", "Local Disk")
         };
         format!("{} {l}", self.letter())
     }
     pub fn kind(&self) -> String {
         let s = match self.d.spinning {
-            Some(true) => "talerzowy",
+            Some(true) => tr!("talerzowy", "HDD"),
             Some(false) => "SSD",
             None => "",
         };
         match (s, self.d.bus.as_str()) {
             ("", b) => b.to_string(),
             (s, "") => s.to_string(),
-            ("talerzowy", b) => format!("talerzowy, przez {b}"),
+            (s, b) if self.d.spinning == Some(true) => trf!("{s}, przez {b}", "{s}, via {b}"),
             (s, b) => format!("{s}, {b}"),
         }
     }

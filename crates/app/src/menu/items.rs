@@ -52,7 +52,7 @@ pub(crate) fn note(i: Item, n: &str) -> Item {
 pub(crate) fn forever() -> Item {
     Item::Act(Act {
         ic: Some(Ic::Trash),
-        label: "Usuń na stałe…".into(),
+        label: tr!("Usuń na stałe…", "Delete permanently…").into(),
         key: "Shift+Del",
         cmd: Cmd::Forever,
         sub: vec![],

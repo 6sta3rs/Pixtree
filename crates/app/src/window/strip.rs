@@ -3,7 +3,7 @@ use super::*;
 use crate::icons::Ic;
 use crate::menu;
 use eframe::egui::{self, pos2, Rect, Sense, Ui};
-use px_core::{fmt_num, fmt_size, plural, ROOT};
+use px_core::{fmt_num, fmt_size, ROOT};
 use std::sync::atomic::Ordering::Relaxed;
 
 pub(crate) fn strip(a: &mut App, ui: &Ui, r: Rect) {
@@ -14,19 +14,20 @@ pub(crate) fn strip(a: &mut App, ui: &Ui, r: Rect) {
     // wybór dysków
     let b = r4(10.0, 36.0, 174.0, 24.0);
     let re = ui.interact(b, ui.scope_id().with("drives"), Sense::click());
-    re.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "Wybierz dyski"));
+    re.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, tr!("Wybierz dyski", "Choose drives")));
     let open = a.menu.as_ref().is_some_and(|m| m.disks);
     boxed(p, b, if re.hovered() { EDGE } else { BTN }, if open { WH } else { EDGE });
     ic(p, Ic::Drive, 24.0, 48.0, WH, 1.0);
     let l = match shown.len() {
-        0 => "Wybierz dyski".into(),
+        0 => tr!("Wybierz dyski", "Choose drives").into(),
         1 => a.disks[shown[0] as usize].title(),
-        2 => format!(
+        2 => trf!(
             "{} {}: 2 dyski",
+            "{} {}: 2 drives",
             a.disks[shown[0] as usize].letter(),
             a.disks[shown[1] as usize].letter().trim_end_matches(':')
         ),
-        n => format!("{n} {}", plural(n as u64, "dysk", "dyski", "dysków")),
+        n => format!("{n} {}", trn!(n as u64, "dysk", "dyski", "dysków"; "drive", "drives")),
     };
     tm(p, 38.0, 48.0, &l, WH, 12.0, 120.0);
     ic(p, Ic::Caret, 171.0, 48.0, TX, 1.0);
@@ -50,31 +51,35 @@ pub(crate) fn strip(a: &mut App, ui: &Ui, r: Rect) {
         if button(ui, r4(190.0, 36.0, 84.0, 24.0), "Stop", Some(Ic::Cross), St::Plain) {
             a.cmds.push(Cmd::StopScan(cur))
         }
-    } else if button(ui, r4(190.0, 36.0, 84.0, 24.0), "Skanuj", Some(Ic::Scan), St::Plain) {
+    } else if button(ui, r4(190.0, 36.0, 84.0, 24.0), tr!("Skanuj", "Scan"), Some(Ic::Scan), St::Plain) {
         a.cmds.push(Cmd::ScanShown(None))
     }
     let d = &a.disks[cur as usize];
     let used = d.d.total.saturating_sub(d.d.free).max(1);
     let (tx, right, f) = match (job, &a.trees[cur as usize]) {
-        (Some((_, _, _, true, _)), _) => ("wczytuję skan".into(), String::new(), 0.5),
+        (Some((_, _, _, true, _)), _) => (tr!("wczytuję skan", "loading scan").into(), String::new(), 0.5),
         (Some((s, b, _, _, _)), _) => {
             let f = (b as f32 / used as f32).min(0.99);
             (
-                if d.d.root.len() <= 3 { format!("skanowanie {:.0}%", f * 100.0) } else { "skanowanie".into() },
-                format!("{s:.1} s").replace('.', ","),
+                if d.d.root.len() <= 3 {
+                    trf!("skanowanie {:.0}%", "scanning {:.0}%", f * 100.0)
+                } else {
+                    tr!("skanowanie", "scanning").into()
+                },
+                px_core::fmt_dec(format!("{s:.1} s")),
                 f,
             )
         }
         (None, Some(t)) => (
             if d.stale {
-                "skan nieaktualny, F5".into()
+                tr!("skan nieaktualny, F5", "scan out of date, F5").into()
             } else {
-                format!("skan gotowy w {}", format!("{:.1} s", t.secs).replace('.', ","))
+                trf!("skan gotowy w {}", "scanned in {}", px_core::fmt_dec(format!("{:.1} s", t.secs)))
             },
             when(t.scanned_at),
             1.0,
         ),
-        _ => ("bez skanu".into(), String::new(), 0.0),
+        _ => (tr!("bez skanu", "no scan").into(), String::new(), 0.0),
     };
     t(
         p,
@@ -102,8 +107,8 @@ pub(crate) fn strip(a: &mut App, ui: &Ui, r: Rect) {
         tb(p, x + 28.0, 45.0, &elide(&d.title(), 12.0, 160.0), WH, 12.0);
         tr(p, x + 266.0, 45.0, &fmt_size(d.d.total), DIM, 12.0);
         bar(p, x + 8.0, 61.0, d.d.total.saturating_sub(d.d.free) as f32 / d.d.total.max(1) as f32, BAR, 52, 10.0);
-        t(p, x + 8.0, 79.0, &format!("zajęte {}", fmt_size(d.d.total.saturating_sub(d.d.free))), TX, 12.0);
-        trb(p, x + 266.0, 79.0, &format!("wolne {}", fmt_size(d.d.free)), WH, 12.0);
+        t(p, x + 8.0, 79.0, &trf!("zajęte {}", "used {}", fmt_size(d.d.total.saturating_sub(d.d.free))), TX, 12.0);
+        trb(p, x + 266.0, 79.0, &trf!("wolne {}", "{} free", fmt_size(d.d.free)), WH, 12.0);
         x += 276.0;
     }
     fill(p, r4(x, 38.0, 1.0, 48.0), LN);
@@ -118,7 +123,11 @@ pub(crate) fn strip(a: &mut App, ui: &Ui, r: Rect) {
             p,
             x + 20.0,
             45.0,
-            &format!("{} {}", sel.len(), plural(sel.len() as u64, "zaznaczony", "zaznaczone", "zaznaczonych")),
+            &format!(
+                "{} {}",
+                sel.len(),
+                trn!(sel.len() as u64, "zaznaczony", "zaznaczone", "zaznaczonych"; "selected", "selected")
+            ),
             WH,
             12.0,
         );
@@ -127,9 +136,10 @@ pub(crate) fn strip(a: &mut App, ui: &Ui, r: Rect) {
             p,
             x,
             79.0,
-            &format!(
+            &trf!(
                 "{} zajętego miejsca na {}",
-                format!("{:.1}%", s as f32 / used as f32 * 100.0).replace('.', ","),
+                "{} of used space on {}",
+                px_core::fmt_dec(format!("{:.1}%", s as f32 / used as f32 * 100.0)),
                 d.letter()
             ),
             DIM,
@@ -145,8 +155,9 @@ pub(crate) fn strip(a: &mut App, ui: &Ui, r: Rect) {
             x + 20.0,
             45.0,
             &elide(
-                &format!(
+                &trf!(
                     "Jesteś w: {}",
+                    "You are in: {}",
                     if k.1 == RKey::Real(ROOT) { a.disks[k.0 as usize].letter() } else { cx.name(k) }
                 ),
                 12.0,
@@ -155,17 +166,28 @@ pub(crate) fn strip(a: &mut App, ui: &Ui, r: Rect) {
             WH,
             12.0,
         );
-        t(p, x, 62.0, &format!("{} · {} {}", fmt_size(s), fmt_num(f), plural(f, "plik", "pliki", "plików")), TX, 12.0);
+        t(
+            p,
+            x,
+            62.0,
+            &format!("{} · {} {}", fmt_size(s), fmt_num(f), trn!(f, "plik", "pliki", "plików"; "file", "files")),
+            TX,
+            12.0,
+        );
         let l = match k.1 {
             RKey::Virt(h) => match a.ov.virt[&h].src {
-                Some((d, _)) => format!("przyjdzie z {}", a.disks[d as usize].letter()),
-                None => format!("nowy folder na {}", a.disks[k.0 as usize].letter()),
+                Some((d, _)) => trf!("przyjdzie z {}", "coming from {}", a.disks[d as usize].letter()),
+                None => trf!("nowy folder na {}", "new folder on {}", a.disks[k.0 as usize].letter()),
             },
-            RKey::Ghost(d, _) => format!("przyjdzie z {}", a.disks[d as usize].letter()),
-            RKey::Real(ROOT) => if d.d.root.len() > 3 { "cały folder" } else { "cały dysk" }.into(),
-            _ => format!(
+            RKey::Ghost(d, _) => trf!("przyjdzie z {}", "coming from {}", a.disks[d as usize].letter()),
+            RKey::Real(ROOT) => {
+                if d.d.root.len() > 3 { tr!("cały folder", "whole folder") } else { tr!("cały dysk", "whole drive") }
+                    .into()
+            }
+            _ => trf!(
                 "{} zajętego miejsca na {}",
-                format!("{:.1}%", s as f32 / used as f32 * 100.0).replace('.', ","),
+                "{} of used space on {}",
+                px_core::fmt_dec(format!("{:.1}%", s as f32 / used as f32 * 100.0)),
                 d.letter()
             ),
         };
@@ -174,7 +196,9 @@ pub(crate) fn strip(a: &mut App, ui: &Ui, r: Rect) {
     // dodaj dysk
     let b = r4(r.right() - 36.0, 50.0, 24.0, 24.0);
     let re = ui.interact(b, ui.scope_id().with("add"), Sense::click());
-    re.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Pokaż kolejny dysk"));
+    re.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, true, tr!("Pokaż kolejny dysk", "Show another drive"))
+    });
     boxed(p, b, if re.hovered() { EDGE } else { BTN }, EDGE);
     ic(p, Ic::Plus, b.center().x, b.center().y, if re.hovered() { WH } else { TX }, 1.0);
     if re.clicked() {
@@ -183,7 +207,12 @@ pub(crate) fn strip(a: &mut App, ui: &Ui, r: Rect) {
             .map(|d| menu::act(Ic::Drive, &a.disks[d as usize].title(), "", Cmd::Toggle(d)))
             .chain([
                 menu::Item::Sep,
-                menu::act(Ic::Folder, "Dodaj folder albo dysk sieciowy…", "", Cmd::PickDialog(Pick::Scan)),
+                menu::act(
+                    Ic::Folder,
+                    tr!("Dodaj folder albo dysk sieciowy…", "Add folder or network drive…"),
+                    "",
+                    Cmd::PickDialog(Pick::Scan),
+                ),
             ])
             .collect();
         a.menu = Some(menu::Menu::new(pos2(r.right() - 12.0, 78.0), v));

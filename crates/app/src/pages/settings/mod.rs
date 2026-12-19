@@ -15,17 +15,17 @@ pub(super) fn settings(a: &mut App, ui: &Ui, r: Rect) {
     let l = r4(r.left(), r.top(), 230.0, r.height());
     fill(&p, l, PAN);
     fill(&p, r4(l.right(), r.top(), 1.0, r.height()), LN);
-    if button(ui, r4(l.left() + 12.0, r.top() + 12.0, 206.0, 26.0), "Wróć", Some(Ic::Undo), St::Plain) {
+    if button(ui, r4(l.left() + 12.0, r.top() + 12.0, 206.0, 26.0), tr!("Wróć", "Back"), Some(Ic::Undo), St::Plain) {
         a.cmds.push(Cmd::Back)
     }
-    tc(&p, r4(l.left(), r.top() + 42.0, 230.0, 20.0), "albo klawisz Esc", DIM, 11.0);
+    tc(&p, r4(l.left(), r.top() + 42.0, 230.0, 20.0), tr!("albo klawisz Esc", "or press Esc"), DIM, 11.0);
     for (i, (ico, n)) in [
-        (Ic::Gear, "Widok"),
-        (Ic::Treemap, "Treemapa"),
-        (Ic::Scan, "Skanowanie"),
-        (Ic::Trash, "Usuwanie"),
-        (Ic::Agent, "Agenci"),
-        (Ic::Refresh, "Aktualizacje"),
+        (Ic::Gear, tr!("Widok", "View")),
+        (Ic::Treemap, tr!("Treemapa", "Treemap")),
+        (Ic::Scan, tr!("Skanowanie", "Scanning")),
+        (Ic::Trash, tr!("Usuwanie", "Deleting")),
+        (Ic::Agent, tr!("Agenci", "Agents")),
+        (Ic::Refresh, tr!("Aktualizacje", "Updates")),
     ]
     .iter()
     .enumerate()

@@ -71,7 +71,7 @@ impl App {
                         x.snap = false
                     }
                     if self.trees[d as usize].is_some() {
-                        self.note("Skan się nie udał", &e, true)
+                        self.note(tr!("Skan się nie udał", "The scan failed"), &e, true)
                     }
                 }
             }

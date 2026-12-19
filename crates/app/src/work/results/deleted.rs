@@ -1,6 +1,6 @@
 //! Wynik usuwania: drzewo, plan, duplikaty i Cofnij nadążają za dyskiem.
 use crate::{state::*, work::*};
-use px_core::{fmt_size, inside, plural, Id};
+use px_core::{fmt_size, inside, Id};
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Instant;
@@ -50,20 +50,28 @@ impl App {
         let what = if paths.len() == 1 {
             one
         } else {
-            format!("{} {}", paths.len(), plural(paths.len() as u64, "element", "elementy", "elementów"))
+            format!("{} {}", paths.len(), trn!(paths.len() as u64, "element", "elementy", "elementów"; "item", "items"))
         };
         if let Some(id) = rm.id {
             self.undo.push(Und::History(id, gone.clone()))
         }
         match r {
             Ok(()) => {
-                let n = if forever { "usunięte na stałe" } else { "w Koszu" };
-                let text = if forever {
-                    format!("zwolnione {}", fmt_size(size))
+                let n = if forever {
+                    tr!("usunięte na stałe", "permanently deleted")
                 } else {
-                    format!("{} zwolni się po opróżnieniu Kosza", fmt_size(size))
+                    tr!("w Koszu", "in Recycle Bin")
                 };
-                let btn = rm.id.map(|_| ("Cofnij".to_string(), Cmd::Undo));
+                let text = if forever {
+                    trf!("zwolnione {}", "{} freed", fmt_size(size))
+                } else {
+                    trf!(
+                        "{} zwolni się po opróżnieniu Kosza",
+                        "{} will be freed when Recycle Bin is emptied",
+                        fmt_size(size)
+                    )
+                };
+                let btn = rm.id.map(|_| (tr!("Cofnij", "Undo").to_string(), Cmd::Undo));
                 self.toast = Some(Toast {
                     title: format!("{what}: {n}"),
                     text,
@@ -72,7 +80,7 @@ impl App {
                     err: false,
                 });
             }
-            Err(e) => self.note(&format!("Nie wszystko usunięte: {what}"), &e, true),
+            Err(e) => self.note(&trf!("Nie wszystko usunięte: {what}", "Not everything was deleted: {what}"), &e, true),
         }
         let del: Vec<&String> = paths.iter().zip(&rm.gone).filter(|x| *x.1).map(|x| x.0).collect();
         if self.plan.ops.iter().any(|o| del.iter().any(|p| inside(&o.src, p))) {

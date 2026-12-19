@@ -21,11 +21,11 @@ pub(crate) fn head_row(p: &Painter, r: Rect, c: &Cols, sort: Option<(Sort, bool)
     let end = c.bar.map_or(c.pct - 50.0, |b| b.0);
     tm(p, x + 12.0, cy, &format!("{first}{}", mark(Sort::Name)), DIM, 11.0, end - 20.0);
     if let Some((b, _)) = c.bar {
-        t(p, x + b, cy, "Udział", DIM, 11.0);
+        t(p, x + b, cy, tr!("Udział", "Share"), DIM, 11.0);
     }
-    tr(p, x + c.size, cy, &format!("Rozmiar{}", mark(Sort::Size)), DIM, 11.0);
+    tr(p, x + c.size, cy, &format!("{}{}", tr!("Rozmiar", "Size"), mark(Sort::Size)), DIM, 11.0);
     if let Some(f) = c.files {
-        tr(p, x + f, cy, &format!("Pliki{}", mark(Sort::Files)), DIM, 11.0);
+        tr(p, x + f, cy, &format!("{}{}", tr!("Pliki", "Files"), mark(Sort::Files)), DIM, 11.0);
     }
     if let Some(f) = c.plan {
         t(p, x + f, cy, "Plan", DIM, 11.0);
@@ -37,11 +37,11 @@ pub(super) fn header(a: &mut App, ui: &Ui, r: Rect, vid: u8, c: &Cols, key: &Str
     // ---- nagłówek kolumn ----
     let hr = r4(r.left(), r.top(), r.width(), 21.0);
     let first = if vid == ST_L {
-        "TERAZ, tylko odczyt"
+        tr!("TERAZ, tylko odczyt", "NOW, read-only")
     } else if vid == ST_R {
-        "SZKIC, przeciągaj i zmieniaj nazwy"
+        tr!("SZKIC, przeciągaj i zmieniaj nazwy", "DRAFT, drag and rename")
     } else if !a.plan.ops.is_empty() && a.ov.sum.get(vid as usize).is_some_and(|s| s.inn > 0) {
-        "Cel: stan po planie"
+        tr!("Cel: stan po planie", "Target: after the plan")
     } else {
         "Folder"
     };

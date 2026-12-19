@@ -31,12 +31,16 @@ impl App {
     }
     pub(crate) fn restart(&mut self) {
         if self.deleting || self.exec.as_ref().is_some_and(|e| e.report.is_none()) {
-            return self.note("Jeszcze pracuję na plikach", "Uruchom ponownie, gdy skończę.", true);
+            return self.note(
+                tr!("Jeszcze pracuję na plikach", "Still working on files"),
+                tr!("Uruchom ponownie, gdy skończę.", "Restart when I'm done."),
+                true,
+            );
         }
         self.s.save();
         match update::restart() {
             Ok(()) => self.ctx.send_viewport_cmd(egui::ViewportCommand::Close),
-            Err(e) => self.note("Aktualizacja", &e, true),
+            Err(e) => self.note(tr!("Aktualizacja", "Update"), &e, true),
         }
     }
 }

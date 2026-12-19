@@ -2,7 +2,7 @@
 use super::*;
 use crate::{commands::*, model::*, state::*, widgets::*};
 use eframe::egui::{self, vec2, CursorIcon, Key as K, Order, Rect, Stroke, StrokeKind, Ui};
-use px_core::{fmt_size, plural};
+use px_core::fmt_size;
 
 pub(crate) fn drag_over(a: &mut App, ui: &Ui, k: Key, rr: Rect) {
     let Some(Drag::Rows { keys, .. }) = &a.drag else { return };
@@ -26,37 +26,41 @@ pub(crate) fn drag_over(a: &mut App, ui: &Ui, k: Key, rr: Rect) {
     let title = if one {
         cx.name(keys[0])
     } else {
-        format!("{} {}", keys.len(), plural(keys.len() as u64, "element", "elementy", "elementów"))
+        format!("{} {}", keys.len(), trn!(keys.len() as u64, "element", "elementy", "elementów"; "item", "items"))
     };
     let mut l = vec![];
     if one {
         let k = keys[0];
         match (k.1, cx.real(k)) {
             (RKey::Virt(_), Some((d, i))) => {
-                l.push(Line("skąd", cx.tree(d).path(i), TX));
-                l.push(Line("było", cx.path(k), DIM))
+                l.push(Line(tr!("skąd", "from"), cx.tree(d).path(i), TX));
+                l.push(Line(tr!("było", "was"), cx.path(k), DIM))
             }
             (_, Some((d, i))) => {
-                l.push(Line("skąd", cx.tree(d).path(i), TX));
+                l.push(Line(tr!("skąd", "from"), cx.tree(d).path(i), TX));
                 if let Some(o) = cx.planned(d, i) {
-                    l.push(Line("było", o, DIM))
+                    l.push(Line(tr!("było", "was"), o, DIM))
                 }
             }
             _ => {}
         }
     }
     if bad {
-        l.push(Line("dokąd", "folder nie może trafić do samego siebie".into(), RM))
+        l.push(Line(
+            tr!("dokąd", "to"),
+            tr!("folder nie może trafić do samego siebie", "a folder cannot go into itself").into(),
+            RM,
+        ))
     } else {
-        l.push(Line("dokąd", if one { format!("{dir}\\{title}") } else { format!("{dir}\\") }, col));
+        l.push(Line(tr!("dokąd", "to"), if one { format!("{dir}\\{title}") } else { format!("{dir}\\") }, col));
         let (now, _) = a.ov.free_after(d, a.disks[d].d.free);
         // to, co już miało trafić na ten dysk, nie zajmie miejsca drugi raz
         let here: u64 = keys.iter().filter(|x| x.0 as usize == d).map(|&x| cx.size(x, true).0).sum();
         let need = sizes - here.min(sizes);
         l.push(if need <= now {
-            Line("miejsce", format!("zmieści się, zostanie {}", fmt_size(now - need)), AD)
+            Line(tr!("miejsce", "space"), trf!("zmieści się, zostanie {}", "fits, {} left", fmt_size(now - need)), AD)
         } else {
-            Line("miejsce", format!("brakuje {}", fmt_size(need - now)), RM)
+            Line(tr!("miejsce", "space"), trf!("brakuje {}", "{} short", fmt_size(need - now)), RM)
         });
     }
     if let Some(q) = ctx.pointer_hover_pos() {

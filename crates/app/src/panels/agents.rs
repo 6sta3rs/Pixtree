@@ -3,9 +3,17 @@ use crate::pages;
 use crate::{commands::*, icons::Ic, state::*, widgets::*};
 use eframe::egui::{self, Color32, Rect, Sense, StrokeKind, Ui};
 use pages::scroll;
-use px_core::{fmt_size, plural};
+use px_core::fmt_size;
 use px_plan::Kind;
 
+/// Agent, który się nie przedstawił, nazywa się w bieżącym języku.
+pub(crate) fn agent_name(who: &str) -> &str {
+    if px_agent::same_agent(who, px_agent::unknown_agent()) {
+        px_agent::unknown_agent()
+    } else {
+        who
+    }
+}
 pub fn agents(a: &mut App, ui: &Ui, area: Rect) {
     let ctx = ui.ctx().clone();
     let prop = a.props.first().cloned();
@@ -41,7 +49,16 @@ pub fn agents(a: &mut App, ui: &Ui, area: Rect) {
                     &p,
                     x + 24.0,
                     y,
-                    &elide(&format!("{} proponuje {c} {}", q.who, plural(c, "zmianę", "zmiany", "zmian")), 12.0, 300.0),
+                    &elide(
+                        &trf!(
+                            "{} proponuje {c} {}",
+                            "{} proposes {c} {}",
+                            agent_name(&q.who),
+                            trn!(c, "zmianę", "zmiany", "zmian"; "change", "changes")
+                        ),
+                        12.0,
+                        300.0,
+                    ),
                     WH,
                     12.0,
                 );
@@ -49,12 +66,12 @@ pub fn agents(a: &mut App, ui: &Ui, area: Rect) {
                     &p,
                     e - 18.0,
                     y,
-                    &if a.props.len() > 1 { format!("1 z {}", a.props.len()) } else { when(q.when) },
+                    &if a.props.len() > 1 { trf!("1 z {}", "1 of {}", a.props.len()) } else { when(q.when) },
                     DIM,
                     11.0,
                 );
                 y += 25.0;
-                tm(&p, x, y, &format!("„{}”", q.reason), TX, 12.0, e - x);
+                tm(&p, x, y, &trf!("„{}”", "“{}”", q.reason), TX, 12.0, e - x);
                 y += 17.0;
                 line(&p, r.left() + 1.0, y, w0 - 2.0);
                 y += 18.0;
@@ -116,7 +133,12 @@ pub fn agents(a: &mut App, ui: &Ui, area: Rect) {
                     &p,
                     x,
                     y,
-                    &format!("Zaznaczone {} z {c}, {}. Dysk bez zmian do wykonania planu.", pick.len(), fmt_size(sum)),
+                    &trf!(
+                        "Zaznaczone {} z {c}, {}. Dysk bez zmian do wykonania planu.",
+                        "{} of {c} selected, {}. Nothing changes until the plan runs.",
+                        pick.len(),
+                        fmt_size(sum)
+                    ),
                     TX,
                     11.0,
                     e - x,
@@ -127,30 +149,46 @@ pub fn agents(a: &mut App, ui: &Ui, area: Rect) {
                 if button(
                     ui,
                     r4(x, y, 200.0, 26.0),
-                    "Dodaj do planu",
+                    tr!("Dodaj do planu", "Add to plan"),
                     Some(Ic::Check),
                     if v.is_empty() { St::Off } else { St::Primary },
                 ) {
                     a.cmds.push(Cmd::Accept(q.id.clone(), v))
                 }
-                if button(ui, r4(x + 208.0, y, 100.0, 26.0), "Odrzuć", None, St::Plain) {
+                if button(ui, r4(x + 208.0, y, 100.0, 26.0), tr!("Odrzuć", "Reject"), None, St::Plain) {
                     a.cmds.push(Cmd::Reject(q.id.clone()))
                 }
-                if button(ui, r4(x + 316.0, y, e - x - 316.0, 26.0), "Zablokuj", Some(Ic::Lock), St::Plain) {
+                if button(
+                    ui,
+                    r4(x + 316.0, y, e - x - 316.0, 26.0),
+                    tr!("Zablokuj", "Block"),
+                    Some(Ic::Lock),
+                    St::Plain,
+                ) {
                     a.cmds.push(Cmd::Block(q.who.clone()))
                 }
                 y += 40.0;
             } else {
-                tb(&p, x + 24.0, y, "Agenci", WH, 12.0);
-                t(&p, x, y + 28.0, "Nie ma propozycji. Agent może szukać i proponować, nie usuwać.", DIM, 11.0);
+                tb(&p, x + 24.0, y, tr!("Agenci", "Agents"), WH, 12.0);
+                t(
+                    &p,
+                    x,
+                    y + 28.0,
+                    tr!(
+                        "Nie ma propozycji. Agent może szukać i proponować, nie usuwać.",
+                        "No proposals. An agent can search and propose, not delete."
+                    ),
+                    DIM,
+                    11.0,
+                );
                 y += 46.0;
             }
             line(&p, r.left() + 1.0, y, w0 - 2.0);
             y += 18.0;
-            tb(&p, x, y, "Co robił agent", WH, 12.0);
+            tb(&p, x, y, tr!("Co robił agent", "What the agent did"), WH, 12.0);
             y += 22.0;
             if log.is_empty() {
-                t(&p, x, y, "Jeszcze nic.", DIM, 12.0);
+                t(&p, x, y, tr!("Jeszcze nic.", "Nothing yet."), DIM, 12.0);
                 y += 19.0
             }
             for l in log {
@@ -159,7 +197,7 @@ pub fn agents(a: &mut App, ui: &Ui, area: Rect) {
                     &p,
                     x + 108.0,
                     y,
-                    &format!("{}: {}", l.who, l.text),
+                    &format!("{}: {}", agent_name(&l.who), l.text),
                     if l.error { RM } else { TX },
                     11.0,
                     e - x - 108.0,
@@ -167,21 +205,27 @@ pub fn agents(a: &mut App, ui: &Ui, area: Rect) {
                 y += 19.0
             }
             let acc = match a.acfg.access {
-                px_agent::Access::PlanAndSearch => "szukanie i plan",
-                px_agent::Access::SearchOnly => "tylko szukanie",
-                px_agent::Access::Off => "wyłączone",
+                px_agent::Access::PlanAndSearch => tr!("szukanie i plan", "search and plan"),
+                px_agent::Access::SearchOnly => tr!("tylko szukanie", "search only"),
+                px_agent::Access::Off => tr!("wyłączone", "off"),
             };
-            t(&p, x, r.bottom() - 20.0, &format!("Dostęp: {acc}"), DIM, 11.0);
+            t(&p, x, r.bottom() - 20.0, &trf!("Dostęp: {acc}", "Access: {acc}"), DIM, 11.0);
             if button(
                 ui,
                 r4(e - 230.0, r.bottom() - 32.0, 110.0, 24.0),
-                if a.acfg.paused { "Wznów" } else { "Wstrzymaj" },
+                if a.acfg.paused { tr!("Wznów", "Resume") } else { tr!("Wstrzymaj", "Pause") },
                 Some(if a.acfg.paused { Ic::Move } else { Ic::Pause }),
                 St::Plain,
             ) {
                 a.cmds.push(Cmd::PauseAgents)
             }
-            if button(ui, r4(e - 112.0, r.bottom() - 32.0, 112.0, 24.0), "Ustawienia", Some(Ic::Gear), St::Plain) {
+            if button(
+                ui,
+                r4(e - 112.0, r.bottom() - 32.0, 112.0, 24.0),
+                tr!("Ustawienia", "Settings"),
+                Some(Ic::Gear),
+                St::Plain,
+            ) {
                 a.settings_tab = 4;
                 a.cmds.push(Cmd::Page(Page::Settings))
             }

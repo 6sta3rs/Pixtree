@@ -7,6 +7,8 @@ use std::collections::HashMap;
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// 0 język Windows, 1 polski, 2 angielski (czyta to też pixtree-cli)
+    pub lang: u8,
     pub dense: u8,
     pub plan_pos: u8,
     pub plan_open: bool,
@@ -41,6 +43,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            lang: 0,
             dense: 0,
             plan_pos: 3,
             plan_open: true,

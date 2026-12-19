@@ -46,7 +46,7 @@ pub fn dir() -> Result<PathBuf, String> {
     std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(Path::to_path_buf))
-        .ok_or_else(|| "Nie wiem, gdzie leży program.".into())
+        .ok_or_else(|| tr!("Nie wiem, gdzie leży program.", "Cannot tell where the program is.").into())
 }
 
 fn parse(json: &[u8]) -> Result<Release, String> {
@@ -55,7 +55,9 @@ fn parse(json: &[u8]) -> Result<Release, String> {
         tag_name: String,
         assets: Vec<Asset>,
     }
-    let bad = || "Wydanie na GitHubie ma nieoczekiwaną postać.".to_string();
+    let bad = || {
+        tr!("Wydanie na GitHubie ma nieoczekiwaną postać.", "The GitHub release has an unexpected format.").to_string()
+    };
     let mut raw: Raw = serde_json::from_slice(json).map_err(|_| bad())?;
     let build = raw.tag_name.rsplit('.').next().and_then(|n| n.parse().ok()).ok_or_else(bad)?;
     let mut files = vec![];
@@ -106,19 +108,31 @@ fn get(url: &str, accept: &str, token: Option<&str>, to: Option<&Path>) -> Resul
     if let Some(p) = to {
         c.arg("-o").arg(p);
     }
-    let out = run(c, &cfg).map_err(|e| format!("Nie mogę uruchomić curl: {e}"))?;
+    let out = run(c, &cfg).map_err(|e| trf!("Nie mogę uruchomić curl: {e}", "Cannot run curl: {e}"))?;
     if out.status.success() {
         return Ok(out.stdout);
     }
     let e = String::from_utf8_lossy(&out.stderr).trim().to_string();
     Err(if e.contains("error: 401") {
-        "GitHub odrzucił logowanie Gita. Zaloguj się ponownie, np. przez git fetch.".into()
+        tr!(
+            "GitHub odrzucił logowanie Gita. Zaloguj się ponownie, np. przez git fetch.",
+            "GitHub rejected the Git sign-in. Sign in again, e.g. with git fetch."
+        )
+        .into()
     } else if e.contains("error: 404") && token.is_none() {
-        "Zaloguj Gita na tym komputerze do GitHuba: repozytorium jest prywatne.".into()
+        tr!(
+            "Zaloguj Gita na tym komputerze do GitHuba: repozytorium jest prywatne.",
+            "Sign Git in to GitHub on this computer: the repository is private."
+        )
+        .into()
     } else if e.contains("error: 404") {
-        "Na GitHubie nie ma jeszcze wydania albo to konto nie ma do niego dostępu.".into()
+        tr!(
+            "Na GitHubie nie ma jeszcze wydania albo to konto nie ma do niego dostępu.",
+            "GitHub has no release yet, or this account cannot access it."
+        )
+        .into()
     } else {
-        format!("Nie połączyłem się z GitHubem. {e}")
+        trf!("Nie połączyłem się z GitHubem. {e}", "Could not connect to GitHub. {e}")
     })
 }
 /// None: nic nowszego nie ma.
@@ -158,7 +172,13 @@ pub fn install(r: &Release, dir: &Path) -> Result<(), String> {
             get(&a.url, "application/octet-stream", token.as_deref(), Some(&p))?;
             let ok = std::fs::metadata(&p).is_ok_and(|m| m.len() == a.size)
                 && sha256(&p).is_some_and(|h| a.digest.as_deref() == Some(&format!("sha256:{h}")));
-            ok.then_some(()).ok_or_else(|| format!("{} pobrał się uszkodzony, nic nie zmieniłem.", a.name))
+            ok.then_some(()).ok_or_else(|| {
+                trf!(
+                    "{} pobrał się uszkodzony, nic nie zmieniłem.",
+                    "{} was downloaded damaged, nothing was changed.",
+                    a.name
+                )
+            })
         })
         .and_then(|()| swap(dir, &FILES));
     for n in FILES {
@@ -179,7 +199,7 @@ fn swap(dir: &Path, names: &[&str]) -> Result<(), String> {
             for (cur, old) in done {
                 let _ = std::fs::rename(old, cur);
             }
-            return Err(format!("Nie podmieniłem {n}: {e}"));
+            return Err(trf!("Nie podmieniłem {n}: {e}", "Could not replace {n}: {e}"));
         }
         done.push((cur, old));
     }
@@ -200,7 +220,7 @@ pub fn restart() -> Result<(), String> {
         .env_remove("PIXTREE_SCRIPT")
         .spawn()
         .map(drop)
-        .map_err(|e| format!("Nie uruchomiłem nowej wersji: {e}"))
+        .map_err(|e| trf!("Nie uruchomiłem nowej wersji: {e}", "Could not start the new version: {e}"))
 }
 
 #[cfg(test)]

@@ -40,7 +40,7 @@ pub fn plan_panel(a: &mut App, ui: &Ui, area: Rect) {
             let p = ui.painter().clone();
             boxed(&p, r, PAN, EDGE2);
             let (x, e) = (r.left() + 12.0, r.right() - 12.0);
-            tb(&p, x, r.top() + 15.0, "Plan zmian", WH, 12.0);
+            tb(&p, x, r.top() + 15.0, tr!("Plan zmian", "Change plan"), WH, 12.0);
             let link = |s: &str, right: f32| {
                 let b = r4(right - w(s, 11.0), r.top() + 4.0, w(s, 11.0), 22.0);
                 let re = ui.interact(b, ui.scope_id().with(s), Sense::click());
@@ -48,17 +48,24 @@ pub fn plan_panel(a: &mut App, ui: &Ui, area: Rect) {
                 t(&p, b.left(), r.top() + 15.0, s, if re.hovered() { WH } else { DIM }, 11.0);
                 re.clicked()
             };
-            if link("ukryj", e) {
+            if link(tr!("ukryj", "hide"), e) {
                 a.s.plan_open = false
             }
-            if link(if a.s.plan_pos == 4 { "odepnij" } else { "przypnij" }, e - 46.0) {
+            if link(if a.s.plan_pos == 4 { tr!("odepnij", "unpin") } else { tr!("przypnij", "pin") }, e - 46.0) {
                 a.s.plan_pos = if a.s.plan_pos == 4 { 3 } else { 4 }
             }
             line(&p, r.left() + 1.0, r.top() + 30.0, w0 - 2.0);
             let mut y = r.top() + 46.0;
             if empty {
-                t(&p, x, y, "Pusty. Przeciągnij folder na inny", DIM, 11.0);
-                t(&p, x, y + 16.0, "dysk albo użyj prawego przycisku.", DIM, 11.0);
+                t(&p, x, y, tr!("Pusty. Przeciągnij folder na inny", "Empty. Drag a folder onto another"), DIM, 11.0);
+                t(
+                    &p,
+                    x,
+                    y + 16.0,
+                    tr!("dysk albo użyj prawego przycisku.", "drive or use the right button."),
+                    DIM,
+                    11.0,
+                );
                 return;
             }
             let mv: u64 =
@@ -73,11 +80,11 @@ pub fn plan_panel(a: &mut App, ui: &Ui, area: Rect) {
                 .map(|t| t.get(ROOT).size)
                 .sum();
             for (c, l, v) in [
-                (MV, "przenoszone", fmt_size(mv)),
-                (RM, "usuwane", fmt_size(rm)),
-                (AD, "nowe foldery", new.to_string()),
-                (RN, "zmiana nazwy", n(Kind::Rename).to_string()),
-                (TX, "bez zmian", fmt_size(all.saturating_sub(mv + rm))),
+                (MV, tr!("przenoszone", "moving"), fmt_size(mv)),
+                (RM, tr!("usuwane", "deleting"), fmt_size(rm)),
+                (AD, tr!("nowe foldery", "new folders"), new.to_string()),
+                (RN, tr!("zmiana nazwy", "renames"), n(Kind::Rename).to_string()),
+                (TX, tr!("bez zmian", "unchanged"), fmt_size(all.saturating_sub(mv + rm))),
             ] {
                 fill(&p, r4(x, y - 4.0, 8.0, 8.0), c);
                 t(&p, x + 16.0, y, l, c, 12.0);
@@ -101,7 +108,7 @@ pub fn plan_panel(a: &mut App, ui: &Ui, area: Rect) {
             for &i in &free {
                 let d = &a.disks[i];
                 let (_, f) = a.ov.free_after(i, d.d.free);
-                t(&p, x, y, &format!("Wolne {}", elide(&d.letter(), 12.0, 30.0)), DIM, 12.0);
+                t(&p, x, y, &trf!("Wolne {}", "Free {}", elide(&d.letter(), 12.0, 30.0)), DIM, 12.0);
                 let g = |b: u64| fmt_size(b);
                 trb(
                     &p,
@@ -114,7 +121,7 @@ pub fn plan_panel(a: &mut App, ui: &Ui, area: Rect) {
                 y += 19.0
             }
             let by = if a.s.plan_pos == 4 { y + 4.0 } else { r.bottom() - 32.0 };
-            if button(ui, r4(x, by, e - x, 24.0), "Przejrzyj plan", Some(Ic::Move), St::Primary) {
+            if button(ui, r4(x, by, e - x, 24.0), tr!("Przejrzyj plan", "Review plan"), Some(Ic::Move), St::Primary) {
                 a.cmds.push(Cmd::Page(Page::Review))
             }
         },

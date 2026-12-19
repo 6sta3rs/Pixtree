@@ -8,6 +8,7 @@ Pokazuje, co zajmuje miejsce na dyskach, i pomaga zaplanować porządki. Windows
 - kopia jest sprawdzana, dopiero potem znika oryginał; większość zmian da się cofnąć w Historii
 - szukanie, typy plików, duplikaty, eksport CSV, test prędkości dysków
 - agenci (MCP i wiersz poleceń) mogą szukać i proponować zmiany, ale ich nie wykonują: [docs/agents.md](docs/agents.md)
+- po polsku i po angielsku: domyślnie w języku Windows (gdy to nie polski, po angielsku); wybór w Ustawienia, Widok, „Język / Language", działa od razu
 
 ## Budowanie
 

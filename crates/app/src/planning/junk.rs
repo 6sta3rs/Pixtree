@@ -1,6 +1,6 @@
 //! Katalogi, które można usunąć zamiast przenosić.
 use crate::state::*;
-use px_core::{fmt_size, plural, Id};
+use px_core::{fmt_size, Id};
 use px_plan::{Kind, Op};
 
 impl App {
@@ -36,7 +36,14 @@ impl App {
         add.retain(|(p, _)| px_plan::protected(p, &self.s.protect).is_none());
         let (n, s) = (add.len() as u64, add.iter().map(|x| x.1).sum());
         if n == 0 {
-            self.note("Nic do dodania", "W przenoszonych folderach nie ma node_modules, .next ani target.", false);
+            self.note(
+                tr!("Nic do dodania", "Nothing to add"),
+                tr!(
+                    "W przenoszonych folderach nie ma node_modules, .next ani target.",
+                    "The folders being moved have no node_modules, .next or target."
+                ),
+                false,
+            );
             return;
         }
         if self.edit_plan(|p| {
@@ -47,8 +54,16 @@ impl App {
             )
         }) {
             self.note(
-                &format!("Do usunięcia: {n} {}, {}", plural(n, "folder", "foldery", "folderów"), fmt_size(s)),
-                "Odtworzy je instalacja albo kompilacja. Ctrl+Z cofa.",
+                &trf!(
+                    "Do usunięcia: {n} {}, {}",
+                    "To delete: {n} {}, {}",
+                    trn!(n, "folder", "foldery", "folderów"; "folder", "folders"),
+                    fmt_size(s)
+                ),
+                tr!(
+                    "Odtworzy je instalacja albo kompilacja. Ctrl+Z cofa.",
+                    "An install or a build recreates them. Ctrl+Z undoes it."
+                ),
                 false,
             )
         }

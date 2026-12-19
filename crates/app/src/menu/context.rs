@@ -4,21 +4,37 @@ use super::*;
 use crate::icons::Ic;
 use crate::menu::Menu;
 use eframe::egui::{pos2, Pos2};
-use px_core::{fmt_size, plural, ROOT};
+use px_core::{fmt_size, ROOT};
 use px_plan::Kind;
 
 pub fn scan_menu(ds: &[u8]) -> Menu {
-    let mut v = vec![Item::Head("Jak skanować?".into())];
+    let mut v = vec![Item::Head(tr!("Jak skanować?", "How to scan?").into())];
     let d = ds.first().copied().unwrap_or(0);
     if ds.len() == 1 {
-        v.push(note(act(Ic::Lock, "Szybko", "", Cmd::Scan(d, Some(true))), "zgoda administratora"));
-        v.push(note(act(Ic::Scan, "Zwyczajnie", "", Cmd::Scan(d, Some(false))), "bez zgody, wolniej"))
+        v.push(note(
+            act(Ic::Lock, tr!("Szybko", "Fast"), "", Cmd::Scan(d, Some(true))),
+            tr!("zgoda administratora", "needs administrator"),
+        ));
+        v.push(note(
+            act(Ic::Scan, tr!("Zwyczajnie", "Normal"), "", Cmd::Scan(d, Some(false))),
+            tr!("bez zgody, wolniej", "no permission, slower"),
+        ))
     } else {
-        v.push(note(act(Ic::Lock, "Szybko", "", Cmd::ScanShown(Some(true))), "zgoda administratora"));
-        v.push(note(act(Ic::Scan, "Zwyczajnie", "", Cmd::ScanShown(Some(false))), "bez zgody, wolniej"))
+        v.push(note(
+            act(Ic::Lock, tr!("Szybko", "Fast"), "", Cmd::ScanShown(Some(true))),
+            tr!("zgoda administratora", "needs administrator"),
+        ));
+        v.push(note(
+            act(Ic::Scan, tr!("Zwyczajnie", "Normal"), "", Cmd::ScanShown(Some(false))),
+            tr!("bez zgody, wolniej", "no permission, slower"),
+        ))
     }
     v.push(Item::Sep);
-    v.push(Item::Info("Wybór na stałe: Ustawienia, Skanowanie".into(), String::new(), DIM));
+    v.push(Item::Info(
+        tr!("Wybór na stałe: Ustawienia, Skanowanie", "Always use one: Settings, Scanning").into(),
+        String::new(),
+        DIM,
+    ));
     Menu::new(pos2(190.0, 62.0), v)
 }
 /// Foldery, do których warto przenieść: cele z planu, potem główne foldery innych dysków.
@@ -31,7 +47,7 @@ pub(crate) fn targets(a: &App, kind: Kind) -> Vec<Item> {
             if o.kind == Kind::Rename || seen.contains(&p) || seen.len() >= 8 {
                 continue;
             }
-            v.push(note(act(Ic::Folder, &tail(&p, 34), "", Cmd::PlanTo(kind, p.clone())), "w planie"));
+            v.push(note(act(Ic::Folder, &tail(&p, 34), "", Cmd::PlanTo(kind, p.clone())), tr!("w planie", "in plan")));
             seen.push(p);
         }
     }
@@ -42,7 +58,7 @@ pub(crate) fn targets(a: &App, kind: Kind) -> Vec<Item> {
         }
         v.push(note(
             act(Ic::Drive, &d.title(), "", Cmd::PlanTo(kind, d.d.root.clone())),
-            &format!("wolne {}", fmt_size(d.d.free)),
+            &trf!("wolne {}", "{} free", fmt_size(d.d.free)),
         ));
     }
     if !v.is_empty() {
@@ -50,7 +66,7 @@ pub(crate) fn targets(a: &App, kind: Kind) -> Vec<Item> {
     }
     v.push(act(
         Ic::Open,
-        "Wybierz folder…",
+        tr!("Wybierz folder…", "Choose folder…"),
         "",
         Cmd::PickDialog(if kind == Kind::Move { Pick::Move } else { Pick::Copy }),
     ));
@@ -72,67 +88,94 @@ pub fn row_menu(a: &App, k: Key, at: Pos2, map: bool) -> Menu {
     let mut v = vec![];
     if map {
         if let Some((d, i)) = real {
-            v.push(note(act(Ic::Search, "Powiększ", "", MapZoom(d, i)), "Dwuklik"));
-            v.push(act(Ic::Open, "Pokaż w drzewie", "", Reveal(k)))
+            v.push(note(
+                act(Ic::Search, tr!("Powiększ", "Zoom in"), "", MapZoom(d, i)),
+                tr!("Dwuklik", "Double-click"),
+            ));
+            v.push(act(Ic::Open, tr!("Pokaż w drzewie", "Show in tree"), "", Reveal(k)))
         }
     }
     if n > 1 {
         v.push(Item::Head(format!(
             "{n} {} · {}",
-            plural(n as u64, "zaznaczony", "zaznaczone", "zaznaczonych"),
+            trn!(n as u64, "zaznaczony", "zaznaczone", "zaznaczonych"; "selected", "selected"),
             fmt_size(a.target_sum().0)
         )));
     } else if let Some((d, i)) = real {
         if !map {
-            v.push(act(if cx.tree(d).get(i).is_dir() { Ic::Open } else { Ic::File }, "Otwórz", "", Open))
+            v.push(act(if cx.tree(d).get(i).is_dir() { Ic::Open } else { Ic::File }, tr!("Otwórz", "Open"), "", Open))
         }
         if virt {
-            v.push(act(Ic::MoveL, "Pokaż, skąd przyjdzie", "", Reveal((d, RKey::Real(i)))))
+            v.push(act(
+                Ic::MoveL,
+                tr!("Pokaż, skąd przyjdzie", "Show where it comes from"),
+                "",
+                Reveal((d, RKey::Real(i))),
+            ))
         } else if let Some(h) = a.ov.place.get(&(d, i)) {
-            v.push(act(Ic::Move, "Pokaż, dokąd trafi", "", Reveal((a.ov.virt[h].disk, RKey::Virt(*h)))))
+            v.push(act(
+                Ic::Move,
+                tr!("Pokaż, dokąd trafi", "Show where it goes"),
+                "",
+                Reveal((a.ov.virt[h].disk, RKey::Virt(*h))),
+            ))
         }
-        v.push(act(Ic::Folder, "Pokaż w Eksploratorze", "Ctrl+E", Explorer));
+        v.push(act(Ic::Folder, tr!("Pokaż w Eksploratorze", "Show in Explorer"), "Ctrl+E", Explorer));
         if !map {
-            v.push(act(Ic::Term, "Otwórz terminal tutaj", "Ctrl+T", Terminal))
+            v.push(act(Ic::Term, tr!("Otwórz terminal tutaj", "Open terminal here"), "Ctrl+T", Terminal))
         }
     }
-    v.push(act(Ic::Copy, if n > 1 { "Kopiuj ścieżki" } else { "Kopiuj ścieżkę" }, "Ctrl+Shift+C", CopyPath));
+    v.push(act(
+        Ic::Copy,
+        if n > 1 { tr!("Kopiuj ścieżki", "Copy paths") } else { tr!("Kopiuj ścieżkę", "Copy path") },
+        "Ctrl+Shift+C",
+        CopyPath,
+    ));
     if let (false, Some((d, i)), 1) = (map, real, n) {
-        v.push(act(Ic::Treemap, "Pokaż w treemapie", "M", MapZoom(d, i)))
+        v.push(act(Ic::Treemap, tr!("Pokaż w treemapie", "Show in treemap"), "M", MapZoom(d, i)))
     }
     let mine = real.is_some_and(|(d, i)| {
         let p = cx.tree(d).path(i);
         a.s.protect.iter().any(|q| px_core::norm(q) == px_core::norm(&p))
     });
     if real.is_some() && here {
-        v.push(act(Ic::Lock, if mine { "Zdejmij ochronę" } else { "Chroń przed usunięciem" }, "", Protect))
+        v.push(act(
+            Ic::Lock,
+            if mine {
+                tr!("Zdejmij ochronę", "Remove protection")
+            } else {
+                tr!("Chroń przed usunięciem", "Protect from deletion")
+            },
+            "",
+            Protect,
+        ))
     }
     v.push(Item::Sep);
-    v.push(Item::Head(if virt { "Plan" } else { "Dodaj do planu" }.into()));
-    v.push(with(act(Ic::Move, "Przenieś do", "F6", PickDialog(Pick::Move)), targets(a, Kind::Move)));
+    v.push(Item::Head(if virt { "Plan" } else { tr!("Dodaj do planu", "Add to plan") }.into()));
+    v.push(with(act(Ic::Move, tr!("Przenieś do", "Move to"), "F6", PickDialog(Pick::Move)), targets(a, Kind::Move)));
     if !virt {
-        v.push(with(act(Ic::Copy, "Kopiuj do", "", PickDialog(Pick::Copy)), targets(a, Kind::Copy)))
+        v.push(with(act(Ic::Copy, tr!("Kopiuj do", "Copy to"), "", PickDialog(Pick::Copy)), targets(a, Kind::Copy)))
     }
     if n == 1 {
-        v.push(act(Ic::Edit, "Zmień nazwę", "F2", Rename))
+        v.push(act(Ic::Edit, tr!("Zmień nazwę", "Rename"), "F2", Rename))
     }
     if cx.is_dir(k) && n == 1 {
-        v.push(act(Ic::Plus, "Nowy folder w środku", "Ctrl+N", NewDir(Some(k))))
+        v.push(act(Ic::Plus, tr!("Nowy folder w środku", "New folder inside"), "Ctrl+N", NewDir(Some(k))))
     }
     if here {
-        v.push(act(Ic::Cross, "Usuń w planie", "P", PlanDel))
+        v.push(act(Ic::Cross, tr!("Usuń w planie", "Delete in plan"), "P", PlanDel))
     }
     if plan {
-        v.push(act(Ic::Undo, "Wycofaj z planu", "", PlanRemove))
+        v.push(act(Ic::Undo, tr!("Wycofaj z planu", "Remove from plan"), "", PlanRemove))
     }
     if here && real.is_some() {
         v.push(Item::Sep);
-        v.push(Item::Head("Od razu".into()));
-        v.push(act(Ic::Trash, "Do Kosza", "Del", Recycle));
+        v.push(Item::Head(tr!("Od razu", "Right away").into()));
+        v.push(act(Ic::Trash, tr!("Do Kosza", "Move to Recycle Bin"), "Del", Recycle));
         v.push(forever());
         if n == 1 {
             v.push(Item::Sep);
-            v.push(act(Ic::File, "Właściwości", "Alt+Enter", Props))
+            v.push(act(Ic::File, tr!("Właściwości", "Properties"), "Alt+Enter", Props))
         }
     }
     Menu::new(at, v)

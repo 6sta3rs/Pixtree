@@ -2,7 +2,7 @@
 use super::*;
 use crate::icons::Ic;
 use eframe::egui::{self, pos2, Color32, Painter, Rect, Sense, Stroke, Ui};
-use px_core::{fmt_size, plural};
+use px_core::fmt_size;
 
 pub(crate) fn start(a: &mut App, ui: &Ui, r: Rect) {
     let p = ui.painter().with_clip_rect(r);
@@ -14,9 +14,19 @@ pub(crate) fn start(a: &mut App, ui: &Ui, r: Rect) {
     logo(&p, x, y, 48.0);
     tb(&p, x + 62.0, y + 24.0, "pixtree", WH, 24.0);
     y += 88.0;
-    tb(&p, x, y, "Które dyski przeskanować?", WH, 15.0);
+    tb(&p, x, y, tr!("Które dyski przeskanować?", "Which drives should be scanned?"), WH, 15.0);
     if list.is_empty() {
-        t(&p, x, y + 30.0, "Szukam dysków… Uśpiony dysk może potrzebować kilku sekund.", DIM, 12.0);
+        t(
+            &p,
+            x,
+            y + 30.0,
+            tr!(
+                "Szukam dysków… Uśpiony dysk może potrzebować kilku sekund.",
+                "Looking for drives… A sleeping drive may need a few seconds."
+            ),
+            DIM,
+            12.0,
+        );
         y += 34.0
     }
     y += 18.0;
@@ -30,12 +40,16 @@ pub(crate) fn start(a: &mut App, ui: &Ui, r: Rect) {
         check(&p, x + 14.0, c.center().y, on);
         ic(&p, if k.d.root.len() > 3 { Ic::Folder } else { Ic::Drive }, x + 46.0, y + 17.0, WH, 1.0);
         tb(&p, x + 62.0, y + 17.0, &elide(&k.title(), 12.0, wd * 0.45), WH, 12.0);
-        let model = [k.d.model.as_str(), k.d.fs.as_str(), if k.snap { "jest zapisany skan" } else { "" }]
-            .iter()
-            .filter(|s| !s.is_empty())
-            .copied()
-            .collect::<Vec<_>>()
-            .join(" · ");
+        let model = [
+            k.d.model.as_str(),
+            k.d.fs.as_str(),
+            if k.snap { tr!("jest zapisany skan", "has a saved scan") } else { "" },
+        ]
+        .iter()
+        .filter(|s| !s.is_empty())
+        .copied()
+        .collect::<Vec<_>>()
+        .join(" · ");
         tm(&p, x + 62.0, y + 35.0, &model, DIM, 11.0, wd - 250.0);
         let n = 50.min(((wd - 380.0) / 5.0) as usize);
         bar(
@@ -47,7 +61,14 @@ pub(crate) fn start(a: &mut App, ui: &Ui, r: Rect) {
             n,
             10.0,
         );
-        tr(&p, x + wd - 14.0, y + 35.0, &format!("wolne {} z {}", fmt_size(k.d.free), fmt_size(k.d.total)), TX, 11.0);
+        tr(
+            &p,
+            x + wd - 14.0,
+            y + 35.0,
+            &trf!("wolne {} z {}", "{} free of {}", fmt_size(k.d.free), fmt_size(k.d.total)),
+            TX,
+            11.0,
+        );
         if re.clicked() {
             let root = k.d.root.clone();
             if !a.start_sel.remove(&root) {
@@ -57,18 +78,30 @@ pub(crate) fn start(a: &mut App, ui: &Ui, r: Rect) {
         y += 58.0;
     }
     y += 30.0;
-    tb(&p, x, y, "Sposób skanowania", WH, 15.0);
+    tb(&p, x, y, tr!("Sposób skanowania", "How to scan"), WH, 15.0);
     y += 18.0;
     for (i, (l, s)) in [
         (
-            "Szybki",
+            tr!("Szybki", "Fast"),
             if a.admin {
-                "Czyta tabelę plików NTFS. Program ma już zgodę administratora."
+                tr!(
+                    "Czyta tabelę plików NTFS. Program ma już zgodę administratora.",
+                    "Reads the NTFS file table. The program already has administrator rights."
+                )
             } else {
-                "Czyta tabelę plików NTFS. Windows zapyta o zgodę administratora."
+                tr!(
+                    "Czyta tabelę plików NTFS. Windows zapyta o zgodę administratora.",
+                    "Reads the NTFS file table. Windows will ask for administrator permission."
+                )
             },
         ),
-        ("Zwykły", "Bez zgody administratora i bez części folderów systemowych. Dysk talerzowy: kilka minut."),
+        (
+            tr!("Zwykły", "Normal"),
+            tr!(
+                "Bez zgody administratora i bez części folderów systemowych. Dysk talerzowy: kilka minut.",
+                "No administrator permission, skips some system folders. Hard disk: a few minutes."
+            ),
+        ),
     ]
     .iter()
     .enumerate()
@@ -92,22 +125,23 @@ pub(crate) fn start(a: &mut App, ui: &Ui, r: Rect) {
     y += 14.0;
     let sel = a.start_list();
     let l = match sel.len() {
-        0 => "Wybierz dysk".to_string(),
-        1 => format!("Skanuj {}", elide(&a.disks[sel[0] as usize].letter(), 12.0, 90.0)),
-        n => format!("Skanuj {n} {}", plural(n as u64, "dysk", "dyski", "dysków")),
+        0 => tr!("Wybierz dysk", "Choose a drive").to_string(),
+        1 => trf!("Skanuj {}", "Scan {}", elide(&a.disks[sel[0] as usize].letter(), 12.0, 90.0)),
+        n => trf!("Skanuj {n} {}", "Scan {n} {}", trn!(n as u64, "dysk", "dyski", "dysków"; "drive", "drives")),
     };
     let bw = (wd - 20.0) / 3.0;
     if button(ui, r4(x, y, bw, 32.0), &l, Some(Ic::Scan), if sel.is_empty() { St::Off } else { St::Primary }) {
         a.cmds.push(Cmd::ScanShown(Some(a.start_mode == 0)))
     }
-    if button(ui, r4(x + bw + 10.0, y, bw, 32.0), "Wybierz folder…", Some(Ic::Folder), St::Plain) {
+    if button(ui, r4(x + bw + 10.0, y, bw, 32.0), tr!("Wybierz folder…", "Choose folder…"), Some(Ic::Folder), St::Plain)
+    {
         a.cmds.push(Cmd::PickDialog(Pick::Scan))
     }
     let snap: Vec<u8> = sel.iter().copied().filter(|&d| a.disks[d as usize].snap).collect();
     if button(
         ui,
         r4(x + 2.0 * bw + 20.0, y, bw, 32.0),
-        "Wczytaj ostatni skan",
+        tr!("Wczytaj ostatni skan", "Load last scan"),
         Some(Ic::File),
         if snap.is_empty() { St::Off } else { St::Plain },
     ) {

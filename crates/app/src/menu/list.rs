@@ -71,17 +71,23 @@ pub(crate) fn list(
                     egui::StrokeKind::Inside,
                 );
                 ic(&p, Ic::Trash, b.left() + 14.0, y + 13.0, RM, 1.0);
-                t(&p, r.left() + 34.0, y + 13.0, "Usunąć na stałe?", RM, 12.0);
+                t(&p, r.left() + 34.0, y + 13.0, tr!("Usunąć na stałe?", "Delete permanently?"), RM, 12.0);
                 let mw = b.width() - 18.0;
                 tm(&p, b.left() + 9.0, y + 35.0, path, WH, 12.0, mw);
                 tm(&p, b.left() + 9.0, y + 53.0, info, TX, 12.0, mw);
                 tm(&p, b.left() + 9.0, y + 71.0, warn, TX, 12.0, mw);
-                if button(ui, r4(b.left() + 9.0, y + 84.0, mw, 23.0), "Anuluj", None, St::Plain) {
+                if button(ui, r4(b.left() + 9.0, y + 84.0, mw, 23.0), tr!("Anuluj", "Cancel"), None, St::Plain) {
                     cancel = true
                 }
                 let h = r4(b.left() + 9.0, y + 113.0, mw, 23.0);
                 let re = ui.interact(h, ui.scope_id().with("hold"), Sense::click_and_drag());
-                re.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Przytrzymaj, żeby usunąć"));
+                re.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::Role::Button,
+                        true,
+                        tr!("Przytrzymaj, żeby usunąć", "Hold to delete"),
+                    )
+                });
                 let down = re.is_pointer_button_down_on() || re.has_focus() && ui.input(|i| i.key_down(K::Space));
                 *hold = if down { *hold + ui.input(|i| i.stable_dt).min(0.1) } else { 0.0 };
                 if down {
@@ -94,7 +100,7 @@ pub(crate) fn list(
                     Color32::from_rgb(0x8A, 0x35, 0x35),
                 );
                 p.rect_stroke(h, 3.0, egui::Stroke::new(1.0, RM), egui::StrokeKind::Inside);
-                tc(&p, h, "Przytrzymaj, żeby usunąć", WH, 12.0);
+                tc(&p, h, tr!("Przytrzymaj, żeby usunąć", "Hold to delete"), WH, 12.0);
                 if *hold >= 1.0 {
                     *hold = 0.0;
                     done = true;

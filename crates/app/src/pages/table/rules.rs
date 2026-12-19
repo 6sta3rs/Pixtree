@@ -3,8 +3,17 @@ use crate::{model::*, state::*};
 use px_plan::Op;
 use px_tools::Cat;
 
-pub const RULES: [(&str, &str); 4] =
-    [("wideo i media", "Wideo"), ("kopie zapasowe", "Kopie"), ("projekty i kod", "Projekty"), ("archiwa", "Archiwum")];
+/// Klucze reguł w okno.json, w każdym języku te same.
+pub const RULES: [&str; 4] = ["wideo i media", "kopie zapasowe", "projekty i kod", "archiwa"];
+/// (nazwa reguły na ekranie, domyślny folder)
+pub fn rule_text(i: usize) -> (&'static str, &'static str) {
+    [
+        (tr!("wideo i media", "video and media"), tr!("Wideo", "Video")),
+        (tr!("kopie zapasowe", "backups"), tr!("Kopie", "Backups")),
+        (tr!("projekty i kod", "projects and code"), tr!("Projekty", "Projects")),
+        (tr!("archiwa", "archives"), tr!("Archiwum", "Archive")),
+    ][i]
+}
 /// Do której reguły pasuje folder: po nazwie, znanych plikach projektu i przeważającym typie.
 pub fn class(a: &App, src: &str) -> Option<usize> {
     let n = src.rsplit('\\').next().unwrap_or("").to_lowercase();
@@ -43,7 +52,7 @@ pub fn class(a: &App, src: &str) -> Option<usize> {
 pub fn on_disk(a: &App, o: &Op, root: &str) -> String {
     let name = o.dst.rsplit('\\').next().unwrap_or("").to_string();
     if let Some(c) = class(a, &o.src) {
-        if let Some((_, d)) = a.s.rules.iter().find(|r| r.0 == RULES[c].0 && px_core::inside(&r.1, root)) {
+        if let Some((_, d)) = a.s.rules.iter().find(|r| r.0 == RULES[c] && px_core::inside(&r.1, root)) {
             return format!("{}\\{name}", d.trim_end_matches('\\'));
         }
     }

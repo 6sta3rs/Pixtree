@@ -7,9 +7,9 @@ pub(super) fn tab(a: &mut App, ui: &Ui, p: &Painter, x: f32, e: f32, mut y: f32)
     if let Some(i) = opt(
         ui,
         &mut y,
-        "Tryb skanowania",
-        "Szybki wymaga zgody administratora i dysku NTFS",
-        &["pytaj", "szybki", "zwykły"],
+        tr!("Tryb skanowania", "Scan mode"),
+        tr!("Szybki wymaga zgody administratora i dysku NTFS", "Fast needs administrator permission and an NTFS drive"),
+        &[tr!("pytaj", "ask"), tr!("szybki", "fast"), tr!("zwykły", "normal")],
         a.s.scan as usize,
     ) {
         a.s.scan = i as u8
@@ -19,18 +19,24 @@ pub(super) fn tab(a: &mut App, ui: &Ui, p: &Painter, x: f32, e: f32, mut y: f32)
         x,
         y + 14.0,
         if a.admin {
-            "Program działa teraz z uprawnieniami administratora."
+            tr!(
+                "Program działa teraz z uprawnieniami administratora.",
+                "The program is running with administrator rights."
+            )
         } else {
-            "Program działa teraz bez uprawnień administratora."
+            tr!(
+                "Program działa teraz bez uprawnień administratora.",
+                "The program is running without administrator rights."
+            )
         },
         DIM,
         12.0,
     );
     y += 44.0;
-    tb(p, x, y, "Dodane foldery", WH, 13.0);
+    tb(p, x, y, tr!("Dodane foldery", "Added folders"), WH, 13.0);
     y += 24.0;
     if a.s.folders.is_empty() {
-        t(p, x, y, "Brak. Dodasz je z listy dysków.", DIM, 12.0);
+        t(p, x, y, tr!("Brak. Dodasz je z listy dysków.", "None. Add them from the drive list."), DIM, 12.0);
     }
     for f in a.s.folders.clone() {
         t(p, x + 24.0, y, &f, TX, 12.0);

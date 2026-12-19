@@ -22,8 +22,13 @@ pub(crate) fn disks(a: &mut App, ctx: &egui::Context, mut m: Menu) {
         );
         boxed(&p, r, CARD, EDGE2);
         let x = r.left();
-        t(&p, x + 12.0, r.top() + 17.0, "Pokaż dyski", DIM, 11.0);
-        for (s, at) in [("skan", 330.0), ("wolne", 450.0), ("odczyt", 560.0), ("zapis", 668.0)] {
+        t(&p, x + 12.0, r.top() + 17.0, tr!("Pokaż dyski", "Show drives"), DIM, 11.0);
+        for (s, at) in [
+            (tr!("skan", "scan"), 330.0),
+            (tr!("wolne", "free"), 450.0),
+            (tr!("odczyt", "read"), 560.0),
+            (tr!("zapis", "write"), 668.0),
+        ] {
             tr(&p, x + at, r.top() + 17.0, s, DIM, 11.0);
         }
         for (i, &d) in list.iter().enumerate() {
@@ -37,7 +42,7 @@ pub(crate) fn disks(a: &mut App, ctx: &egui::Context, mut m: Menu) {
                     egui::Role::CheckBox,
                     true,
                     a.shown().contains(&d),
-                    format!("Pokaż {}", k.letter()),
+                    trf!("Pokaż {}", "Show {}", k.letter()),
                 )
             });
             if re.hovered() || cb.hovered() {
@@ -49,13 +54,13 @@ pub(crate) fn disks(a: &mut App, ctx: &egui::Context, mut m: Menu) {
             ic(&p, if k.d.root.len() > 3 { Ic::Folder } else { Ic::Drive }, x + 43.0, cy, TX, 1.0);
             tm(&p, x + 58.0, cy, &k.title(), WH, 12.0, 160.0);
             let st = if k.job.is_some() {
-                "trwa".to_string()
+                tr!("trwa", "running").to_string()
             } else if let Some(t) = &a.trees[d as usize] {
                 when(t.scanned_at)
             } else if k.snap {
-                "zapisany".into()
+                tr!("zapisany", "saved").into()
             } else {
-                "brak".into()
+                tr!("brak", "none").into()
             };
             tr(&p, x + 330.0, cy, &st, DIM, 11.0);
             tr(&p, x + 450.0, cy, &fmt_size(k.d.free), WH, 12.0);
@@ -71,9 +76,14 @@ pub(crate) fn disks(a: &mut App, ctx: &egui::Context, mut m: Menu) {
         let y = r.top() + 32.0 + list.len() as f32 * 30.0 + 6.0;
         line(&p, x + 1.0, y, size.x - 2.0);
         for (i, (c, l, key, cmd)) in [
-            (Ic::Gauge, "Testuj wydajność dysków…", "Ctrl+B", Cmd::Page(Page::Bench)),
-            (Ic::Folder, "Dodaj folder albo dysk sieciowy…", "", Cmd::PickDialog(Pick::Scan)),
-            (Ic::Refresh, "Odśwież listę dysków", "", Cmd::Refresh),
+            (Ic::Gauge, tr!("Testuj wydajność dysków…", "Test drive speed…"), "Ctrl+B", Cmd::Page(Page::Bench)),
+            (
+                Ic::Folder,
+                tr!("Dodaj folder albo dysk sieciowy…", "Add folder or network drive…"),
+                "",
+                Cmd::PickDialog(Pick::Scan),
+            ),
+            (Ic::Refresh, tr!("Odśwież listę dysków", "Refresh drive list"), "", Cmd::Refresh),
         ]
         .into_iter()
         .enumerate()

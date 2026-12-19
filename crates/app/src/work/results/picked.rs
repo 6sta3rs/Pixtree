@@ -1,6 +1,6 @@
 //! Wybrany plik albo folder: dokończenie tego, o co pytało okno.
 use crate::{state::*, work::*};
-use px_core::{plural, ROOT};
+use px_core::ROOT;
 use px_plan::{Kind, Plan};
 
 impl App {
@@ -24,23 +24,29 @@ impl App {
                         *o = n;
                         Ok(())
                     });
-                    self.note("Plan wczytany", &format!("{c} {}", plural(c, "operacja", "operacje", "operacji")), false)
+                    self.note(
+                        tr!("Plan wczytany", "Plan loaded"),
+                        &format!("{c} {}", trn!(c, "operacja", "operacje", "operacji"; "operation", "operations")),
+                        false,
+                    )
                 }
-                Err(e) => self.note("Nie wczytałem planu", &e, true),
+                Err(e) => self.note(tr!("Nie wczytałem planu", "Could not load the plan"), &e, true),
             },
             Pick::PlanSave => {
                 let r = self.plan.save(&p);
                 match r {
-                    Ok(()) => self.note("Plan zapisany", &s, false),
-                    Err(e) => self.note("Nie zapisałem planu", &e, true),
+                    Ok(()) => self.note(tr!("Plan zapisany", "Plan saved"), &s, false),
+                    Err(e) => self.note(tr!("Nie zapisałem planu", "Could not save the plan"), &e, true),
                 }
             }
             Pick::Csv => {
                 if let Some(t) = self.trees[self.cur() as usize].clone() {
                     let at = self.active_real().map_or(ROOT, |x| x.1);
-                    self.note("Zapisuję CSV…", &s, false);
+                    self.note(tr!("Zapisuję CSV…", "Saving CSV…"), &s, false);
                     self.bg(move || match px_tools::export_csv(&t, at, &p) {
-                        Ok(n) => Msg::Note(format!("CSV gotowy: {} wierszy", px_core::fmt_num(n)), false),
+                        Ok(n) => {
+                            Msg::Note(trf!("CSV gotowy: {} wierszy", "CSV ready: {} rows", px_core::fmt_num(n)), false)
+                        }
                         Err(e) => Msg::Note(format!("CSV: {e}"), true),
                     })
                 }
@@ -48,12 +54,14 @@ impl App {
             Pick::Report => {
                 let t = crate::pages::bench_report(self);
                 match std::fs::write(&p, t) {
-                    Ok(()) => self.note("Raport zapisany", &s, false),
-                    Err(e) => self.note("Nie zapisałem raportu", &e.to_string(), true),
+                    Ok(()) => self.note(tr!("Raport zapisany", "Report saved"), &s, false),
+                    Err(e) => {
+                        self.note(tr!("Nie zapisałem raportu", "Could not save the report"), &e.to_string(), true)
+                    }
                 }
             }
             Pick::Rule(i) => {
-                let n = crate::pages::RULES[i].0;
+                let n = crate::pages::RULES[i];
                 self.s.rules.retain(|r| r.0 != n);
                 self.s.rules.push((n.to_string(), s))
             }

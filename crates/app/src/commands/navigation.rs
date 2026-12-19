@@ -41,7 +41,9 @@ impl App {
                 Pick::PlanLoad => d.add_filter("Plan", &["filemap", "txt"]).pick_file(),
                 Pick::PlanSave => d.add_filter("Plan", &["filemap"]).set_file_name("plan.filemap").save_file(),
                 Pick::Csv => d.add_filter("CSV", &["csv"]).set_file_name("pixtree.csv").save_file(),
-                Pick::Report => d.add_filter("Tekst", &["txt"]).set_file_name("wydajnosc-dyskow.txt").save_file(),
+                Pick::Report => {
+                    d.add_filter(tr!("Tekst", "Text"), &["txt"]).set_file_name("wydajnosc-dyskow.txt").save_file()
+                }
             };
             r.map_or(Msg::Note(String::new(), false), |p| Msg::Picked(k, p))
         });
@@ -86,6 +88,24 @@ impl App {
         for v in self.views.values_mut() {
             v.reveal = true
         }
+    }
+    /// Zmiana języka od razu: to, co zapamiętane jako tekst, powstaje na nowo albo znika.
+    pub(crate) fn set_lang(&mut self, lang: u8) {
+        self.s.lang = lang;
+        px_core::lang::set(lang);
+        self.cache = Default::default(); // powody ochrony
+        self.toast = None;
+        if matches!(self.upd, crate::system::update::State::Failed(_)) {
+            self.upd = Default::default()
+        }
+        for d in &mut self.disks {
+            d.err = None
+        }
+        if !self.query.is_empty() {
+            self.qwhen = Some(std::time::Instant::now()) // trafienia i błąd szukania
+        }
+        self.dirty = true; // ponowne sprawdzenie planu
+        self.ctx.request_repaint()
     }
     pub(crate) fn toggle_plan_panel(&mut self) {
         self.s.plan_open = !self.s.plan_open;

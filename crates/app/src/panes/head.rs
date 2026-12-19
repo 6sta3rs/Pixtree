@@ -21,16 +21,18 @@ pub(crate) fn pane_head(a: &mut App, ui: &Ui, r: Rect, d: u8, whole: Rect) {
     let full = a.ov.free_after(d as usize, x.d.free).1;
     let gb = |b: u64| fmt_size(b);
     let free = if full != x.d.free {
-        format!("{} → {} wolne", gb(x.d.free), gb(full))
+        trf!("{} → {} wolne", "{} → {} free", gb(x.d.free), gb(full))
     } else {
-        format!("wolne {}", gb(after))
+        trf!("wolne {}", "{} free", gb(after))
     };
     let many = a.shown().len() > 1;
     let mut right = r.right() - 12.0;
     if many {
         let c =
             ui.interact(r4(r.right() - 26.0, r.top(), 26.0, r.height()), ui.scope_id().with(("px", d)), Sense::click());
-        c.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Zamknij panel {}", x.letter())));
+        c.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, trf!("Zamknij panel {}", "Close pane {}", x.letter()))
+        });
         ic(&p, Ic::Cross, r.right() - 14.0, cy, if c.hovered() { WH } else { DIM }, 1.0);
         if c.clicked() {
             a.cmds.push(Cmd::Toggle(d))
@@ -97,14 +99,28 @@ pub(crate) fn drag_pane(a: &mut App, ui: &Ui, v: &[(u8, Rect)]) {
             &format!(
                 "{} {}",
                 a.disks[disk as usize].letter(),
-                ["na lewo od", "na prawo od", "nad", "pod", "zamiana miejsc z"][s as usize].to_string()
+                [
+                    tr!("na lewo od", "left of"),
+                    tr!("na prawo od", "right of"),
+                    tr!("nad", "above"),
+                    tr!("pod", "below"),
+                    tr!("zamiana miejsc z", "swaps with"),
+                ][s as usize]
+                    .to_string()
                     + " "
                     + &a.disks[d as usize].letter()
             ),
             WH,
             12.0,
         );
-        t(&p, c.left() + 12.0, c.top() + 31.0, "Krawędź: obok   Środek: zamiana", DIM, 11.0);
+        t(
+            &p,
+            c.left() + 12.0,
+            c.top() + 31.0,
+            tr!("Krawędź: obok   Środek: zamiana", "Edge: beside   Center: swap"),
+            DIM,
+            11.0,
+        );
         if ctx.input(|i| i.pointer.any_released()) {
             a.cmds.push(Cmd::SwapLay(disk, d, s))
         }

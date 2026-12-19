@@ -51,11 +51,17 @@ impl App {
         {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             a.note(
-                "Jeszcze pracuję na plikach",
+                tr!("Jeszcze pracuję na plikach", "Still working on files"),
                 if a.deleting {
-                    "Zamknij okno, gdy usuwanie albo cofanie się skończy."
+                    tr!(
+                        "Zamknij okno, gdy usuwanie albo cofanie się skończy.",
+                        "Close the window when deleting or undo finishes."
+                    )
                 } else {
-                    "Zatrzymaj wykonywanie planu albo poczekaj na koniec."
+                    tr!(
+                        "Zatrzymaj wykonywanie planu albo poczekaj na koniec.",
+                        "Stop the plan or wait for it to finish."
+                    )
                 },
                 true,
             );

@@ -85,7 +85,12 @@ pub(crate) fn path_bar(a: &mut App, ui: &mut Ui, r: Rect) {
             .text_color(WH)
             .desired_width(sw - 90.0)
             .align(egui::Align2::LEFT_CENTER)
-            .hint_text(egui::RichText::new("Szukaj, np. node_modules").color(GREY).monospace().size(12.0)),
+            .hint_text(
+                egui::RichText::new(tr!("Szukaj, np. node_modules", "Search, e.g. node_modules"))
+                    .color(GREY)
+                    .monospace()
+                    .size(12.0),
+            ),
     );
     if std::mem::take(&mut a.qfocus) {
         e.request_focus()

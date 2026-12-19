@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! Okno programu: pasek tytułu, dyski, ścieżka, panele i stopka.
+#[macro_use]
+extern crate px_core;
 mod cards;
 mod commands;
 mod icons;
@@ -23,6 +25,8 @@ use system::script;
 
 fn main() -> eframe::Result {
     let s = Settings::load();
+    // przed pierwszym napisem
+    px_core::lang::set(s.lang);
     let script = script::Script::load();
     let size = if script.is_some() { (1440.0, 900.0) } else { s.size };
     let o = eframe::NativeOptions {

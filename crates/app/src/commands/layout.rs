@@ -54,7 +54,11 @@ impl App {
                     self.need(d);
                     self.focus = f
                 }
-                None => self.note("Nie ma drugiego dysku", "Dodaj folder przez listę dysków.", false),
+                None => self.note(
+                    tr!("Nie ma drugiego dysku", "There is no second drive"),
+                    tr!("Dodaj folder przez listę dysków.", "Add a folder from the drive list."),
+                    false,
+                ),
             }
         }
     }

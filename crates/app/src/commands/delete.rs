@@ -12,11 +12,21 @@ impl App {
             return self.run(Cmd::PlanRemove);
         }
         if real < self.targets().len() {
-            return self.note("Zaznaczone są też miejsca z planu", "Zaznacz same pliki, które są już na dysku.", true);
+            return self.note(
+                tr!("Zaznaczone są też miejsca z planu", "The selection includes planned items"),
+                tr!("Zaznacz same pliki, które są już na dysku.", "Select only files that are already on disk."),
+                true,
+            );
         }
         let keep = match self.keepers() {
             Ok(k) => k,
-            Err(e) => return self.note("Zostałby plik bez żadnej kopii", &e, true),
+            Err(e) => {
+                return self.note(
+                    tr!("Zostałby plik bez żadnej kopii", "A file would be left without any copy"),
+                    &e,
+                    true,
+                )
+            }
         };
         let ids = self.reals();
         let was: Vec<(u64, u32)> = if self.page == Page::Dups {
@@ -33,7 +43,15 @@ impl App {
         if paths.is_empty() || self.warn_protected(&paths) {
             return;
         }
-        self.note(if forever { "Usuwam na stałe…" } else { "Przenoszę do Kosza…" }, "", false);
+        self.note(
+            if forever {
+                tr!("Usuwam na stałe…", "Deleting permanently…")
+            } else {
+                tr!("Przenoszę do Kosza…", "Moving to Recycle Bin…")
+            },
+            "",
+            false,
+        );
         self.deleting = true;
         let epoch = self.epoch;
         self.bg(move || {
@@ -45,10 +63,19 @@ impl App {
                 .or_else(|| paths.iter().zip(&was).find(|(p, w)| !same(p, w.0, w.1)).map(|x| x.0));
             let no = |e: String| px_plan::Removed { gone: vec![false; paths.len()], id: None, err: Some(e) };
             let r = if let Some(p) = bad {
-                no(format!("Plik zmienił się albo zniknął: {p}. Poszukaj duplikatów jeszcze raz."))
+                no(trf!(
+                    "Plik zmienił się albo zniknął: {p}. Poszukaj duplikatów jeszcze raz.",
+                    "A file changed or disappeared: {p}. Search for duplicates again."
+                ))
             } else {
-                safe(|| if forever { px_plan::delete_forever(&paths, "Ty") } else { px_plan::recycle(&paths, "Ty") })
-                    .unwrap_or_else(|| no(CRASH.into()))
+                safe(|| {
+                    if forever {
+                        px_plan::delete_forever(&paths, tr!("Ty", "You"))
+                    } else {
+                        px_plan::recycle(&paths, tr!("Ty", "You"))
+                    }
+                })
+                .unwrap_or_else(|| no(crash().into()))
             };
             Msg::Deleted(epoch, ids, paths, forever, r)
         });
@@ -67,7 +94,11 @@ impl App {
                 .filter(|x| !matches!(ix.state(&x.0), px_plan::State::Delete(_)))
                 .collect();
             if k.is_empty() {
-                return Err(format!("{}: pozostałe kopie są zaznaczone albo w planie do usunięcia.", t.name(v[0])));
+                return Err(trf!(
+                    "{}: pozostałe kopie są zaznaczone albo w planie do usunięcia.",
+                    "{}: the other copies are selected or planned for deletion.",
+                    t.name(v[0])
+                ));
             }
             out.push((k[0].0.clone(), k));
         }

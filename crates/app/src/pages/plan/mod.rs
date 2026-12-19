@@ -38,10 +38,10 @@ pub(crate) fn op_rows(
     fill(&p, r4(x, r.top(), w0, 21.0), THEAD);
     line(&p, x, r.top() + 20.0, w0);
     let cy = r.top() + 10.0;
-    t(&p, x + 12.0, cy, "Co", DIM, 11.0);
-    t(&p, cols[0], cy, "Dokąd", DIM, 11.0);
-    tr(&p, cols[1], cy, "Rozmiar", DIM, 11.0);
-    t(&p, cols[2], cy, "Stan", DIM, 11.0);
+    t(&p, x + 12.0, cy, tr!("Co", "What"), DIM, 11.0);
+    t(&p, cols[0], cy, tr!("Dokąd", "Where to"), DIM, 11.0);
+    tr(&p, cols[1], cy, tr!("Rozmiar", "Size"), DIM, 11.0);
+    t(&p, cols[2], cy, tr!("Stan", "Status"), DIM, 11.0);
     let b = cut(r, 21.0);
     let s = scroll(a, ui, b, name, rows.len() as f32 * 19.0 + 8.0);
     let p = p.with_clip_rect(b);
@@ -67,10 +67,10 @@ pub(crate) fn op_rows(
             12.0,
         );
         let to = match o.kind {
-            Kind::Delete => "usuń".to_string(),
-            Kind::NewDir => "nowy folder".into(),
-            Kind::Rename => format!("nazwa → {}", o.dst.rsplit('\\').next().unwrap_or("")),
-            Kind::Copy => format!("kopia {}", o.dst),
+            Kind::Delete => tr!("usuń", "delete").to_string(),
+            Kind::NewDir => tr!("nowy folder", "new folder").into(),
+            Kind::Rename => trf!("nazwa → {}", "name → {}", o.dst.rsplit('\\').next().unwrap_or("")),
+            Kind::Copy => trf!("kopia {}", "copy {}", o.dst),
             _ => o.dst.clone(),
         };
         t(&p, cols[0], cy, &tail(&to, ((cols[1] - cols[0] - 80.0) / (12.0 * CW)) as usize), col, 12.0);

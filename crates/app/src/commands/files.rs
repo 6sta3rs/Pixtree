@@ -7,7 +7,7 @@ impl App {
         for &k in self.targets().iter().take(10) {
             if let Some((d, i)) = self.cx().real(k) {
                 let p = self.cx().tree(d).path(i);
-                self.later("Nie otworzyłem", move || px_plan::open(&p))
+                self.later(tr!("Nie otworzyłem", "Could not open"), move || px_plan::open(&p))
             }
         }
     }
@@ -32,14 +32,18 @@ impl App {
         let n = v.len() as u64;
         self.ctx.copy_text(v.join("\r\n"));
         self.note(
-            &if n == 1 { "Ścieżka skopiowana".to_string() } else { format!("Skopiowane ścieżki: {n}") },
+            &if n == 1 {
+                tr!("Ścieżka skopiowana", "Path copied").to_string()
+            } else {
+                trf!("Skopiowane ścieżki: {n}", "Paths copied: {n}")
+            },
             "",
             false,
         )
     }
     pub(crate) fn properties(&mut self) {
         if let Some(p) = self.first_path() {
-            self.err("Właściwości", px_plan::properties(&p))
+            self.err(tr!("Właściwości", "Properties"), px_plan::properties(&p))
         }
     }
     pub(crate) fn toggle_protect(&mut self) {
@@ -56,6 +60,10 @@ impl App {
         if !self.query.is_empty() {
             self.qwhen = Some(Instant::now())
         }
-        self.note("Lista chronionych zmieniona", "Zobaczysz ją w ustawieniach, w części Usuwanie.", false);
+        self.note(
+            tr!("Lista chronionych zmieniona", "Protected list changed"),
+            tr!("Zobaczysz ją w ustawieniach, w części Usuwanie.", "See it in Settings, Deleting."),
+            false,
+        );
     }
 }

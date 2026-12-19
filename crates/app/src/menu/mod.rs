@@ -15,7 +15,7 @@ use crate::{commands::*, icons::Ic, model::*, state::*, widgets::*};
 use drives::*;
 use eframe::egui::{self, pos2, vec2, Area, Color32, Key as K, Order, Pos2, Rect, Ui};
 use list::*;
-use px_core::{fmt_num, fmt_size, plural};
+use px_core::{fmt_num, fmt_size};
 
 #[derive(Clone)]
 pub struct Act {
@@ -170,13 +170,22 @@ pub(crate) fn confirm_text(a: &App) -> (String, String, String) {
     let one = if t.len() == 1 {
         tail(&short(&cx.path(t[0])), 27)
     } else {
-        format!("{} {}", t.len(), plural(t.len() as u64, "zaznaczony", "zaznaczone", "zaznaczonych"))
+        format!(
+            "{} {}",
+            t.len(),
+            trn!(t.len() as u64, "zaznaczony", "zaznaczone", "zaznaczonych"; "selected", "selected")
+        )
     };
     let back = !t.is_empty()
         && t.iter().all(|&k| matches!(cx.name(k).as_str(), "node_modules" | ".next" | "target" | "__pycache__"));
     (
         one,
-        format!("{} · {} {}", fmt_size(s), fmt_num(f), plural(f, "plik", "pliki", "plików")),
-        if back { "Wrócą po instalacji zależności." } else { "Nie można tego cofnąć." }.into(),
+        format!("{} · {} {}", fmt_size(s), fmt_num(f), trn!(f, "plik", "pliki", "plików"; "file", "files")),
+        if back {
+            tr!("Wrócą po instalacji zależności.", "Reinstalling brings them back.")
+        } else {
+            tr!("Nie można tego cofnąć.", "This cannot be undone.")
+        }
+        .into(),
     )
 }

@@ -9,9 +9,9 @@ impl App {
             Ok(Some(n)) => {
                 if quiet && self.toast.is_none() {
                     self.toast = Some(Toast {
-                        title: format!("Jest nowa wersja {}", update::version(n.build)),
+                        title: trf!("Jest nowa wersja {}", "Version {} is available", update::version(n.build)),
                         text: String::new(),
-                        btn: Some(("Zobacz".into(), Cmd::Updates)),
+                        btn: Some((tr!("Zobacz", "View").into(), Cmd::Updates)),
                         until: Instant::now() + std::time::Duration::from_secs(15),
                         err: false,
                     })

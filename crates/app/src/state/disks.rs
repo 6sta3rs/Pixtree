@@ -33,9 +33,9 @@ impl App {
                 if !first && !d.network {
                     let l = d.root.trim_end_matches('\\').to_string();
                     self.toast = Some(Toast {
-                        title: format!("Nowy dysk {l} {}", d.label),
-                        text: "Zmierzyć jego prędkość?".into(),
-                        btn: Some(("Testuj".into(), Cmd::Bench(vec![d.root.clone()], true))),
+                        title: trf!("Nowy dysk {l} {}", "New drive {l} {}", d.label),
+                        text: tr!("Zmierzyć jego prędkość?", "Measure its speed?").into(),
+                        btn: Some((tr!("Testuj", "Test").into(), Cmd::Bench(vec![d.root.clone()], true))),
                         until: Instant::now() + std::time::Duration::from_secs(15),
                         err: false,
                     });

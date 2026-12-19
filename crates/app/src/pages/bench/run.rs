@@ -20,8 +20,13 @@ pub(crate) fn bench_run(a: &mut App, ui: &Ui, r: Rect) {
         &p,
         r,
         Some(Ic::Gauge),
-        &format!("Test dysku {root}"),
-        &format!("test {}, krok {} z 6", if quick { "szybki" } else { "pełny" }, step + 1),
+        &trf!("Test dysku {root}", "Testing drive {root}"),
+        &trf!(
+            "test {}, krok {} z 6",
+            "{} test, step {} of 6",
+            if quick { tr!("szybki", "quick") } else { tr!("pełny", "full") },
+            step + 1
+        ),
     );
     if button(ui, r4(r.right() - 112.0, r.top() + 5.0, 100.0, 24.0), "Stop", Some(Ic::Cross), St::Plain) {
         a.cmds.push(Cmd::BenchStop)
@@ -29,13 +34,17 @@ pub(crate) fn bench_run(a: &mut App, ui: &Ui, r: Rect) {
     let (l, s) = side(&p, cut(r, 34.0), 400.0f32.min(r.width() * 0.3));
     let (x, w0) = (l.left() + 12.0, l.width() - 24.0);
     let mut y = l.top() + 24.0;
-    tb(&p, x, y, TNAME[step].0, WH, 13.0);
+    tb(&p, x, y, tname()[step].0, WH, 13.0);
     let total = if quick { 30.0 } else { 180.0 };
     tr(
         &p,
         x + w0,
         y,
-        &if el < total { format!("zostało ok. {}", hour(total - el)) } else { "już kończę".into() },
+        &if el < total {
+            trf!("zostało ok. {}", "about {} left", hour(total - el))
+        } else {
+            tr!("już kończę", "finishing").into()
+        },
         DIM,
         12.0,
     );
@@ -80,10 +89,13 @@ pub(crate) fn bench_run(a: &mut App, ui: &Ui, r: Rect) {
     let y = l.bottom() - 58.0;
     let f = |v: f32| menu::mbs(Some(v));
     for (i, (l, v)) in [
-        ("teraz", cur.last().map_or("—".into(), |v| f(*v))),
-        ("średnio", if cur.is_empty() { "—".into() } else { f(cur.iter().sum::<f32>() / cur.len() as f32) }),
-        ("najwolniej", cur.iter().copied().reduce(f32::min).map_or("—".into(), f)),
-        ("zapisano", fmt_size(wr)),
+        (tr!("teraz", "now"), cur.last().map_or("—".into(), |v| f(*v))),
+        (
+            tr!("średnio", "average"),
+            if cur.is_empty() { "—".into() } else { f(cur.iter().sum::<f32>() / cur.len() as f32) },
+        ),
+        (tr!("najwolniej", "slowest"), cur.iter().copied().reduce(f32::min).map_or("—".into(), f)),
+        (tr!("zapisano", "written"), fmt_size(wr)),
     ]
     .iter()
     .enumerate()
@@ -94,9 +106,9 @@ pub(crate) fn bench_run(a: &mut App, ui: &Ui, r: Rect) {
     }
     let (x, e) = (s.left() + 20.0, s.right() - 16.0);
     let mut y = s.top() + 24.0;
-    tb(&p, x, y, "Kroki", WH, 13.0);
+    tb(&p, x, y, tr!("Kroki", "Steps"), WH, 13.0);
     y += 28.0;
-    for (i, (n, _)) in TNAME.iter().enumerate() {
+    for (i, (n, _)) in tname().iter().enumerate() {
         if i == step {
             fill(&p, r4(s.left() + 1.0, y - 12.0, s.width() - 1.0, 24.0), SELB)
         }
@@ -114,9 +126,9 @@ pub(crate) fn bench_run(a: &mut App, ui: &Ui, r: Rect) {
             &if done {
                 menu::mbs(res.mbs[i])
             } else if i == step {
-                "trwa".into()
+                tr!("trwa", "running").into()
             } else {
-                "czeka".into()
+                tr!("czeka", "waiting").into()
             },
             if done {
                 rw(i)
@@ -131,19 +143,26 @@ pub(crate) fn bench_run(a: &mut App, ui: &Ui, r: Rect) {
     }
     line(&p, x, y + 4.0, e - x);
     y += 28.0;
-    tb(&p, x, y, "Bezpieczeństwo", WH, 13.0);
+    tb(&p, x, y, tr!("Bezpieczeństwo", "Safety"), WH, 13.0);
     for (i, l) in [
-        "Test nie rusza Twoich plików.",
-        "Zapis idzie do jednego pliku tymczasowego,",
-        "który znika na końcu, także po Stop.",
+        tr!("Test nie rusza Twoich plików.", "The test does not touch your files."),
+        tr!("Zapis idzie do jednego pliku tymczasowego,", "It writes to a single temporary file,"),
+        tr!("który znika na końcu, także po Stop.", "which is removed at the end, also after Stop."),
     ]
     .iter()
     .enumerate()
     {
         t(&p, x, y + 24.0 + i as f32 * 18.0, l, TX, 12.0);
     }
-    t(&p, x, y + 88.0, &format!("Plik: {file}"), DIM, 11.0);
+    t(&p, x, y + 88.0, &trf!("Plik: {file}", "File: {file}"), DIM, 11.0);
     ic(&p, Ic::Warn, x + 6.0, y + 118.0, HIT, 1.0);
-    t(&p, x + 22.0, y + 118.0, &format!("Nie kopiuj teraz nic na {root}"), WH, 12.0);
-    t(&p, x + 22.0, y + 134.0, "inna praca na dysku zaniży wynik", DIM, 11.0);
+    t(&p, x + 22.0, y + 118.0, &trf!("Nie kopiuj teraz nic na {root}", "Don't copy anything to {root} now"), WH, 12.0);
+    t(
+        &p,
+        x + 22.0,
+        y + 134.0,
+        tr!("inna praca na dysku zaniży wynik", "other disk activity lowers the result"),
+        DIM,
+        11.0,
+    );
 }

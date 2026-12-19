@@ -4,7 +4,7 @@ use super::*;
 use crate::icons::Ic;
 use crate::menu;
 use eframe::egui::{pos2, Rect, Sense, Ui};
-use px_core::{fmt_size, plural};
+use px_core::fmt_size;
 use std::sync::atomic::Ordering::Relaxed;
 
 pub(crate) fn dups(a: &mut App, ui: &Ui, r: Rect) {
@@ -18,10 +18,11 @@ pub(crate) fn dups(a: &mut App, ui: &Ui, r: Rect) {
         .as_ref()
         .filter(|g| g.0 == d)
         .map(|(_, g)| {
-            format!(
+            trf!(
                 "{} {} · do odzyskania {}",
+                "{} {} · {} to reclaim",
                 g.len(),
-                plural(g.len() as u64, "grupa", "grupy", "grup"),
+                trn!(g.len() as u64, "grupa", "grupy", "grup"; "group", "groups"),
                 fmt_size(waste)
             )
         })
@@ -35,7 +36,7 @@ pub(crate) fn dups(a: &mut App, ui: &Ui, r: Rect) {
             &p,
             b.left() + 34.0,
             b.top() + 34.0,
-            &format!("Porównuję zawartość plików: {} z {}", fmt_size(x), fmt_size(y)),
+            &trf!("Porównuję zawartość plików: {} z {}", "Comparing file contents: {} of {}", fmt_size(x), fmt_size(y)),
             TX,
             12.0,
         );
@@ -50,8 +51,9 @@ pub(crate) fn dups(a: &mut App, ui: &Ui, r: Rect) {
             &p,
             b.left() + 34.0,
             b.top() + 34.0,
-            &format!(
+            &trf!(
                 "Szuka plików o identycznej zawartości na {}, od 1 MB w górę. Tylko czyta.",
+                "Finds files with identical content on {}, 1 MB and larger. Read-only.",
                 a.disks[d as usize].letter()
             ),
             DIM,
@@ -60,7 +62,7 @@ pub(crate) fn dups(a: &mut App, ui: &Ui, r: Rect) {
         if button(
             ui,
             r4(b.left() + 34.0, b.top() + 54.0, 160.0, 28.0),
-            "Szukaj duplikatów",
+            tr!("Szukaj duplikatów", "Find duplicates"),
             Some(Ic::Search),
             if a.trees[d as usize].is_some() { St::Primary } else { St::Off },
         ) {
@@ -77,7 +79,14 @@ pub(crate) fn dups(a: &mut App, ui: &Ui, r: Rect) {
     let q = p.with_clip_rect(lb);
     let mut y = lb.top() + 4.0 - s;
     if g.is_empty() {
-        t(&q, b.left() + 34.0, b.top() + 34.0, "Nie ma duplikatów większych niż 1 MB.", DIM, 12.0);
+        t(
+            &q,
+            b.left() + 34.0,
+            b.top() + 34.0,
+            tr!("Nie ma duplikatów większych niż 1 MB.", "No duplicates larger than 1 MB."),
+            DIM,
+            12.0,
+        );
     }
     for (gi, v) in g.iter().enumerate() {
         if y > lb.bottom() {
@@ -97,7 +106,13 @@ pub(crate) fn dups(a: &mut App, ui: &Ui, r: Rect) {
             &q,
             lb.right() - 20.0,
             y + h / 2.0,
-            &format!("{} × {}, nadmiar {}", v.len(), fmt_size(size), fmt_size(size * (v.len() as u64 - 1))),
+            &trf!(
+                "{} × {}, nadmiar {}",
+                "{} × {}, {} extra",
+                v.len(),
+                fmt_size(size),
+                fmt_size(size * (v.len() as u64 - 1))
+            ),
             DIM,
             12.0,
         );
@@ -139,8 +154,13 @@ pub(crate) fn dups(a: &mut App, ui: &Ui, r: Rect) {
                     menu::Menu::new(
                         at,
                         vec![
-                            menu::act(Ic::Open, "Pokaż w drzewie", "", Cmd::Reveal(k)),
-                            menu::act(Ic::Folder, "Pokaż w Eksploratorze", "", Cmd::ExplorerPath(tree.path(id))),
+                            menu::act(Ic::Open, tr!("Pokaż w drzewie", "Show in tree"), "", Cmd::Reveal(k)),
+                            menu::act(
+                                Ic::Folder,
+                                tr!("Pokaż w Eksploratorze", "Show in Explorer"),
+                                "",
+                                Cmd::ExplorerPath(tree.path(id)),
+                            ),
                         ],
                     )
                 })
@@ -160,14 +180,20 @@ pub(crate) fn dups(a: &mut App, ui: &Ui, r: Rect) {
         f.left() + 12.0,
         f.center().y,
         &if whole > 0 {
-            format!(
+            trf!(
                 "W {whole} {} zaznaczone są wszystkie kopie. Zostaw jedną.",
-                plural(whole as u64, "grupie", "grupach", "grupach")
+                "All copies are selected in {whole} {}. Keep one.",
+                trn!(whole as u64, "grupie", "grupach", "grupach"; "group", "groups")
             )
         } else if n == 0 {
-            "Nic nie zaznaczono".into()
+            tr!("Nic nie zaznaczono", "Nothing selected").into()
         } else {
-            format!("Zaznaczone: {n} {} · {}", plural(n, "plik", "pliki", "plików"), fmt_size(sel))
+            trf!(
+                "Zaznaczone: {n} {} · {}",
+                "Selected: {n} {} · {}",
+                trn!(n, "plik", "pliki", "plików"; "file", "files"),
+                fmt_size(sel)
+            )
         },
         if whole > 0 { RM } else { WH },
         12.0,
@@ -176,16 +202,22 @@ pub(crate) fn dups(a: &mut App, ui: &Ui, r: Rect) {
     if button(
         ui,
         r4(f.right() - 494.0, f.top() + 9.0, 210.0, 26.0),
-        "Zaznacz nadmiarowe kopie",
+        tr!("Zaznacz nadmiarowe kopie", "Select extra copies"),
         Some(Ic::Check),
         St::Plain,
     ) {
         a.cmds.push(Cmd::DupSelect)
     }
-    if button(ui, r4(f.right() - 276.0, f.top() + 9.0, 140.0, 26.0), "Dodaj do planu", Some(Ic::Plus), ok) {
+    if button(
+        ui,
+        r4(f.right() - 276.0, f.top() + 9.0, 140.0, 26.0),
+        tr!("Dodaj do planu", "Add to plan"),
+        Some(Ic::Plus),
+        ok,
+    ) {
         a.cmds.push(Cmd::PlanDel)
     }
-    if button(ui, r4(f.right() - 128.0, f.top() + 9.0, 116.0, 26.0), "Do Kosza", Some(Ic::Trash), ok) {
+    if button(ui, r4(f.right() - 128.0, f.top() + 9.0, 116.0, 26.0), tr!("Do Kosza", "Recycle"), Some(Ic::Trash), ok) {
         a.cmds.push(Cmd::Recycle)
     }
     a.dups = Some((d, g));
