@@ -8,3 +8,5 @@ license.workspace = true
 px-core.workspace = true
 rayon.workspace = true
 serde.workspace = true
+blake3 = { version = "1", default-features = false, features = ["std", "pure"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_Time"] }

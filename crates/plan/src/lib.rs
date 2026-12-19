@@ -1,8 +1,20 @@
 //! Plan zmian, jego sprawdzanie i wykonanie, operacje "od razu" i historia.
-use px_core::Tree;
+//! `path` ścieżki i miejsca chronione, `plan` format i sprawdzanie, `run` wykonanie, `hist` historia i cofanie, `sys` Win32.
+mod hist;
+mod path;
+mod plan;
+mod run;
+mod sys;
+#[cfg(test)]
+mod tests;
+
 use serde::{Deserialize, Serialize};
-use std::path::Path;
 use std::sync::{atomic::{AtomicBool, AtomicU64}, Mutex};
+
+pub use hist::{history, undo};
+pub use path::{protected, set_protected};
+pub use plan::Index;
+pub use run::{delete_forever, execute, recycle};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Kind { Move, Copy, Rename, Delete, NewDir }
@@ -25,29 +37,17 @@ pub enum Level { Error, Warn }
 pub struct Issue { pub level: Level, /// indeks operacji, jeśli dotyczy jednej
     pub op: Option<usize>, pub title: String, pub text: String }
 
-impl Plan {
-    pub fn parse(_text: &str, _base: &Path) -> Result<Plan, String> { Ok(Plan::default()) }
-    pub fn to_text(&self) -> String { String::new() }
-    pub fn load(_p: &Path) -> Result<Plan, String> { Ok(Plan::default()) }
-    pub fn save(&self, _p: &Path) -> Result<(), String> { Ok(()) }
-    /// Dodaje albo zastępuje operację na tej samej ścieżce; operacje wewnątrz usuwanego folderu znikają.
-    pub fn add(&mut self, op: Op) -> Result<(), String> { self.ops.push(op); Ok(()) }
-    pub fn remove(&mut self, _path: &str) {}
-    /// Stan ścieżki w planie: najdłuższy pasujący prefiks wygrywa.
-    pub fn state(&self, _path: &str) -> State<'_> { State::None }
-    pub fn validate(&self, _trees: &[&Tree]) -> Vec<Issue> { vec![] }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Opts { /// suma kontrolna zamiast samego rozmiaru
+pub struct Opts { /// porównanie całej zawartości zamiast samego rozmiaru
     pub hash: bool, /// usuwanie z planu na stałe zamiast do Kosza
     pub permanent: bool }
+/// Operacja zatrzymana w trakcie kończy jako Skipped (oryginał nietknięty).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Status { Waiting, Running, Done, Failed(String), Skipped }
 #[derive(Default)]
 pub struct Exec {
     pub total: AtomicU64, pub done: AtomicU64, pub files: AtomicU64, pub errors: AtomicU64,
-    pub pause: AtomicBool, /// po bieżącej operacji
+    pub pause: AtomicBool, /// po bieżącej operacji; trwające kopiowanie jest przerywane i sprzątane
     pub stop: AtomicBool,
     pub current: Mutex<String>, pub status: Mutex<Vec<Status>>,
     /// (godzina HH:MM:SS, tekst, czy błąd)
@@ -55,25 +55,37 @@ pub struct Exec {
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Report { pub done: usize, pub failed: Vec<(String, String)>, pub freed: u64, pub secs: f32 }
-/// Najpierw kopia, potem sprawdzenie, dopiero potem usunięcie oryginału. Błąd jednej operacji nie przerywa reszty.
-pub fn execute(_plan: &Plan, _o: Opts, _p: &Exec) -> Report { Report::default() }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Entry { pub id: u64, /// sekundy od 1970
     pub when: u64, /// "Ty" albo "Agent: nazwa"
     pub who: String, pub text: String, pub freed: u64, pub undo: Undo }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub enum Undo { Nothing, Impossible, Undone, /// (gdzie jest teraz, skąd przyszło)
+pub enum Undo { Nothing, Impossible, Undone, /// (gdzie jest teraz, skąd przyszło), w kolejności wykonania
     MoveBack(Vec<(String, String)>), /// oryginalne ścieżki w Koszu
     Restore(Vec<String>) }
-pub fn history() -> Vec<Entry> { vec![] }
-pub fn undo(_id: u64) -> Result<(), String> { Ok(()) }
 
-/// Powód, dla którego ścieżki nie wolno usuwać ani przenosić (system, pliki programu).
-pub fn protected(_path: &str, _extra: &[String]) -> Option<String> { None }
-pub fn recycle(_paths: &[String], _who: &str) -> Result<(), String> { Ok(()) }
-pub fn delete_forever(_paths: &[String], _who: &str) -> Result<(), String> { Ok(()) }
-pub fn open(_path: &str) -> Result<(), String> { Ok(()) }
-pub fn show_in_explorer(_path: &str) -> Result<(), String> { Ok(()) }
-pub fn open_terminal(_dir: &str) -> Result<(), String> { Ok(()) }
-pub fn properties(_path: &str) -> Result<(), String> { Ok(()) }
+fn local(path: &str) -> Result<String, String> {
+    let p = path::clean(path)?;
+    if std::fs::symlink_metadata(path::vp(&p)).is_err() { return Err(format!("Nie ma już: {p}")) }
+    Ok(p)
+}
+fn shell(verb: &str, path: &str) -> Result<(), String> {
+    let p = local(path)?;
+    sys::shell(verb, &p).map_err(|e| run::why(&e, &p))
+}
+pub fn open(path: &str) -> Result<(), String> { shell("open", path) }
+pub fn properties(path: &str) -> Result<(), String> { shell("properties", path) }
+pub fn show_in_explorer(path: &str) -> Result<(), String> {
+    let p = local(path)?;
+    sys::select(&p).map_err(|e| run::why(&e, &p))
+}
+pub fn open_terminal(dir: &str) -> Result<(), String> {
+    use std::{os::windows::process::CommandExt, process::Command};
+    let mut p = local(dir)?;
+    if !std::path::Path::new(&p).is_dir() { p = path::parent(&p).unwrap_or(&p).to_string() }
+    // folder idzie jako katalog roboczy, więc żadne znaki w nazwie nie wymagają cudzysłowów
+    let wt = std::env::var("LOCALAPPDATA").map(|l| format!(r"{l}\Microsoft\WindowsApps\wt.exe")).unwrap_or_default();
+    if std::fs::symlink_metadata(&wt).is_ok() && Command::new(&wt).args(["-d", "."]).current_dir(&p).spawn().is_ok() { return Ok(()) }
+    Command::new("powershell.exe").arg("-NoExit").current_dir(&p).creation_flags(0x10).spawn().map(drop).map_err(|e| run::why(&e, &p))
+}

@@ -32,11 +32,11 @@ impl Node {
 }
 
 /// Składanie drzewa w dowolnej kolejności (rodzic może przyjść po dziecku), na końcu `finish`.
-pub struct Builder { nodes: Vec<Node>, names: Vec<u8> }
+pub struct Builder { nodes: Vec<Node>, names: Vec<u8>, map: Vec<Id> }
 impl Builder {
     /// `root`: "C:\\" albo "D:\\Folder"
     pub fn new(cap: usize) -> Self {
-        let mut b = Builder { nodes: Vec::with_capacity(cap + 1), names: Vec::with_capacity(cap * 16) };
+        let mut b = Builder { nodes: Vec::with_capacity(cap + 1), names: Vec::with_capacity(cap * 40), map: vec![] };
         b.push(ROOT, "", 0, 0, 0, DIR);
         b
     }
@@ -51,11 +51,12 @@ impl Builder {
     }
     pub fn set_parent(&mut self, id: Id, parent: Id) { self.nodes[id as usize].parent = parent }
     pub fn node_mut(&mut self, id: Id) -> &mut Node { &mut self.nodes[id as usize] }
+    fn seen(&self, old: Id) -> Id { self.map[old as usize] }
     pub fn len(&self) -> usize { self.nodes.len() }
     pub fn is_empty(&self) -> bool { self.nodes.len() <= 1 }
 
     pub fn finish(self, root: &str) -> Tree {
-        let Builder { mut nodes, names } = self;
+        let Builder { mut nodes, names, .. } = self;
         let n = nodes.len();
         for x in nodes.iter_mut() { if x.parent as usize >= n { x.parent = ROOT } }
         for i in 1..n { let p = nodes[i].parent as usize; nodes[p].kids_len += 1 }
@@ -172,11 +173,74 @@ impl Tree {
             if f(i, n) { st.extend(self.kids(i).iter().rev()) }
         }
     }
+    /// Nowe drzewo bez usuniętych węzłów, z dołożonymi folderami `dirs` i poddrzewami `add` (cel, skąd, węzeł).
+    /// Po wykonaniu planu pokazuje stan dysku bez ponownego skanu.
+    pub fn graft(&self, dirs: &[String], add: &[(String, &Tree, Id)]) -> Tree {
+        let mut b = Builder::new(self.nodes.len());
+        let mut known = std::collections::HashMap::new();
+        copy(&mut b, self, ROOT, ROOT);
+        let base = self.root.trim_end_matches('\\').len();
+        let mut mk = |b: &mut Builder, path: &str| -> Id {
+            // folder z odczytanego drzewa odnajdujemy po kolei, nowe pamiętamy w `known`
+            let (mut at, mut old, mut full) = (ROOT, Some(ROOT), self.root.trim_end_matches('\\').to_lowercase());
+            for c in path.get(base..).unwrap_or("").split('\\').filter(|c| !c.is_empty()) {
+                full = format!("{full}\\{}", c.to_lowercase());
+                old = old.and_then(|o| self.kids(o).iter().copied().find(|&k| !self.get(k).is_gone() && self.name(k).to_lowercase() == c.to_lowercase()));
+                at = *known.entry(full.clone()).or_insert_with(|| match old { Some(o) => b.seen(o), None => b.push(at, c, 0, 0, 0, DIR) });
+            }
+            at
+        };
+        for d in dirs { mk(&mut b, d); }
+        for (dst, t, id) in add {
+            let dst = dst.trim_end_matches('\\');
+            let (dir, name) = dst.rsplit_once('\\').unwrap_or(("", dst));
+            let n = *t.get(*id);
+            if n.is_dir() {
+                let at = mk(&mut b, dst);
+                copy(&mut b, t, *id, at);
+            } else {
+                let at = mk(&mut b, dir);
+                b.push(at, name, n.size, n.alloc, n.mtime, n.flags & !GONE);
+            }
+        }
+        b.map = vec![];
+        let mut t = b.finish(&self.root);
+        (t.denied, t.secs, t.fast, t.scanned_at) = (self.denied.clone(), self.secs, self.fast, self.scanned_at);
+        t
+    }
+}
+/// Zawartość `from` trafia do `to`. Pierwsze kopiowanie (całe drzewo) zapamiętuje stary numer -> nowy.
+fn copy(b: &mut Builder, t: &Tree, from: Id, to: Id) {
+    let first = b.map.is_empty();
+    if first { b.map = vec![ROOT; t.nodes.len()] }
+    let mut st = vec![(from, to)];
+    while let Some((o, n)) = st.pop() {
+        for &k in t.kids(o) {
+            let x = t.get(k);
+            if x.is_gone() { continue }
+            let d = x.is_dir();
+            let id = b.push(n, t.name(k), if d { 0 } else { x.size }, if d { 0 } else { x.alloc }, x.mtime, x.flags);
+            if first { b.map[k as usize] = id }
+            if d { st.push((k, id)) }
+        }
+    }
 }
 
 #[cfg(test)]
 mod t {
     use super::*;
+    #[test]
+    fn graft_adds_moved_folder() {
+        let (mut c, a, _) = sample();
+        let d = sample().0;
+        let mut g = d.graft(&["C:\\A\\Pusty".into()], &[("C:\\a\\nowy\\A2".into(), &c, a), ("C:\\x2".into(), &c, c.find("C:\\x").unwrap())]);
+        assert_eq!((g.get(ROOT).size, g.get(ROOT).files), (112 + 107 + 5, 6));
+        assert!(g.find("C:\\A\\nowy\\A2\\Sub\\duży.bin").is_some() && g.find("C:\\A\\Pusty").is_some());
+        assert_eq!(g.get(g.find("C:\\A").unwrap()).size, 214);
+        c.remove(a);
+        g = c.graft(&[], &[]);
+        assert_eq!(g.get(ROOT).size, 5);
+    }
     fn sample() -> (Tree, Id, Id) {
         let mut b = Builder::new(8);
         let f = b.push(99, "duży.bin", 100, 128, 1, 0); // rodzic ustawiony później

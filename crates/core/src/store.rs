@@ -33,7 +33,7 @@ fn get(r: &mut impl Read) -> io::Result<String> {
 impl Tree {
     /// Usunięte po skanie pliki nie są zapisywane.
     pub fn save(&self, p: &Path) -> io::Result<()> {
-        let tmp = p.with_extension("tmp");
+        let tmp = p.with_extension(format!("{}.tmp", std::process::id()));
         let mut w = BufWriter::with_capacity(1 << 20, std::fs::File::create(&tmp)?);
         w.write_all(MAGIC)?;
         put(&mut w, self.root.as_bytes())?;
