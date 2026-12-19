@@ -67,6 +67,8 @@ pub enum Cmd {
     MapZoom(u8, Id),
     MapUp,
     Reveal(Key),
+    /// rozwiń (true) albo zwiń (false) folder z całą zawartością
+    ExpandAll(Key, bool),
     Dense(u8),
     PlanPanel,
     Plans(PlanCmd),
@@ -146,6 +148,7 @@ impl App {
             Cmd::MapZoom(d, i) => self.zoom_map(d, i),
             Cmd::MapUp => self.map_up(),
             Cmd::Reveal(k) => self.reveal_key(k),
+            Cmd::ExpandAll(k, open) => self.expand_all(k, open),
             Cmd::Dense(n) => self.set_density(n),
             Cmd::PlanPanel => self.toggle_plan_panel(),
             Cmd::Plans(c) => self.plans(c),

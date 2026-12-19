@@ -199,6 +199,11 @@ pub fn keys(a: &mut App, ctx: &egui::Context) {
     }
     if let Some(row) = at.map(|i| v.rows[i].clone()) {
         let k = row.key;
+        for (key, open) in [(K::ArrowRight, true), (K::ArrowLeft, false)] {
+            if row.exp && hit(Modifiers::SHIFT, key) {
+                a.cmds.push(Cmd::ExpandAll(k, open))
+            }
+        }
         if hit(Modifiers::NONE, K::ArrowRight) && row.exp {
             if !row.open {
                 v.open.insert(k);

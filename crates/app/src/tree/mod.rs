@@ -13,7 +13,7 @@ mod row_plan;
 mod row_state;
 mod scroll;
 
-pub(crate) use hits::toggle;
+pub(crate) use hits::{collapse_all, expand_all, toggle, OPEN_MAX};
 
 use self::{build::*, columns::*, edit::*, empty::*, header::*, mouse::*, note_box::*, paint::*, scroll::*};
 use crate::cards::drag_over;

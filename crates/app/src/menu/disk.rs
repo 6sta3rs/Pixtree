@@ -21,6 +21,18 @@ pub fn disk_menu(a: &App, d: u8, at: Pos2) -> Menu {
             "Ctrl+N",
             NewDir(Some((d, RKey::Real(ROOT)))),
         ),
+        act(
+            Ic::TriD,
+            tr!("Rozwiń wszystko", "Expand all"),
+            tr!("Shift+w prawo", "Shift+Right"),
+            ExpandAll((d, RKey::Real(ROOT)), true),
+        ),
+        act(
+            Ic::TriR,
+            tr!("Zwiń wszystko", "Collapse all"),
+            tr!("Shift+w lewo", "Shift+Left"),
+            ExpandAll((d, RKey::Real(ROOT)), false),
+        ),
         Item::Sep,
     ];
     v.extend(bench_info(a, &root));

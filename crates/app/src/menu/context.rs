@@ -120,6 +120,20 @@ pub fn row_menu(a: &App, k: Key, at: Pos2, map: bool) -> Menu {
                 Reveal((a.ov.virt[h].disk, RKey::Virt(*h))),
             ))
         }
+        if !map && cx.has_kids(k) {
+            v.push(act(
+                Ic::TriD,
+                tr!("Rozwiń wszystko", "Expand all"),
+                tr!("Shift+w prawo", "Shift+Right"),
+                ExpandAll(k, true),
+            ));
+            v.push(act(
+                Ic::TriR,
+                tr!("Zwiń wszystko", "Collapse all"),
+                tr!("Shift+w lewo", "Shift+Left"),
+                ExpandAll(k, false),
+            ))
+        }
         v.push(act(Ic::Folder, tr!("Pokaż w Eksploratorze", "Show in Explorer"), "Ctrl+E", Explorer));
         if !map {
             v.push(act(Ic::Term, tr!("Otwórz terminal tutaj", "Open terminal here"), "Ctrl+T", Terminal))

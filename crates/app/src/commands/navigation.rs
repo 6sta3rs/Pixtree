@@ -171,4 +171,27 @@ impl App {
         }
         self.dupsel.clear()
     }
+    /// Rozwija albo zwija folder z całą zawartością w aktywnym panelu.
+    pub(crate) fn expand_all(&mut self, k: Key, open: bool) {
+        let f = self.focus;
+        let mut v = std::mem::take(self.view(f));
+        let all = if open {
+            crate::tree::expand_all(self, &mut v, k, f == ST_R)
+        } else {
+            crate::tree::collapse_all(self, &mut v, k);
+            true
+        };
+        self.views.insert(f, v);
+        self.rev += 1;
+        if !all {
+            self.note(
+                &trf!("Rozwinięto {} folderów", "Expanded {} folders", crate::tree::OPEN_MAX),
+                tr!(
+                    "Reszta jest za głęboko. Rozwiń niżej położony folder.",
+                    "The rest is too deep. Expand a folder further down."
+                ),
+                false,
+            )
+        }
+    }
 }
