@@ -78,13 +78,15 @@ impl eframe::App for App {
         menu::draw(a, ui);
         if ctx.input(|i| i.viewport().close_requested()) && (a.deleting || a.exec.as_ref().is_some_and(|e| e.report.is_none())) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            a.note("Jeszcze pracuję na plikach", if a.deleting { "Zamknij okno, gdy usuwanie się skończy." } else { "Zatrzymaj wykonywanie planu albo poczekaj na koniec." }, true);
+            a.note("Jeszcze pracuję na plikach", if a.deleting { "Zamknij okno, gdy usuwanie albo cofanie się skończy." } else { "Zatrzymaj wykonywanie planu albo poczekaj na koniec." }, true);
         }
         toast(a, &ctx, r);
         if !ctx.input(|i| i.viewport().maximized.unwrap_or(false)) { edges(ui, r); if a.script.is_none() { a.s.size = (r.width(), r.height()) } }
         // układ i pokazane dyski zapamiętują się same
-        a.s.shown = a.shown().iter().map(|&d| a.disks[d as usize].d.root.clone()).collect();
-        a.s.lay = a.lay.clone();
+        if a.boot.is_none() { // dopóki dyski się nie wczytały, układ jest pusty i skasowałby zapamiętany
+            a.s.shown = a.shown().iter().map(|&d| a.disks[d as usize].d.root.clone()).collect();
+            a.s.lay = a.lay.clone();
+        }
         for c in std::mem::take(&mut a.cmds) { a.run(c); ctx.request_repaint() }
     }
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) { for d in &self.disks { if let Some(j) = &d.job { j.p.cancel.store(true, Relaxed) } } if let Some(b) = &self.bench { b.p.cancel.store(true, Relaxed); std::thread::sleep(std::time::Duration::from_millis(400)) } self.s.save() }
@@ -103,7 +105,7 @@ fn title_bar(a: &mut App, ui: &Ui, r: Rect) {
     if drag.double_clicked() { ctx.send_viewport_cmd(ViewportCommand::Maximized(!maxed)) }
     ic(p, Ic::Treemap, 20.0, cy, WH, 1.0);
     let names: Vec<String> = a.shown().iter().map(|&d| a.disks[d as usize].letter()).collect();
-    let mut x = tb(p, 34.0, cy, &format!("[{}] pixtree", elide(&names.join(" "), 12.5, 260.0)), WH, 12.5) + 18.0;
+    let mut x = tb(p, 34.0, cy, &if names.is_empty() { "pixtree".into() } else { format!("[{}] pixtree", elide(&names.join(" "), 12.5, 260.0)) }, WH, 12.5) + 18.0;
     for (i, l) in menu::TOP.iter().enumerate() {
         let b = r4(x, 3.0, w(l, 12.0) + 20.0, 24.0);
         let re = ui.interact(b, ui.scope_id().with(("top", i)), Sense::click());
@@ -207,7 +209,7 @@ fn strip(a: &mut App, ui: &Ui, r: Rect) {
         ic(p, if cx.is_dir(k) { Ic::Open } else { Ic::File }, x + 6.0, 45.0, WH, 1.0);
         tb(p, x + 20.0, 45.0, &elide(&format!("Jesteś w: {}", if k.1 == RKey::Real(ROOT) { a.disks[k.0 as usize].letter() } else { cx.name(k) }), 12.0, room), WH, 12.0);
         t(p, x, 62.0, &format!("{} · {} {}", fmt_size(s), fmt_num(f), plural(f, "plik", "pliki", "plików")), TX, 12.0);
-        let l = match k.1 { RKey::Virt(h) => match a.ov.virt[&h].src { Some((d, _)) => format!("przyjdzie z {}", a.disks[d as usize].letter()), None => format!("nowy folder na {}", a.disks[k.0 as usize].letter()) }, RKey::Ghost(d, _) => format!("przyjdzie z {}", a.disks[d as usize].letter()), RKey::Real(ROOT) => "cały dysk".into(), _ => format!("{} zajętego miejsca na {}", format!("{:.1}%", s as f32 / used as f32 * 100.0).replace('.', ","), d.letter()) };
+        let l = match k.1 { RKey::Virt(h) => match a.ov.virt[&h].src { Some((d, _)) => format!("przyjdzie z {}", a.disks[d as usize].letter()), None => format!("nowy folder na {}", a.disks[k.0 as usize].letter()) }, RKey::Ghost(d, _) => format!("przyjdzie z {}", a.disks[d as usize].letter()), RKey::Real(ROOT) => if d.d.root.len() > 3 { "cały folder" } else { "cały dysk" }.into(), _ => format!("{} zajętego miejsca na {}", format!("{:.1}%", s as f32 / used as f32 * 100.0).replace('.', ","), d.letter()) };
         tm(p, x, 79.0, &l, DIM, 12.0, room);
     }
     // dodaj dysk

@@ -295,7 +295,8 @@ impl<'a> Cx<'a> {
     }
 }
 
-pub struct Spec<'a> { pub open: &'a HashSet<Key>, pub full: &'a HashSet<Key>, pub sort: Sort, pub asc: bool, pub after: bool, pub hits: Option<&'a Hits> }
+pub struct Spec<'a> { pub open: &'a HashSet<Key>, pub full: &'a HashSet<Key>, pub sort: Sort, pub asc: bool, pub after: bool, /// bez miejsc, których jeszcze nie ma
+    pub now: bool, pub hits: Option<&'a Hits> }
 pub fn flatten(cx: &Cx, roots: &[Key], s: &Spec) -> Vec<Row> {
     let mut out = vec![];
     for &r in roots {
@@ -309,7 +310,7 @@ pub fn flatten(cx: &Cx, roots: &[Key], s: &Spec) -> Vec<Row> {
 }
 fn descend(cx: &Cx, p: Key, depth: u16, mask: u128, total: u64, s: &Spec, out: &mut Vec<Row>) {
     if depth > 120 { return }
-    let mut v: Vec<(RKey, u64, u64)> = cx.kids(p, s.after).into_iter().map(|k| { let (a, b) = cx.size((p.0, k), s.after); (k, a, b) }).collect();
+    let mut v: Vec<(RKey, u64, u64)> = cx.kids(p, s.after).into_iter().filter(|k| !s.now || !matches!(k, RKey::Virt(_))).map(|k| { let (a, b) = cx.size((p.0, k), s.after); (k, a, b) }).collect();
     match s.sort {
         Sort::Size => v.sort_by_key(|x| std::cmp::Reverse(x.1)),
         Sort::Files => v.sort_by_key(|x| std::cmp::Reverse(x.2)),

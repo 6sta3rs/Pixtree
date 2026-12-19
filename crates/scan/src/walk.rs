@@ -24,7 +24,7 @@ pub struct Shared {
     /// dysk talerzowy: foldery w kolejności położenia, głowica jedzie w jedną stronę
     pub sweep: Option<(BTreeMap<(u32, Id), Task>, (u32, Id))>,
     /// odświeżanie: podfoldery już znane (nie wchodzimy) i stare pliki; na końcu zostają te, których już nie ma
-    pub known: HashMap<Id, HashMap<String, Id>>,
+    pub known: HashMap<Id, HashMap<String, (Id, u32)>>,
     pub files: HashMap<Id, Files>,
     pub dirs: Vec<(u32, Id)>,
     pub busy: usize,
@@ -167,7 +167,7 @@ fn add(s: &mut Shared, cv: &Condvar, p: &Progress, t: &Task, names: &str, list: 
     for mut e in list.drain(..) {
         let name = &names[e.name.0 as usize..e.name.1 as usize];
         let dir = e.flags & DIR != 0;
-        if e.path.is_some() { if let Some(m) = s.known.get_mut(&t.id) { if m.remove(name).is_some() { continue } } }
+        if e.path.is_some() { if let Some(m) = s.known.get_mut(&t.id) { if m.get(name).is_some_and(|x| x.1 as usize == e.rec) { m.remove(name); continue } } }
         // twardy link policzony już gdzie indziej zostaje zerem
         if !dir { if let Some(&(0, 0, m, _)) = s.files.get(&t.id).and_then(|f| f.get(name)) { if m == e.mtime { (e.size, e.alloc) = (0, 0) } } }
         let next = s.b.len() as Id;

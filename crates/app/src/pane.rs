@@ -170,7 +170,7 @@ pub fn tree(a: &mut App, ui: &Ui, r: Rect, vid: u8, roots: &[Key], after: bool) 
             let total = hits.size.max(1) as f32;
             hits.list.iter().filter(|x| x.0 == vid && (a.qmode == 1 || v.sel.contains(&(x.0, RKey::Real(x.1))))).map(|&(d, i)| { let n = cx.tree(d).get(i); Row { key: (d, RKey::Real(i)), depth: 0, mask: 0, last: true, open: false, exp: false, more: 0, frac: n.size as f32 / total, size: n.size, files: n.files as u64 } }).collect()
         } else {
-            flatten(&cx, roots, &Spec { open: &v.open, full: &v.full, sort: v.sort, asc: v.asc, after, hits: a.hits.as_ref().filter(|_| vid < ST_L) })
+            flatten(&cx, roots, &Spec { open: &v.open, full: &v.full, sort: v.sort, asc: v.asc, after, now: vid == ST_L, hits: a.hits.as_ref().filter(|_| vid < ST_L) })
         };
         if flat { match v.sort { Sort::Size => {} Sort::Files => v.rows.sort_by_key(|r| std::cmp::Reverse(r.files)), Sort::Name => v.rows.sort_by_cached_key(|r| cx.path(r.key).to_lowercase()) } if v.asc { v.rows.reverse() } }
     }
@@ -227,7 +227,7 @@ pub fn tree(a: &mut App, ui: &Ui, r: Rect, vid: u8, roots: &[Key], after: bool) 
                 let on_exp = row.exp && (q.x - ex).abs() < 9.0;
                 let cb = hits_on && is_hit(a, k) && c.plan.is_some_and(|p| q.x > r.left() + p - 6.0 && q.x < r.left() + p + 150.0);
                 if row.more > 0 { if re.clicked() { v.full.insert(k); a.rev += 1 } }
-                else if on_exp && re.clicked() { toggle(&mut v, k); a.rev += 1 }
+                else if on_exp && re.clicked() { toggle(a, &mut v, k); a.rev += 1 }
                 else if cb && re.clicked() { if a.prot(k).is_none() { if !v.sel.remove(&k) { v.sel.insert(k); } if a.qmode == 2 { a.rev += 1 } } }
                 else if re.secondary_clicked() {
                     if !v.sel.contains(&k) { v.sel.clear(); v.sel.insert(k); }
@@ -236,7 +236,7 @@ pub fn tree(a: &mut App, ui: &Ui, r: Rect, vid: u8, roots: &[Key], after: bool) 
                     if !ro { *a.view(vid) = std::mem::take(&mut v); a.menu = Some(menu::row_menu(a, k, q, false)); v = std::mem::take(a.view(vid)) }
                 }
                 else if re.drag_started() && !ro { if !v.sel.contains(&k) { v.sel.clear(); v.sel.insert(k); v.active = Some(k) } let keys = v.sel.iter().copied().filter(|k| k.1 != RKey::Real(ROOT)).collect(); a.drag = Some(Drag::Rows { keys, at: q, live: false }) }
-                else if re.double_clicked() && !on_exp { if row.exp { toggle(&mut v, k); a.rev += 1 } else { v.sel.clear(); v.sel.insert(k); a.cmds.push(Cmd::Open) } }
+                else if re.double_clicked() && !on_exp { if row.exp { toggle(a, &mut v, k); a.rev += 1 } else { v.sel.clear(); v.sel.insert(k); a.cmds.push(Cmd::Open) } }
                 else if re.clicked() {
                     if mods.shift { let from = v.anchor.and_then(|x| v.rows.iter().position(|r| r.key == x && r.more == 0)).unwrap_or(i); if !mods.command { v.sel.clear() } let (x, y) = (from.min(i), from.max(i)); v.sel.extend(v.rows[x..=y].iter().filter(|r| r.more == 0).map(|r| r.key)); v.active = Some(k) }
                     else if mods.command { if !v.sel.remove(&k) { v.sel.insert(k); } v.active = Some(k); v.anchor = Some(k) }
@@ -357,7 +357,7 @@ pub fn tree(a: &mut App, ui: &Ui, r: Rect, vid: u8, roots: &[Key], after: bool) 
             // wąski panel: sam znak
             let gx = r.left() + c.size + 16.0;
             if hit { if prot.is_some() { ic(&p, Ic::Lock, gx, cy, DIM, 1.0) } else { check(&p, gx - 6.0, cy, sel) } }
-            else if let Some((o, i, _)) = op {
+            else if let Some((o, i, _)) = op.filter(|_| !ro) {
                 match o.kind {
                     Kind::Delete => ic(&p, Ic::Cross, gx, cy, RM, 1.0),
                     Kind::Rename => ic(&p, Ic::Edit, gx, cy, RN, 1.0),
@@ -374,7 +374,12 @@ pub fn tree(a: &mut App, ui: &Ui, r: Rect, vid: u8, roots: &[Key], after: bool) 
     if let (Some((k, rr)), false) = (drop, ro) { drag_over(a, ui, k, rr) }
     if let Some(q) = edit_at { edit(a, ui, q, f) }
 }
-fn toggle(v: &mut View, k: Key) { if !v.open.remove(&k) { v.open.insert(k); } }
+/// Zwinięcie odznacza to, co przestaje być widoczne.
+fn toggle(a: &App, v: &mut View, k: Key) {
+    if !v.open.remove(&k) { v.open.insert(k); return }
+    let cx = a.cx();
+    v.sel.retain(|&s| { let mut p = cx.parent(s); while let Some(x) = p { if x == k { return false } p = cx.parent(x) } true });
+}
 fn is_hit(a: &App, k: Key) -> bool { if let (Some(h), RKey::Real(i)) = (&a.hits, k.1) { h.ids.contains(&(k.0, i)) } else { false } }
 fn under_hit(a: &App, k: Key) -> bool { let cx = a.cx(); let mut p = cx.parent(k); while let Some(x) = p { if is_hit(a, x) { return true } p = cx.parent(x) } false }
 pub fn plan_sum(p: &Painter, x: f32, cy: f32, s: Part, size: f32, room: f32) {
@@ -550,7 +555,8 @@ pub fn keys(a: &mut App, ctx: &egui::Context) {
     if ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy))) && !a.targets().is_empty() { a.cmds.push(Cmd::CopyPath) }
     if hit(Modifiers::NONE, K::M) { let t = a.active_real(); if a.s.map_open || t.is_none() { a.cmds.push(Cmd::Map) } else if let Some((d, i)) = t { a.cmds.push(Cmd::MapZoom(d, i)) } }
     let f = a.focus;
-    let del = ctx.input_mut(|i| (i.consume_key(Modifiers::SHIFT, K::Delete), i.consume_key(Modifiers::NONE, K::Delete)));
+    // Windows zamienia Shift+Del na zdarzenie "wytnij"
+    let del = ctx.input_mut(|i| (i.consume_key(Modifiers::SHIFT, K::Delete) || i.modifiers.shift && i.events.iter().any(|e| matches!(e, egui::Event::Cut)), i.consume_key(Modifiers::NONE, K::Delete)));
     if f != ST_L {
         if del.0 && a.chosen() && !a.deleting && !a.targets().is_empty() && a.targets().iter().all(|k| matches!(k.1, RKey::Real(_)) && k.1 != RKey::Real(ROOT)) { let k = a.targets()[0]; let v = &a.views[&f]; let at = pos2(v.rect.0.left() + 180.0, v.pos.get(&k).copied().unwrap_or(200.0)); let mut x = menu::row_menu(a, k, at, false); x.items.retain(|i| matches!(i, menu::Item::Act(a) if a.danger)); x.confirm = true; a.menu = Some(x) }
         if del.1 && !a.deleting { a.cmds.push(if a.s.del_key == 1 || f == ST_R { Cmd::PlanDel } else { Cmd::Recycle }) }
@@ -576,8 +582,8 @@ pub fn keys(a: &mut App, ctx: &egui::Context) {
     if let Some(row) = at.map(|i| v.rows[i].clone()) {
         let k = row.key;
         if hit(Modifiers::NONE, K::ArrowRight) && row.exp { if !row.open { v.open.insert(k); a.rev += 1 } }
-        if hit(Modifiers::NONE, K::ArrowLeft) { if row.open { v.open.remove(&k); a.rev += 1 } else if let Some(p) = a.cx().parent(k) { v.active = Some(p); v.sel = [p].into(); v.reveal = true } }
-        if hit(Modifiers::NONE, K::Enter) { if row.exp { toggle(&mut v, k); a.rev += 1 } else { a.cmds.push(Cmd::Open) } }
+        if hit(Modifiers::NONE, K::ArrowLeft) { if row.open { toggle(a, &mut v, k); a.rev += 1 } else if let Some(p) = a.cx().parent(k) { v.active = Some(p); v.sel = [p].into(); v.reveal = true } }
+        if hit(Modifiers::NONE, K::Enter) { if row.exp { toggle(a, &mut v, k); a.rev += 1 } else { a.cmds.push(Cmd::Open) } }
         if hit(Modifiers::NONE, K::Space) && a.prot(k).is_none() { if !v.sel.remove(&k) { v.sel.insert(k); } }
     }
     a.views.insert(f, v);

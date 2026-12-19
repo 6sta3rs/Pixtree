@@ -386,6 +386,7 @@ pub fn bin(path: &str, p: &Exec) -> Res<(u64, u64)> {
 }
 
 fn each(paths: &[String], who: &str, forever: bool) -> Removed {
+    let _busy = BUSY.read().unwrap_or_else(|e| e.into_inner()); // nie w trakcie cofania
     let mut b = Book::new(who);
     let err = each_in(paths, &mut b, forever).err();
     // brak odpowiedzi dysku to nie to samo co brak pliku

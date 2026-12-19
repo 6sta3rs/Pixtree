@@ -18,6 +18,8 @@ pub struct Drive {
     pub fs: String,
     pub total: u64,
     pub free: u64,
+    /// numer seryjny woluminu
+    pub serial: u32,
     pub cluster: u32,
     /// da się odłączyć: pendrive, karta, dysk USB
     pub removable: bool,
@@ -57,8 +59,16 @@ pub fn scan(root: &str, mode: Mode, p: &Progress) -> Result<Tree, String> {
     t.fast = mode == Mode::Fast;
     Ok(t)
 }
+/// Zapisany skan, o ile jest z tego samego folderu i z tego samego dysku.
+pub fn load(root: &str) -> Result<Tree, String> {
+    let t = Tree::load(&px_core::store::snapshot_path(root)).map_err(|e| e.to_string())?;
+    if px_core::norm(&t.root) != px_core::norm(root) { return Err("Zapisany skan jest z innego folderu".into()) }
+    if t.serial != sys::serial(root) { return Err("Zapisany skan jest z innego dysku".into()) }
+    Ok(t)
+}
 fn finish(t: &mut Tree, p: &Progress, t0: std::time::Instant, journal: Option<(u64, i64)>) {
     if let Some(j) = journal { t.journal = j } else { t.dirs.clear() }
+    t.serial = sys::serial(&t.root);
     *p.top.lock().unwrap() = t.kids(ROOT).iter().filter(|&&k| t.get(k).is_dir()).map(|&k| (t.name(k).to_string(), t.get(k).alloc, t.get(k).files as u64)).collect();
     t.secs = t0.elapsed().as_secs_f32();
     t.scanned_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());

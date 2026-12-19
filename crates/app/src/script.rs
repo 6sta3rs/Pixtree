@@ -1,6 +1,6 @@
 //! Sterowanie oknem z pliku (PIXTREE_SCRIPT): klika, pisze i robi zrzuty. Służy tylko do testów.
 //! wait 500 | click x y [ctrl|shift] | rclick x y | dbl x y | move x y | drag x1 y1 x2 y2 | drop x y | down x y | up x y | wheel x y dy
-//! key Nazwa [ctrl] [shift] [alt] | type tekst | shot plik.png | idle (czeka na koniec skanu) | quit
+//! key Nazwa [ctrl] [shift] [alt] | type tekst | shot plik.png | idle (czeka na koniec skanu) | size w h | quit
 use eframe::egui::{self, pos2, Event, Key, Modifiers, PointerButton, Pos2, RawInput};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -61,6 +61,7 @@ impl Script {
                 s.store(true, std::sync::atomic::Ordering::SeqCst);
                 ctx.request_screenshot(move |i| { if let Err(e) = save(&f, &i) { eprintln!("{f}: {e}") } s.store(false, std::sync::atomic::Ordering::SeqCst) });
             }
+            "size" => ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(n(1), n(2)))),
             "quit" => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             x => eprintln!("nieznany krok {x}"),
         }

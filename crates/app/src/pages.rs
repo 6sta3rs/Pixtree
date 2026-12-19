@@ -93,7 +93,7 @@ fn start(a: &mut App, ui: &Ui, r: Rect) {
     y += 30.0;
     tb(&p, x, y, "Sposób skanowania", WH, 15.0);
     y += 18.0;
-    for (i, (l, s)) in [("Szybki", if a.admin { "Czyta tabelę plików NTFS. Program ma już zgodę administratora." } else { "Czyta tabelę plików NTFS. Windows zapyta o zgodę administratora." }), ("Zwykły", "Bez zgody administratora. Wolniej i bez części folderów systemowych. Na dysku talerzowym nawet kilka minut.")].iter().enumerate() {
+    for (i, (l, s)) in [("Szybki", if a.admin { "Czyta tabelę plików NTFS. Program ma już zgodę administratora." } else { "Czyta tabelę plików NTFS. Windows zapyta o zgodę administratora." }), ("Zwykły", "Bez zgody administratora i bez części folderów systemowych. Dysk talerzowy: kilka minut.")].iter().enumerate() {
         let c = r4(x, y, wd, 50.0);
         let re = ui.interact(c, ui.scope_id().with(("sm", i)), Sense::click());
         re.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, a.start_mode == i as u8, *l));
@@ -182,7 +182,7 @@ fn review(a: &mut App, ui: &Ui, r: Rect) {
         let (st, c, ic) = match is { Some(x) if x.level == Level::Error => (x.title.clone(), RM, Ic::Cross), Some(x) => (x.title.clone(), HIT, Ic::Warn), None if o.kind == Kind::Delete => ("usuwane".into(), RM, Ic::Trash), None => ("gotowy".into(), AD, Ic::Check) };
         (o, op_size(a, i), st, c, ic)
     }).collect();
-    if rows.is_empty() { t(&p, l.left() + 34.0, l.top() + 70.0, "Plan jest pusty. Kliknij folder prawym przyciskiem i wybierz Przenieś do albo Usuń w planie.", DIM, 12.0); }
+    if rows.is_empty() { tm(&p, l.left() + 34.0, l.top() + 70.0, "Plan jest pusty.", WH, 12.0, l.width() - 46.0); tm(&p, l.left() + 34.0, l.top() + 90.0, "W drzewie kliknij folder prawym przyciskiem.", DIM, 12.0, l.width() - 46.0); }
     else if let Some((i, rc)) = op_rows(a, ui, cut(l, 34.0), "rev", &rows) {
         let src = a.plan.ops[order[i]].src.clone();
         if rc { if let Some(k) = a.cx().at(&src) { let d = k.0; a.show(d); a.select(d, k); let at = ui.ctx().pointer_interact_pos().unwrap_or(l.center()); a.menu = Some(menu::Menu::new(at, vec![menu::act(Ic::Open, "Pokaż w drzewie", "", Cmd::Reveal(k)), menu::act(Ic::Undo, "Wycofaj z planu", "", Cmd::PlanRemove)])) } else { let at = ui.ctx().pointer_interact_pos().unwrap_or(l.center()); a.menu = Some(menu::Menu::new(at, vec![menu::act(Ic::Undo, "Wycofaj z planu", "", Cmd::PlanDrop(src))])) } } else { reveal(a, &src) }
@@ -517,16 +517,17 @@ fn bench(a: &mut App, ui: &Ui, r: Rect) {
     for (i, &d) in ds.iter().enumerate() {
         let k = &a.disks[d as usize];
         let c = r4(l.left() + pad + i as f32 * (cw + pad), l.top() + 12.0, cw, 178.0);
+        let low = cw < 400.0; // przycisk nie mieści się obok tekstu
         boxed(&p, c, PAN, EDGE);
         ic(&p, Ic::Drive, c.left() + 19.0, c.top() + 20.0, WH, 1.0);
         tb(&p, c.left() + 34.0, c.top() + 20.0, &elide(&k.title(), 12.0, cw - 190.0), WH, 12.0);
         let b = &res[i];
-        if let Some(b) = b { tr(&p, c.right() - 12.0, c.top() + 20.0, &format!("test {}", when(b.when)), DIM, 11.0); }
+        if let Some(b) = b.as_ref().filter(|_| !low) { tr(&p, c.right() - 12.0, c.top() + 20.0, &format!("test {}", when(b.when)), DIM, 11.0); }
         let hx = c.left() + cw * 0.5;
         for (x, l, v, col) in [(c.left() + 14.0, "ODCZYT", b.as_ref().and_then(|b| b.mbs[0]), RD), (hx, "ZAPIS", b.as_ref().and_then(|b| b.mbs[1]), WR)] { t(&p, x, c.top() + 46.0, l, DIM, 10.0); tb(&p, x, c.top() + 69.0, &menu::mbs(v), if v.is_some() { col } else { GD }, if cw > 380.0 { 20.0 } else { 15.0 }); }
         line(&p, c.left() + 1.0, c.top() + 92.0, cw - 2.0);
         for (j, (l, v)) in [("model", k.d.model.clone()), ("typ", k.kind()), ("system plików", format!("{}, klaster {} KB", k.d.fs, k.d.cluster / 1024))].iter().enumerate() { let y = c.top() + 108.0 + j as f32 * 18.0; t(&p, c.left() + 14.0, y, l, DIM, 11.0); tm(&p, c.left() + 120.0, y, if v.is_empty() { "nieznany" } else { v }, TX, 11.0, cw - 130.0); }
-        if button_sz(ui, r4(c.right() - 92.0, c.bottom() - 29.0, 82.0, 21.0), "Testuj", None, St::Plain, 11.0) { a.cmds.push(Cmd::Bench(vec![k.d.root.clone()], a.bquick)) }
+        if button_sz(ui, r4(c.right() - 92.0, if low { c.top() + 8.0 } else { c.bottom() - 29.0 }, 82.0, 21.0), "Testuj", None, St::Plain, 11.0) { a.cmds.push(Cmd::Bench(vec![k.d.root.clone()], a.bquick)) }
     }
     let mut y = l.top() + 206.0;
     fill(&p, r4(l.left(), y, l.width(), 21.0), THEAD);
@@ -574,7 +575,7 @@ fn bench(a: &mut App, ui: &Ui, r: Rect) {
         if let Some(v) = b.mbs[3] { if v < 60.0 { say(false, format!("Projekty i programy na {l}"), "start i kompilacja dużo wolniejsze", &mut y) } else { say(true, format!("Projekty i programy na {l}"), "losowy odczyt jest wystarczająco szybki", &mut y) } }
         if y > s.bottom() - 260.0 { break }
     }
-    if !said { t(&p, x, y, "Uruchom test, a pokażę, co gdzie trzymać.", DIM, 12.0); y += 22.0 }
+    if !said { tm(&p, x, y, "Najpierw uruchom test.", DIM, 12.0, e - x); y += 22.0 }
     line(&p, x, y, e - x);
     y += 22.0;
     if let Some((&d, b)) = a.ov.targets.iter().find_map(|d| Some((d, a.s.bench.get(&a.disks[*d as usize].d.root)?.first()?.mbs[1]?))) {
@@ -836,6 +837,27 @@ fn structure(a: &mut App, ui: &Ui, r: Rect) {
     fill(&p, g, THEAD);
     pane::tree(a, ui, Rect::from_min_max(pos2(m + 14.0, body.top()), body.max), ST_R, &roots, true);
     if let Some(v) = a.views.get(&ST_L) { for (k, y) in &v.pos { if let Some(&i) = a.cx().real(*k).and_then(|r| a.ov.mark.get(&r)) { let (c, i2) = match a.plan.ops[i].kind { Kind::Delete => (RM, Ic::Cross), Kind::Rename => (RN, Ic::Edit), _ => (pane::disk_color(a, a.ov.dst.get(&i).copied()), Ic::Move) }; if *y > body.top() + 24.0 { ic(&p, i2, m, *y, c, 1.0) } } } }
+    // uwagi po sprawdzeniu, błędy na górze
+    if !a.issues.is_empty() && !a.checking {
+        let mut v: Vec<&px_plan::Issue> = a.issues.iter().collect();
+        v.sort_by_key(|x| x.level == Level::Warn);
+        let more = v.len().saturating_sub(3);
+        v.truncate(3);
+        let h = 34.0 + v.len() as f32 * 36.0 + if more > 0 { 18.0 } else { 0.0 };
+        let c = r4(body.right() - 372.0, body.bottom() - h - 12.0, 360.0, h);
+        let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Middle, ui.scope_id().with("uwagi")));
+        boxed(&p, c, PAN, EDGE2);
+        tb(&p, c.left() + 12.0, c.top() + 17.0, "Uwagi po sprawdzeniu", WH, 12.0);
+        for (i, x) in v.iter().enumerate() {
+            let y = c.top() + 42.0 + i as f32 * 36.0;
+            let (col, ico) = if x.level == Level::Error { (RM, Ic::Cross) } else { (HIT, Ic::Warn) };
+            ic(&p, ico, c.left() + 20.0, y, col, 1.0);
+            let name = x.op.and_then(|i| a.plan.ops.get(i)).map(|o| format!("{}: ", o.src.rsplit('\\').next().unwrap_or(""))).unwrap_or_default();
+            tm(&p, c.left() + 36.0, y, &format!("{name}{}", x.title), WH, 12.0, 312.0);
+            tm(&p, c.left() + 36.0, y + 15.0, &x.text, DIM, 11.0, 312.0);
+        }
+        if more > 0 { t(&p, c.left() + 36.0, c.bottom() - 14.0, &format!("i jeszcze {more}, wszystkie w przeglądzie planu"), DIM, 11.0); }
+    }
     // zaznaczenie po lewej pokazuje to samo miejsce w szkicu
     if a.focus == ST_L {
         if let Some((d, i)) = a.views.get(&ST_L).and_then(|v| v.active).and_then(|k| a.cx().real(k)) {

@@ -23,11 +23,14 @@ pub struct Settings {
     /// Del: 0 do Kosza, 1 do planu
     pub del_key: u8,
     pub hash: bool, pub permanent: bool, pub protect: Vec<String>, pub rules: Vec<(String, String)>, pub folders: Vec<String>, pub shown: Vec<String>, pub lay: Option<Lay>,
+    /// duplikaty w planie: (ścieżka, rozmiar, data) i kopie, z których jedna musi zostać
+    #[allow(clippy::type_complexity)]
+    pub guard: Vec<((String, u64, u32), Vec<(String, u64, u32)>)>,
     pub bench: HashMap<String, Vec<BenchResult>>, pub known: Vec<String>, pub size: (f32, f32),
 }
 impl Default for Settings {
     fn default() -> Self {
-        Settings { dense: 0, plan_pos: 3, plan_open: true, tri: false, soft: false, new_disk: 0, map_start: 0, map_open: false, map_h: 0.42, map_plan: false, scan: 0, del_key: 0, hash: true, permanent: false, protect: vec![], rules: vec![], folders: vec![], shown: vec![], lay: None, bench: HashMap::new(), known: vec![], size: (1440.0, 900.0) }
+        Settings { dense: 0, plan_pos: 3, plan_open: true, tri: false, soft: false, new_disk: 0, map_start: 0, map_open: false, map_h: 0.42, map_plan: false, scan: 0, del_key: 0, hash: true, permanent: false, protect: vec![], rules: vec![], folders: vec![], shown: vec![], lay: None, guard: vec![], bench: HashMap::new(), known: vec![], size: (1440.0, 900.0) }
     }
 }
 impl Settings {
@@ -118,7 +121,7 @@ pub struct App {
 }
 /// Policzone raz, a nie w każdej klatce: wybrane wiersze z sumami i powody ochrony.
 #[derive(Default)]
-struct Cache { key: Option<(bool, u8, u64, usize, Option<Key>, usize)>, list: Rc<Vec<Key>>, sum: (u64, u64), prot: HashMap<(u8, Id), Option<String>> }
+struct Cache { key: Option<(bool, u8, u64, Option<Key>, u64)>, list: Rc<Vec<Key>>, sum: (u64, u64), prot: HashMap<(u8, Id), Option<String>> }
 
 pub fn home() -> String { std::env::var("USERPROFILE").unwrap_or_default() }
 /// "C:\Users\ja\Desktop" -> "~\Desktop"
@@ -207,7 +210,7 @@ impl App {
                     self.toast = Some(Toast { title: format!("Nowy dysk {l} {}", d.label), text: "Zmierzyć jego prędkość?".into(), btn: Some(("Testuj".into(), Cmd::Bench(vec![d.root.clone()], true))), until: Instant::now() + std::time::Duration::from_secs(15), err: false });
                 }
             }
-            match self.disk(&d.root) { Some(i) => { let x = &mut self.disks[i as usize]; if !first && (&x.d.label, x.d.total, &x.d.fs) != (&d.label, d.total, &d.fs) && x.d.total > 0 && d.total > 0 { x.d = d; self.swapped(i); self.trees[i as usize] = None; self.disks[i as usize].snap = false } else { x.d = d } } None => { self.push_disk(d); } }
+            match self.disk(&d.root) { Some(i) => { let x = &mut self.disks[i as usize]; if !first && (x.d.serial, &x.d.fs) != (d.serial, &d.fs) && x.d.total > 0 && d.total > 0 { if let Some(j) = x.job.take() { j.p.cancel.store(true, Relaxed) } x.d = d; self.swapped(i); self.trees[i as usize] = None; self.disks[i as usize].snap = false } else { x.d = d } } None => { self.push_disk(d); } }
         }
         // dodane foldery biorą wolne miejsce ze swojego dysku
         for i in 0..self.disks.len() {
@@ -297,7 +300,7 @@ impl App {
         if x.job.is_some() { return }
         x.job = Some(Job { p: Arc::default(), mode: Mode::Normal, start: Instant::now(), load: true });
         let root = x.d.root.clone();
-        self.bg(move || { let r = Tree::load(&px_core::store::snapshot_path(&root)).map_err(|e| e.to_string()).and_then(|t| if px_core::norm(&t.root) == px_core::norm(&root) { Ok(Arc::new(t)) } else { Err("Zapisany skan jest z innego folderu".into()) }); Msg::Scan(root, false, r) });
+        self.bg(move || { let r = px_scan::load(&root).map(Arc::new); Msg::Scan(root, false, r) });
     }
     /// Skan z pytaniem o uprawnienia: szybki bez administratora uruchamia program ponownie przez UAC.
     fn scan_cmd(&mut self, ds: Vec<u8>, fast: Option<bool>) {
@@ -323,7 +326,7 @@ impl App {
     /// Trwa plan albo usuwanie: wtedy nie wolno zmieniać planu, skanować ani usuwać.
     fn working(&mut self) -> bool {
         if self.exec.as_ref().is_some_and(|e| e.report.is_none()) { self.note("Trwa wykonywanie planu", "Poczekaj na koniec albo je zatrzymaj.", true); return true }
-        if self.deleting { self.note("Trwa usuwanie", "Spróbuj za chwilę.", true); return true }
+        if self.deleting { self.note("Trwa usuwanie albo cofanie", "Spróbuj za chwilę.", true); return true }
         false
     }
     pub fn refresh_drives(&mut self) {
@@ -421,9 +424,10 @@ impl App {
             Msg::NeedFull(root, auto) => { let Some(d) = self.disk(&root) else { return }; self.disks[d as usize].job = None; if auto { self.disks[d as usize].stale = true } else { self.scan_cmd(vec![d], None) } }
             Msg::Scan(root, new, r) => {
                 let Some(d) = self.disk(&root) else { return };
+                let Some(j) = self.disks[d as usize].job.take() else { return }; // w trakcie skanu podłączono inny dysk
+                let cancel = j.p.cancel.load(Relaxed);
                 if r.is_ok() { self.swapped(d) }
                 let x = &mut self.disks[d as usize];
-                let cancel = x.job.take().is_some_and(|j| j.p.cancel.load(Relaxed));
                 match r {
                     Ok(t) => {
                         (x.stale, x.snap) = (false, true);
@@ -504,6 +508,7 @@ impl App {
                 // dysk bez dziennika zmian: zapisany skan trzeba poprawić samemu
                 for d in gone.iter().map(|x| x.0).collect::<HashSet<_>>() { if let Some(t) = self.trees[d as usize].clone().filter(|t| t.journal.0 == 0) { self.bg(move || { let _ = t.save(&px_core::store::snapshot_path(&t.root)); Msg::Note(String::new(), false) }) } }
                 (self.types, self.dirty) = (None, true);
+                if !self.query.is_empty() { self.qwhen = Some(Instant::now()) }
                 self.refresh_drives();
             }
             Msg::Exec(left, rep, trees) => {
@@ -538,6 +543,8 @@ impl App {
             }
             Msg::Note(t, e) => self.note(&t, "", e),
             Msg::Undone(epoch, id, ids, r) => {
+                if !self.query.is_empty() { self.qwhen = Some(Instant::now()) }
+                self.deleting = false;
                 let ids = if epoch == self.epoch { ids } else { vec![] };
                 match r {
                     Ok(()) => { if ids.is_empty() { for d in self.shown() { if self.trees[d as usize].is_some() { self.refresh(d, true) } } } for (d, i) in ids { if let Some(t) = &mut self.trees[d as usize] { Arc::make_mut(t).restore(i) } } self.note("Cofnięte", "", false); self.refresh_drives() }
@@ -567,7 +574,7 @@ impl App {
         self.qwhen = None;
         self.qseq += 1;
         self.rev += 1;
-        for v in self.views.values_mut() { if let Some(o) = v.saved.take() { v.open = o; v.reveal = true } }
+        for v in self.views.values_mut() { if let Some(o) = v.saved.take() { v.open = o; v.reveal = true; v.sel.clear() } } // Del nie może ruszyć czegoś, czego już nie widać
         for d in self.shown() { if let Some(k) = self.view(d).active { self.open_to(d, k) } }
     }
     pub fn want_types(&mut self, d: u8) {
@@ -592,7 +599,9 @@ impl App {
     pub fn target_sum(&self) -> (u64, u64) { self.count_targets(); self.cache.borrow().sum }
     fn count_targets(&self) {
         let v = self.views.get(&self.focus);
-        let key = Some((self.page == Page::Dups, self.focus, self.rev, v.map_or(0, |v| v.sel.len()), v.and_then(|v| v.active), self.dupsel.len()));
+        let dups = self.page == Page::Dups;
+        // skrót całej zawartości, nie tylko liczba: od tej listy zależy, co zostanie usunięte
+        let key = Some((dups, self.focus, self.rev, v.and_then(|v| v.active), if dups { digest(&self.dupsel) } else { v.map_or(0, |v| digest(&v.sel)) }));
         if self.cache.borrow().key == key { return }
         let l = self.find_targets();
         let cx = self.cx();
@@ -716,6 +725,7 @@ impl App {
                 if real < self.targets().len() { return self.note("Zaznaczone są też miejsca z planu", "Zaznacz same pliki, które są już na dysku.", true) }
                 let keep = match self.keepers() { Ok(k) => k, Err(e) => return self.note("Zostałby plik bez żadnej kopii", &e, true) };
                 let ids = self.reals();
+                let was: Vec<(u64, u32)> = if self.page == Page::Dups { ids.iter().map(|&(d, i)| { let n = self.cx().tree(d).get(i); (n.size, n.mtime) }).collect() } else { vec![] };
                 let paths: Vec<String> = ids.iter().map(|&(d, i)| self.cx().tree(d).path(i)).collect();
                 if paths.is_empty() || self.warn_protected(&paths) { return }
                 self.note(if forever { "Usuwam na stałe…" } else { "Przenoszę do Kosza…" }, "", false);
@@ -723,9 +733,10 @@ impl App {
                 let epoch = self.epoch;
                 self.bg(move || {
                     // od szukania duplikatów pliki mogły się zmienić
-                    let same = |p: &String, s: u64, m: u32| std::fs::metadata(p).is_ok_and(|x| x.len() == s && x.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).is_none_or(|t| (t.as_secs() as i64 - m as i64).abs() <= 2));
-                    if let Some((p, ..)) = keep.iter().find(|(_, g)| !g.iter().any(|(p, s, m)| same(p, *s, *m))) { let gone = vec![false; paths.len()]; return Msg::Deleted(epoch, ids, paths.clone(), forever, px_plan::Removed { gone, id: None, err: Some(format!("Plik, który miał zostać, zmienił się albo zniknął: {p}. Poszukaj duplikatów jeszcze raz.")) }) }
-                    let r = if forever { px_plan::delete_forever(&paths, "Ty") } else { px_plan::recycle(&paths, "Ty") };
+                    let bad = keep.iter().find(|(_, g)| !g.iter().any(|(p, s, m)| same(p, *s, *m))).map(|x| &x.0).or_else(|| paths.iter().zip(&was).find(|(p, w)| !same(p, w.0, w.1)).map(|x| x.0));
+                    let no = |e: String| px_plan::Removed { gone: vec![false; paths.len()], id: None, err: Some(e) };
+                    let r = if let Some(p) = bad { no(format!("Plik zmienił się albo zniknął: {p}. Poszukaj duplikatów jeszcze raz.")) }
+                        else { safe(|| if forever { px_plan::delete_forever(&paths, "Ty") } else { px_plan::recycle(&paths, "Ty") }).unwrap_or_else(|| no(CRASH.into())) };
                     Msg::Deleted(epoch, ids, paths, forever, r)
                 });
             }
@@ -745,7 +756,9 @@ impl App {
             Cmd::PlanDel => {
                 if !self.chosen() { return }
                 if self.targets().iter().any(|k| !matches!(k.1, RKey::Real(_))) { return self.run(Cmd::PlanRemove) }
-                if let Err(e) = self.keepers() { return self.note("Zostałby plik bez żadnej kopii", &e, true) }
+                let keep = match self.keepers() { Ok(k) => k, Err(e) => return self.note("Zostałby plik bez żadnej kopii", &e, true) };
+                // pilnujemy, żeby w chwili wykonania planu kopia nadal istniała
+                if !keep.is_empty() { for (d, i) in self.reals() { let (p, n) = { let t = self.cx().tree(d); (t.path(i), *t.get(i)) }; let g = self.dups.as_ref().and_then(|(_, g)| g.iter().find(|g| g.contains(&i))).cloned().unwrap_or_default(); let t = self.trees[d as usize].as_ref().unwrap(); let k = keep.iter().find(|k| g.iter().any(|&x| t.path(x) == k.0)).map(|k| k.1.clone()).unwrap_or_default(); self.s.guard.retain(|x| x.0 .0 != p); self.s.guard.push(((p, n.size, n.mtime), k)) } self.s.save() }
                 let v: Vec<String> = self.reals().iter().map(|&(d, i)| self.cx().tree(d).path(i)).collect();
                 if v.is_empty() || self.warn_protected(&v) { return }
                 let del: HashSet<String> = self.plan.ops.iter().filter(|o| o.kind == Kind::Delete).map(|o| px_core::norm(&o.src)).collect();
@@ -778,10 +791,10 @@ impl App {
             }
             Cmd::Undo => { if !self.working() { match self.undo.pop() {
                 Some(Und::Plan(p)) => { self.plan = p; self.save_plan() }
-                Some(Und::History(id, ids)) => { self.toast = None; let e = self.epoch; self.bg(move || Msg::Undone(e, id, ids, px_plan::undo(id))) }
+                Some(Und::History(id, ids)) => { self.undo_hist(id, ids) }
                 None => self.note("Nie ma czego cofać", "Starsze zmiany cofniesz w Historii.", false),
             } } }
-            Cmd::HistUndo(id) => { if self.working() { return } let e = self.epoch; let at = self.undo.iter().position(|u| matches!(u, Und::History(i, _) if *i == id)); let ids = match at.map(|i| self.undo.remove(i)) { Some(Und::History(_, v)) => v, _ => vec![] }; self.bg(move || Msg::Undone(e, id, ids, px_plan::undo(id))) }
+            Cmd::HistUndo(id) => { if self.working() { return } let at = self.undo.iter().position(|u| matches!(u, Und::History(i, _) if *i == id)); let ids = match at.map(|i| self.undo.remove(i)) { Some(Und::History(_, v)) => v, _ => vec![] }; self.undo_hist(id, ids) }
             Cmd::PlanClear => { self.edit_plan(|p| { p.ops.clear(); Ok(()) }); self.note("Plan wyczyszczony", "Ctrl+Z przywraca.", false) }
             Cmd::PlanCheck => { self.dirty = true; self.run(Cmd::Page(Page::Review)) }
             Cmd::Junk => self.junk(),
@@ -896,6 +909,12 @@ impl App {
         if n == 0 { self.note("Nic do dodania", "W przenoszonych folderach nie ma node_modules, .next ani target.", false); return }
         if self.edit_plan(|p| p.add_many(add.into_iter().map(|(x, _)| Op { kind: Kind::Delete, src: x, dst: String::new(), task: String::new() }).collect())) { self.note(&format!("Do usunięcia: {n} {}, {}", plural(n, "folder", "foldery", "folderów"), fmt_size(s)), "Odtworzy je instalacja albo kompilacja. Ctrl+Z cofa.", false) }
     }
+    fn undo_hist(&mut self, id: u64, ids: Vec<(u8, Id)>) {
+        self.note("Cofam zmianę…", "Przy dużych folderach to potrwa. Nie wyłączaj komputera.", false);
+        self.deleting = true;
+        let e = self.epoch;
+        self.bg(move || Msg::Undone(e, id, ids, safe(|| px_plan::undo(id)).unwrap_or_else(|| Err(CRASH.into()))));
+    }
     fn execute(&mut self) {
         if self.exec.as_ref().is_some_and(|e| e.report.is_none()) { return }
         if self.working() { return }
@@ -903,15 +922,33 @@ impl App {
         if self.checking || self.dirty { self.note("Jeszcze sprawdzam plan", "Spróbuj za chwilę.", false); return }
         let (e, _) = self.count_issues();
         if e > 0 || self.plan.ops.is_empty() { self.page = Page::Review; self.note("Plan ma błędy", "Popraw je przed startem.", true); return }
+        // duplikat wolno usunąć tylko wtedy, gdy ani on, ani kopia się nie zmieniły i kopia sama nie znika
+        self.s.guard.retain(|g| self.plan.ops.iter().any(|o| o.kind == Kind::Delete && o.src == g.0 .0));
+        let ix = self.plan.index();
+        let bad = self.s.guard.iter().find(|(a, k)| !same(&a.0, a.1, a.2) || !k.iter().any(|k| same(&k.0, k.1, k.2) && !matches!(ix.state(&k.0), px_plan::State::Delete(_)))).map(|x| x.0 .0.clone());
+        if let Some(p) = bad { self.page = Page::Review; return self.note("Duplikat albo jego kopia się zmieniły", &format!("Wycofaj z planu i poszukaj jeszcze raz: {}", tail(&p, 44)), true) }
         let p = Arc::new(px_plan::Exec::default());
         let free = self.disks.iter().enumerate().map(|(i, d)| (d.d.free, self.ov.free_after(i, d.d.free).0)).collect();
         self.exec = Some(ExecJob { p: p.clone(), plan: self.plan.clone(), start: Instant::now(), report: None, free, speed: vec![], saved: 0 });
         self.page = Page::Exec;
         let (plan, o, trees, roots) = (self.plan.clone(), px_plan::Opts { hash: self.s.hash, permanent: self.s.permanent }, self.trees.clone(), self.roots());
-        self.bg(move || { let r = px_plan::execute(&plan, o, &p); let st = p.status.lock().unwrap().clone(); let (left, t) = after_exec(&plan, &st, &trees, &roots); Msg::Exec(left, r, t) });
+        self.bg(move || { let r = safe(|| px_plan::execute(&plan, o, &p)).unwrap_or_else(|| px_plan::Report { failed: vec![(String::new(), CRASH.into())], ..Default::default() }); let st = p.status.lock().unwrap_or_else(|e| e.into_inner()).clone(); let (left, t) = after_exec(&plan, &st, &trees, &roots); Msg::Exec(left, r, t) });
     }
 }
 
+const CRASH: &str = "Błąd programu. Odśwież skan (F5) i sprawdź Historię.";
+/// Błąd w wątku nie może zablokować okna na zawsze.
+fn safe<T>(f: impl FnOnce() -> T) -> Option<T> { std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).ok() }
+/// Skrót zbioru niezależny od kolejności.
+fn digest<T: std::hash::Hash>(s: &HashSet<T>) -> u64 {
+    use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+    let b = BuildHasherDefault::<DefaultHasher>::default();
+    s.iter().fold(s.len() as u64, |a, x| a.wrapping_add(b.hash_one(x)))
+}
+/// Plik jest taki sam jak przy skanie.
+fn same(p: &str, size: u64, mtime: u32) -> bool {
+    std::fs::metadata(p).is_ok_and(|x| x.len() == size && x.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).is_none_or(|t| (t.as_secs() as i64 - mtime as i64).abs() <= 2))
+}
 /// Zmienia cel wszystkich operacji prowadzących do `old` (albo w głąb) na `new`.
 pub fn retarget(p: &mut Plan, old: &str, new: &str) {
     for o in &mut p.ops {

@@ -65,7 +65,9 @@ fn relist(old: &Tree, dirty: &[Id], p: &Progress) -> Result<Tree, String> {
     let hot = |i: Id| dirty.binary_search(&i).is_ok();
     let mut b = Builder::new(old.nodes.len() + 1000);
     let mut map = vec![u32::MAX; old.nodes.len()];
-    let (mut known, mut files): (HashMap<Id, HashMap<String, Id>>, HashMap<Id, Files>) = Default::default();
+    let mut recs = vec![u32::MAX; old.nodes.len()];
+    for d in &old.dirs { recs[d.1 as usize] = d.0 }
+    let (mut known, mut files): (HashMap<Id, HashMap<String, (Id, u32)>>, HashMap<Id, Files>) = Default::default();
     let (mut tasks, mut st) = (vec![], vec![(ROOT, ROOT)]);
     map[ROOT as usize] = ROOT;
     b.node_mut(ROOT).flags |= old.get(ROOT).flags & DENIED;
@@ -87,7 +89,7 @@ fn relist(old: &Tree, dirty: &[Id], p: &Progress) -> Result<Tree, String> {
             map[k as usize] = i;
             if x.is_dir() { st.push((k, i)) }
             // foldery dopisane przez szybki skan nie istnieją na dysku
-            if h && !(o == ROOT && matches!(name, "$NTFS" | "$Orphans")) { known.entry(n).or_default().insert(name.into(), i); }
+            if h && !(o == ROOT && matches!(name, "$NTFS" | "$Orphans")) { known.entry(n).or_default().insert(name.into(), (i, recs[k as usize])); }
         }
     }
     let dirs = old.dirs.iter().filter(|d| map[d.1 as usize] != u32::MAX).map(|d| (d.0, map[d.1 as usize])).collect();
@@ -97,9 +99,15 @@ fn relist(old: &Tree, dirty: &[Id], p: &Progress) -> Result<Tree, String> {
     let mut s = Shared { b, stack: tasks, known, files, dirs, denied, ..Default::default() };
     s = walk::run(s, if hdd { 4 } else { 16 }, if d.fs == "NTFS" { d.cluster as u64 } else { 0 }, p)?;
     if p.cancel.load(Relaxed) { return Err(STOP.into()) }
-    let gone: Vec<Id> = s.known.values().flat_map(|m| m.values().copied()).collect();
+    let gone: Vec<Id> = s.known.values().flat_map(|m| m.values().map(|x| x.0)).collect();
     let mut t = walk::tree(s, &old.root, p);
-    for i in gone { t.remove(i) }
+    if !gone.is_empty() {
+        for i in gone { t.remove(i) }
+        // przeniesiony folder ma już nowy wpis, stary wskazywałby na usunięte miejsce
+        let mut d = std::mem::take(&mut t.dirs);
+        d.retain(|d| t.alive(d.1));
+        t.dirs = d;
+    }
     p.files.store(t.get(ROOT).files as u64, Relaxed);
     p.bytes.store(t.get(ROOT).alloc, Relaxed);
     Ok(t)
@@ -140,6 +148,24 @@ mod t {
         // drugie odświeżenie na odświeżonym drzewie
         fs::write(dir.join("a4/przeniesiony/jeszcze"), vec![1; 30_000]).unwrap();
         let w = update(&u, &Progress::default()).unwrap().unwrap();
+        assert_eq!(list(&w), list(&scan(root, Mode::Normal, &Progress::default()).unwrap()));
+        // ta sama nazwa, inny folder: zamiana dwóch folderów miejscami i nowy w miejscu starego
+        fs::rename(dir.join("a0"), dir.join("t")).unwrap();
+        fs::rename(dir.join("a1"), dir.join("a0")).unwrap();
+        fs::rename(dir.join("t"), dir.join("a1")).unwrap();
+        fs::rename(dir.join("nowy"), dir.join("nowy_old")).unwrap();
+        fs::create_dir(dir.join("nowy")).unwrap();
+        let w = update(&w, &Progress::default()).unwrap().unwrap();
+        assert_eq!(list(&w), list(&scan(root, Mode::Normal, &Progress::default()).unwrap()));
+        // zmiana w głębi przeniesionego folderu
+        fs::write(dir.join("nowy_old/gleboko/y"), vec![1; 40_000]).unwrap();
+        let w = update(&w, &Progress::default()).unwrap().unwrap();
+        assert_eq!(list(&w), list(&scan(root, Mode::Normal, &Progress::default()).unwrap()));
+        // folder dopisany po wykonaniu planu nie ma numeru rekordu: po zmianie obok jest czytany od nowa
+        let g = w.graft(&[], &[(format!("{root}\\przybysz"), &w, w.find(&format!("{root}\\a1")).unwrap())]);
+        fs::create_dir_all(dir.join("przybysz/b")).unwrap();
+        fs::write(dir.join("przybysz/b/inne"), vec![1; 12_000]).unwrap();
+        let w = update(&g, &Progress::default()).unwrap().unwrap();
         assert_eq!(list(&w), list(&scan(root, Mode::Normal, &Progress::default()).unwrap()));
         fs::remove_dir_all(&dir).unwrap();
     }

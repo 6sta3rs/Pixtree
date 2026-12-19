@@ -74,6 +74,12 @@ pub fn record(path: &str) -> Option<u32> {
     (unsafe { GetFileInformationByHandle(h.0, &mut i) } != 0 && i.nFileIndexHigh & 0xFFFF == 0).then_some(i.nFileIndexLow)
 }
 /// Korzeń woluminu, na którym leży ścieżka.
+pub fn serial(path: &str) -> u32 {
+    quiet();
+    let mut n = 0;
+    unsafe { GetVolumeInformationW(wide(&volume_of(path)).as_ptr(), null_mut(), 0, &mut n, null_mut(), null_mut(), null_mut(), 0) };
+    n
+}
 pub fn volume_of(path: &str) -> String {
     let mut b = vec![0u16; path.len() + 300];
     if unsafe { GetVolumePathNameW(wide(path).as_ptr(), b.as_mut_ptr(), b.len() as u32) } == 0 { return path.into() }
@@ -89,13 +95,13 @@ pub fn probe(root: &str) -> Option<Drive> {
     if ![REMOVABLE, FIXED, REMOTE, RAM].contains(&kind) { return None }
     let (mut label, mut fs) = ([0u16; 261], [0u16; 261]);
     let (mut total, mut free) = (0, 0);
-    let (mut spc, mut bps, mut a, mut b) = (0, 0, 0, 0);
+    let (mut spc, mut bps, mut a, mut b, mut serial) = (0, 0, 0, 0, 0);
     unsafe {
-        if GetVolumeInformationW(w.as_ptr(), label.as_mut_ptr(), 261, null_mut(), null_mut(), null_mut(), fs.as_mut_ptr(), 261) == 0 { return None }
+        if GetVolumeInformationW(w.as_ptr(), label.as_mut_ptr(), 261, &mut serial, null_mut(), null_mut(), fs.as_mut_ptr(), 261) == 0 { return None }
         GetDiskFreeSpaceExW(w.as_ptr(), null_mut(), &mut total, &mut free);
         GetDiskFreeSpaceW(w.as_ptr(), &mut spc, &mut bps, &mut a, &mut b);
     }
-    let mut d = Drive { root: root.into(), label: text(&label), fs: text(&fs), total, free, cluster: spc * bps, removable: kind == REMOVABLE, network: kind == REMOTE, ..Default::default() };
+    let mut d = Drive { root: root.into(), label: text(&label), fs: text(&fs), total, free, serial, cluster: spc * bps, removable: kind == REMOVABLE, network: kind == REMOTE, ..Default::default() };
     if d.network { return Some(d) }
     if let Some(h) = open(&format!("\\\\.\\{}", root.trim_end_matches('\\')), 0, 0) {
         const QUERY: u32 = 0x2D1400; // IOCTL_STORAGE_QUERY_PROPERTY

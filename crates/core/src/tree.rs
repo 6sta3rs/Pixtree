@@ -83,7 +83,7 @@ impl Builder {
             let p = &mut nodes[x.parent as usize];
             p.size += x.size; p.alloc += x.alloc; p.files += x.files;
         }
-        let mut t = Tree { root: root.to_string(), nodes, names, kids, denied: vec![], secs: 0.0, fast: false, scanned_at: 0, journal: (0, 0), dirs: vec![] };
+        let mut t = Tree { root: root.to_string(), nodes, names, kids, denied: vec![], secs: 0.0, fast: false, scanned_at: 0, journal: (0, 0), serial: 0, dirs: vec![] };
         for i in 0..n as Id { t.sort_kids(i) }
         t
     }
@@ -103,6 +103,8 @@ pub struct Tree {
     pub scanned_at: u64,
     /// dziennik zmian NTFS w chwili skanu: (numer dziennika, następny wpis); zera = odświeżyć się nie da
     pub journal: (u64, i64),
+    /// numer seryjny woluminu, żeby skan jednego pendrive'a nie udawał drugiego pod tą samą literą
+    pub serial: u32,
     /// foldery po numerze rekordu NTFS, posortowane
     pub dirs: Vec<(u32, Id)>,
 }
@@ -214,7 +216,7 @@ impl Tree {
         let map = std::mem::take(&mut b.map);
         let mut t = b.finish(&self.root);
         t.dirs = self.dirs.iter().map(|&(r, i)| (r, map[i as usize])).filter(|x| x.1 != ROOT || x.0 == self.root_rec()).collect();
-        t.journal = self.journal;
+        (t.journal, t.serial) = (self.journal, self.serial);
         (t.denied, t.secs, t.fast, t.scanned_at) = (self.denied.clone(), self.secs, self.fast, self.scanned_at);
         t
     }

@@ -217,6 +217,7 @@ fn run(cmd: &str, v: Vec<String>) -> Res {
             ops::plan_json(&px_plan::Plan::load(f)?, &mut query::Store::default(), a.n.unwrap_or(usize::MAX))
         }
         "csv" => {
+            if Path::new(&a.pos[1]).exists() { return Err(format!("Plik już istnieje, podaj inną nazwę: {}", a.pos[1]).into()) }
             let (t, id) = open(path)?;
             let rows = px_tools::export_csv(&t, id, Path::new(&a.pos[1]))?;
             json!({ "scan": query::head(&t), "rows": rows, "file": a.pos[1] })
