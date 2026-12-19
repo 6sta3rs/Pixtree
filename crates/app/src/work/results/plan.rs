@@ -60,5 +60,6 @@ impl App {
         }
         self.hist = px_plan::history();
         (self.types, self.dirty) = (None, true);
+        self.next_delete()
     }
 }

@@ -90,6 +90,8 @@ impl App {
             upd: Default::default(),
             epoch: 0,
             deleting: false,
+            del_now: None,
+            del_queue: Default::default(),
             boot: None,
             held: vec![],
             cache: Default::default(),

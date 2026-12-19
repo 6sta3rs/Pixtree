@@ -59,6 +59,23 @@ pub(crate) fn footer(a: &mut App, ui: &Ui, r: Rect) {
         x -= bw + 4.0;
     }
     let room = x - 24.0;
+    if let Some(n) = &a.del_now {
+        let q = a.del_queue.len();
+        let l = format!(
+            "{} {} · {} s{}",
+            if n.forever {
+                tr!("Usuwam na stałe:", "Deleting permanently:")
+            } else {
+                tr!("Przenoszę do Kosza:", "Moving to Recycle Bin:")
+            },
+            n.label,
+            n.at.elapsed().as_secs(),
+            if q > 0 { trf!(" · w kolejce {q}", " · {q} queued") } else { String::new() }
+        );
+        ic(p, Ic::Trash, 20.0, cy, RM, 1.0);
+        tm(p, 32.0, cy, &l, RM, 12.0, room - 20.0);
+        return;
+    }
     if let Some(d) = a.shown().into_iter().find(|&d| a.disks[d as usize].job.as_ref().is_some_and(|j| !j.load)) {
         let c = a.disks[d as usize].job.as_ref().unwrap().p.current.lock().unwrap().clone();
         let l = tr!("Czytam: ", "Reading: ");

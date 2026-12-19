@@ -120,6 +120,8 @@ pub struct App {
     pub upd: update::State,
     pub(crate) epoch: u64,
     pub deleting: bool,
+    pub(crate) del_now: Option<DelNow>,
+    pub(crate) del_queue: std::collections::VecDeque<DelJob>,
     pub boot: Option<Vec<String>>,
     pub(crate) held: Vec<Key>,
     pub(crate) cache: RefCell<Cache>,

@@ -15,6 +15,7 @@ impl App {
         rm: px_plan::Removed,
     ) {
         self.deleting = false;
+        self.del_now = None;
         let r = match rm.err {
             Some(e) => Err(e),
             None => Ok(()),
@@ -110,5 +111,6 @@ impl App {
             self.qwhen = Some(Instant::now())
         }
         self.refresh_drives();
+        self.next_delete()
     }
 }

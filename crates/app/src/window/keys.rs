@@ -120,7 +120,6 @@ pub fn keys(a: &mut App, ctx: &egui::Context) {
     if f != ST_L {
         if del.0
             && a.chosen()
-            && !a.deleting
             && !a.targets().is_empty()
             && a.targets().iter().all(|k| matches!(k.1, RKey::Real(_)) && k.1 != RKey::Real(ROOT))
         {
@@ -132,7 +131,7 @@ pub fn keys(a: &mut App, ctx: &egui::Context) {
             x.confirm = true;
             a.menu = Some(x)
         }
-        if del.1 && !a.deleting {
+        if del.1 {
             a.cmds.push(if a.s.del_key == 1 || f == ST_R { Cmd::PlanDel } else { Cmd::Recycle })
         }
     }

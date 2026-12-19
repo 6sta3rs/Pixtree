@@ -1,9 +1,10 @@
 //! Usuwanie od razu: do Kosza albo na stałe.
 use crate::commands::*;
+use px_core::inside;
 
 impl App {
     pub(crate) fn delete_now(&mut self, forever: bool) {
-        if !self.chosen() || self.targets().is_empty() || self.working() {
+        if !self.chosen() || self.targets().is_empty() || !self.deleting && self.working() {
             return;
         }
         // wiersz z planu nie jest plikiem: usunięcie go stąd znaczy wycofanie z planu, nigdy skasowanie oryginału
@@ -28,7 +29,31 @@ impl App {
                 )
             }
         };
-        let ids = self.reals();
+        let mut ids = self.reals();
+        let mut paths: Vec<String> = ids.iter().map(|&(d, i)| self.cx().tree(d).path(i)).collect();
+        if paths.is_empty() || self.warn_protected(&paths) {
+            return;
+        }
+        // to, co już się usuwa albo czeka w kolejce, nie trafia tam drugi raz
+        let busy: Vec<String> = self
+            .del_now
+            .iter()
+            .flat_map(|n| &n.paths)
+            .chain(self.del_queue.iter().flat_map(|j| &j.paths))
+            .cloned()
+            .collect();
+        let ok: Vec<bool> = paths.iter().map(|p| !busy.iter().any(|q| inside(p, q) || inside(q, p))).collect();
+        let mut it = ok.iter();
+        ids.retain(|_| *it.next().unwrap());
+        let mut it = ok.iter();
+        paths.retain(|_| *it.next().unwrap());
+        if paths.is_empty() {
+            return self.note(
+                tr!("To już się usuwa", "This is already being deleted"),
+                tr!("Jest w trwającym usuwaniu albo w kolejce.", "It is in the current deletion or in the queue."),
+                false,
+            );
+        }
         let was: Vec<(u64, u32)> = if self.page == Page::Dups {
             ids.iter()
                 .map(|&(d, i)| {
@@ -39,21 +64,51 @@ impl App {
         } else {
             vec![]
         };
-        let paths: Vec<String> = ids.iter().map(|&(d, i)| self.cx().tree(d).path(i)).collect();
-        if paths.is_empty() || self.warn_protected(&paths) {
-            return;
+        let label = match paths.len() {
+            1 => paths[0].rsplit('\\').next().unwrap_or(&paths[0]).to_string(),
+            n => format!("{n} {}", trn!(n as u64, "element", "elementy", "elementów"; "item", "items")),
+        };
+        let job = DelJob { ids, paths, forever, epoch: self.epoch, was, keep, label };
+        if !self.deleting {
+            return self.start_delete(job, true);
         }
+        let l = job.label.clone();
+        self.del_queue.push_back(job);
         self.note(
-            if forever {
-                tr!("Usuwam na stałe…", "Deleting permanently…")
-            } else {
-                tr!("Przenoszę do Kosza…", "Moving to Recycle Bin…")
-            },
-            "",
+            &trf!("W kolejce: {l}", "Queued: {l}"),
+            &trf!(
+                "Ruszy, gdy skończy się bieżące usuwanie. Czeka: {}.",
+                "Starts when the current deletion finishes. Waiting: {}.",
+                self.del_queue.len()
+            ),
             false,
         );
+    }
+    /// Następne usuwanie z kolejki, gdy nic innego nie pracuje na plikach.
+    pub(crate) fn next_delete(&mut self) {
+        if self.deleting || self.exec.as_ref().is_some_and(|e| e.report.is_none()) {
+            return;
+        }
+        if let Some(j) = self.del_queue.pop_front() {
+            // bez dymka: ten z wynikiem poprzedniego usuwania ma przycisk Cofnij
+            self.start_delete(j, false)
+        }
+    }
+    fn start_delete(&mut self, j: DelJob, tell: bool) {
+        let DelJob { ids, paths, forever, epoch, was, keep, label } = j;
+        if tell {
+            self.note(
+                if forever {
+                    tr!("Usuwam na stałe…", "Deleting permanently…")
+                } else {
+                    tr!("Przenoszę do Kosza…", "Moving to Recycle Bin…")
+                },
+                "",
+                false,
+            );
+        }
         self.deleting = true;
-        let epoch = self.epoch;
+        self.del_now = Some(DelNow { paths: paths.clone(), label, forever, at: std::time::Instant::now() });
         self.bg(move || {
             // od szukania duplikatów pliki mogły się zmienić
             let bad = keep

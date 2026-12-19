@@ -21,6 +21,24 @@ pub struct Import {
     /// numery operacji bez źródła na dysku
     pub missing: Vec<usize>,
 }
+/// Usuwanie od razu: czeka w kolejce, aż skończy się poprzednie.
+pub struct DelJob {
+    pub ids: Vec<(u8, Id)>,
+    pub paths: Vec<String>,
+    pub forever: bool,
+    pub epoch: u64,
+    /// rozmiar i data każdego pliku na stronie duplikatów, sprawdzane tuż przed usunięciem
+    pub was: Vec<(u64, u32)>,
+    pub keep: Vec<(String, Vec<(String, u64, u32)>)>,
+    pub label: String,
+}
+/// Usuwanie, które właśnie trwa (do stopki i do sprawdzania, czy coś już się usuwa).
+pub struct DelNow {
+    pub paths: Vec<String>,
+    pub label: String,
+    pub forever: bool,
+    pub at: Instant,
+}
 pub enum Und {
     Plan(Plan),
     History(u64, Vec<(u8, Id)>),
