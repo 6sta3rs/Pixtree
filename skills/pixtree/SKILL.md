@@ -64,8 +64,8 @@ The user's current plan is `%APPDATA%\pixtree\plan.filemap`. Do not edit it; pro
 
 ## Good to know
 
-- Protected paths are refused: Windows, Program Files, a whole drive, pixtree's own files.
+- Protected paths are refused: Windows, Program Files, a whole drive, pixtree's own files, and folders the user protected in pixtree.
 - Moving to a slow USB drive is fine for archives, photos and videos, but not for things that are used often (games, VM disks, Docker data, active projects).
-- Agents see names and sizes, never file contents. Every request is logged in `%APPDATA%\pixtree\dziennik.jsonl`.
-- If a command says access is off, the user has disabled agents in pixtree settings. Tell them; do not work around it.
+- Agents see names and sizes, never file contents. MCP requests are logged in `%APPDATA%\pixtree\dziennik.jsonl`; CLI commands are not.
+- If an MCP tool says access is off, paused or blocked, the user did that in pixtree settings. Tell them; do not work around it, and do not switch to the CLI, which does not check these settings.
 - Full docs: `docs/agents.md` in the pixtree repository.

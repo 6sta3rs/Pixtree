@@ -57,7 +57,7 @@ pub fn on_disk(a: &App, o: &Op, root: &str) -> String {
         }
     }
     let roots = a.roots();
-    let rel = disk_of(&roots, &o.dst)
+    let rel = disk_of(&roots, &a.trees, &o.dst)
         .map_or(name.as_str(), |d| o.dst[roots[d].trim_end_matches('\\').len()..].trim_start_matches('\\'));
     format!("{}\\{rel}", root.trim_end_matches('\\'))
 }

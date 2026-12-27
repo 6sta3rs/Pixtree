@@ -20,7 +20,7 @@ pub(super) fn row_plan(a: &App, cx: &Cx, p: &Painter, g: &Geo, row: &Row, st: &R
                 ic(p, Ic::Lock, x + 5.0, cy, DIM, 1.0);
                 tm(p, x + 18.0, cy, &trf!("chroniony: {w}", "protected: {w}"), DIM, s, room - 18.0);
             } else {
-                check(p, x, cy, sel);
+                check(p, g.check_x(), cy, sel);
                 t(
                     p,
                     x + 18.0,
@@ -97,9 +97,9 @@ pub(super) fn row_plan(a: &App, cx: &Cx, p: &Painter, g: &Geo, row: &Row, st: &R
         let gx = r.left() + c.size + 16.0;
         if hit {
             if prot.is_some() {
-                ic(p, Ic::Lock, gx, cy, DIM, 1.0)
+                ic(p, Ic::Lock, g.check_x() + 6.0, cy, DIM, 1.0)
             } else {
-                check(p, gx - 6.0, cy, sel)
+                check(p, g.check_x(), cy, sel)
             }
         } else if let Some((o, i, _)) = op.filter(|_| !ro) {
             match o.kind {

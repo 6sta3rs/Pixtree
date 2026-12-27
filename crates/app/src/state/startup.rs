@@ -8,9 +8,10 @@ use std::time::Instant;
 impl App {
     pub fn new(cc: &eframe::CreationContext, args: Vec<String>, script: Option<crate::system::script::Script>) -> Self {
         fonts(&cc.egui_ctx);
-        let s = Settings::load();
+        let (s, bad_set) = Settings::load();
         let (tx, rx) = mpsc::channel();
         let lib = crate::planning::library::Library::load();
+        let (plan, bad_plan) = lib.startup(&plan_file());
         let mut a = App {
             saved_json: serde_json::to_string(&s).unwrap_or_default(),
             disks: vec![],
@@ -19,7 +20,7 @@ impl App {
             focus: 0,
             lay: None,
             solo: None,
-            plan: lib.startup(&plan_file()),
+            plan,
             lib,
             plans_open: false,
             plan_name: None,
@@ -106,6 +107,26 @@ impl App {
             a.save_plan()
         }
         a.lib.refresh();
+        if let Some(e) = bad_plan {
+            a.note(
+                tr!(
+                    "Nie wczytałem planu, kopia pliku ma końcówkę .bad",
+                    "Could not load the plan, a copy of the file ends with .bad"
+                ),
+                &e,
+                true,
+            )
+        }
+        if let Some(e) = bad_set {
+            a.note(
+                tr!(
+                    "Ustawienia były uszkodzone. Sprawdź miejsca chronione",
+                    "Settings were damaged. Check your protected places"
+                ),
+                &trf!("Kopia pliku: okno.json.bad. {e}", "A copy of the file: okno.json.bad. {e}"),
+                true,
+            )
+        }
         a.start_mode = if a.s.scan == 2 { 1 } else { 0 };
         if a.s.map_start == 0 {
             a.s.map_open = false

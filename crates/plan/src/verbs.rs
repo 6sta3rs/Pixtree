@@ -16,6 +16,11 @@ fn shell(verb: &str, path: &str) -> Result<(), String> {
 pub fn open(path: &str) -> Result<(), String> {
     shell("open", path)
 }
+/// Kosz nie ma ścieżki z literą dysku, więc omija `local`. Adres jest stały: to nie droga dla dowolnych poleceń powłoki.
+pub fn open_recycle_bin() -> Result<(), String> {
+    const BIN: &str = "shell:RecycleBinFolder";
+    sys::shell("open", BIN).map_err(|e| run::why(&e, BIN))
+}
 pub fn properties(path: &str) -> Result<(), String> {
     shell("properties", path)
 }
@@ -41,4 +46,14 @@ pub fn open_terminal(dir: &str) -> Result<(), String> {
         .spawn()
         .map(drop)
         .map_err(|e| run::why(&e, &p))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn open_takes_only_disk_paths() {
+        for p in ["shell:RecycleBinFolder", "shell:startup", "https://example.com", "calc.exe"] {
+            assert!(super::open(p).is_err(), "{p}");
+        }
+    }
 }

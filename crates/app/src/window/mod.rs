@@ -4,6 +4,7 @@ mod footer;
 mod frame;
 mod icon;
 mod keys;
+mod owner;
 mod path_bar;
 mod selection_bars;
 mod strip;

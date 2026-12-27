@@ -66,7 +66,7 @@ pub(super) fn tab(a: &mut App, ui: &Ui, p: &Painter, x: f32, e: f32, mut y: f32)
     }
     for f in &c.blocked {
         t(p, x + 24.0, y, crate::panels::agent_name(f), TX, 12.0);
-        if cross(ui, x + 6.0, y, f) {
+        if cross(ui, x + 6.0, y, f, &trf!("Odblokuj: {f}", "Unblock: {f}")) {
             a.cmds.push(Cmd::Block(f.clone()))
         }
         y += 22.0

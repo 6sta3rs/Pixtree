@@ -32,6 +32,9 @@ fn console() {
     assert!(c == 0 && o.contains("1.bin") && o.contains("… i 1 więcej") && e.contains("Zapisany skan"), "{o}{e}");
     assert_eq!(js(&["szukaj", "ext:mp4", "--w", &root, "--json"])["matches"], 1);
     assert!(run(&["szukaj", "node_modules"]).1.contains("1 trafienie, razem"));
+    // „help” i „pomoc” to pomoc tylko jako polecenie, a dalej zwykłe słowo do szukania
+    assert_eq!(js(&["find", "help", "--w", &root, "--json"])["matches"], 0);
+    assert!(run(&["pomoc"]).1.contains("Użycie:") && run(&["find", "x", "--help"]).1.contains("Użycie:"));
     assert_eq!(js(&["typy", &root, "--json"])["results"][0]["files"], 2);
     assert_eq!(js(&["largest", &root, "-n", "1", "--json"])["results"].as_array().unwrap().len(), 1);
     let v = js(&["duplikaty", &root, "--min", "1MB", "--json"]);

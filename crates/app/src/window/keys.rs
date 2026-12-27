@@ -1,25 +1,33 @@
 //! Skróty klawiszowe i chodzenie po drzewie z klawiatury.
+use super::owner::*;
 use super::*;
 use crate::menu;
 use crate::{panes::preset, tree::toggle};
 use eframe::egui::{self, pos2, Key as K, Modifiers};
 use px_core::ROOT;
 
-/// Skróty klawiszowe. Pole tekstowe ma pierwszeństwo.
+/// Skróty klawiszowe. Najpierw ustala, czyja jest klawiatura (`Owner`).
 pub fn keys(a: &mut App, ctx: &egui::Context) {
-    let typing = ctx.text_edit_focused();
+    let own = owner(a, ctx);
     let m = |c, s, al| Modifiers { command: c, ctrl: c, shift: s, alt: al, ..Default::default() };
     let hit = |md: Modifiers, k: K| ctx.input_mut(|i| i.consume_key(md, k));
+    if own == Owner::Dialog {
+        a.menu = None; // menu otwarte przed oknem zabierałoby mu klawisze
+        if hit(Modifiers::NONE, K::Escape) {
+            a.cmds.extend(dialog(a))
+        }
+        return;
+    }
     if hit(m(true, false, false), K::F) {
         a.qfocus = true;
         if a.page != Page::Types {
             a.page = Page::Tree
         }
     }
-    if a.edit.is_some() && !typing && hit(Modifiers::NONE, K::Escape) {
+    if a.edit.is_some() && !ctx.text_edit_focused() && hit(Modifiers::NONE, K::Escape) {
         a.edit = None
     }
-    if a.edit.is_some() || a.menu.is_some() {
+    if own == Owner::Popup {
         return;
     }
     for (md, k, c) in [
@@ -63,7 +71,7 @@ pub fn keys(a: &mut App, ctx: &egui::Context) {
         }
         return;
     }
-    if typing {
+    if own == Owner::Field {
         return;
     }
     if hit(m(true, false, false), K::Z) {
@@ -136,18 +144,18 @@ pub fn keys(a: &mut App, ctx: &egui::Context) {
         }
     }
     if a.map_full {
-        if hit(Modifiers::NONE, K::Backspace) {
+        if !a.trees.is_empty() && hit(Modifiers::NONE, K::Backspace) {
             a.cmds.push(Cmd::MapUp)
         }
         return;
     }
-    if !a.views.contains_key(&f) {
+    if own == Owner::Button || !a.views.contains_key(&f) {
         return;
     }
     let (h, ..) = preset(a.s.dense);
     let mut v = std::mem::take(a.view(f));
-    let at = v.active.and_then(|k| v.rows.iter().position(|r| r.key == k && r.more == 0));
-    let page = (v.rect.0.height().max(0.0) / h) as isize - 3;
+    let at = v.active.and_then(|k| row_of(&v.rows, k));
+    let page = ((v.rect.0.height().max(0.0) / h) as isize - 3).max(1);
     let shift = ctx.input(|i| i.modifiers.shift);
     let mv = ctx.input_mut(|i| {
         let mut k = |x: K| i.consume_key(Modifiers::NONE, x) || i.consume_key(Modifiers::SHIFT, x);
@@ -167,20 +175,10 @@ pub fn keys(a: &mut App, ctx: &egui::Context) {
             0
         }
     });
-    if mv != 0 && !v.rows.is_empty() {
-        let mut to = at.map_or(0, |i| (i as isize).saturating_add(mv).clamp(0, v.rows.len() as isize - 1) as usize);
-        while v.rows[to].more > 0 {
-            if mv > 0 && to + 1 < v.rows.len() {
-                to += 1
-            } else if to > 0 {
-                to -= 1
-            } else {
-                break;
-            }
-        }
+    if let Some(to) = step(&v.rows, at, mv).filter(|_| mv != 0) {
         let k = v.rows[to].key;
         if shift {
-            let x = v.anchor.and_then(|x| v.rows.iter().position(|r| r.key == x)).unwrap_or(to);
+            let x = v.anchor.and_then(|x| row_of(&v.rows, x)).unwrap_or(to);
             v.sel = v.rows[x.min(to)..=x.max(to)].iter().filter(|r| r.more == 0).map(|r| r.key).collect()
         } else {
             v.sel.clear();
@@ -213,7 +211,8 @@ pub fn keys(a: &mut App, ctx: &egui::Context) {
             if row.open {
                 toggle(a, &mut v, k);
                 a.rev += 1
-            } else if let Some(p) = a.cx().parent(k) {
+            } else if let Some(p) = a.cx().parent(k).filter(|&p| row_of(&v.rows, p).is_some()) {
+                // w „tylko trafienia” folderu nadrzędnego nie widać, a Del usunąłby go w całości
                 v.active = Some(p);
                 v.sel = [p].into();
                 v.reveal = true

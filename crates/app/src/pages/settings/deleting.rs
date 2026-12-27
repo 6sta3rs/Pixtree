@@ -63,8 +63,9 @@ pub(super) fn tab(a: &mut App, ui: &Ui, p: &Painter, x: f32, e: f32, mut y: f32)
     }
     for f in a.s.protect.clone() {
         t(p, x + 24.0, y, &f, TX, 12.0);
-        if cross(ui, x + 6.0, y, &f) {
-            a.s.protect.retain(|q| *q != f)
+        if cross(ui, x + 6.0, y, &f, &trf!("Usuń z listy: {f}", "Remove from list: {f}")) {
+            a.s.protect.retain(|q| *q != f);
+            a.protect_changed()
         }
         y += 22.0
     }

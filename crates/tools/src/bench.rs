@@ -31,6 +31,11 @@ pub fn bench(root: &str, quick: bool, p: &BenchProgress) -> Result<BenchResult, 
 fn room(free: u64, total: u64) -> u64 {
     free.saturating_sub((total / 10).min(5 << 30))
 }
+/// Rozmiar pliku próbnego albo None, gdy na dysku jest za mało wolnego miejsca.
+fn size_for(want: u64, free: u64, total: u64) -> Option<u64> {
+    let size = want.min(room(free, total)) / MB * MB;
+    (size >= want.min(256 * MB)).then_some(size)
+}
 fn space(dir: &str) -> Result<(u64, u64), Error> {
     let w: Vec<u16> = dir.encode_utf16().chain([0]).collect();
     let (mut free, mut total) = (0, 0);
@@ -166,14 +171,17 @@ fn run(root: &str, want: u64, secs: f64, p: &BenchProgress) -> Result<BenchResul
     let root = format!("{}\\", root.trim_end_matches('\\'));
     let (free, total) =
         space(&root).map_err(|e| trf!("Nie widzę dysku {root}: {e}", "Cannot see drive {root}: {e}"))?;
-    let size = want.min(room(free, total)) / MB * MB;
-    if size < want.min(256 * MB) {
-        return Err(trf!(
+    let size = size_for(want, free, total).ok_or_else(|| {
+        trf!(
             "Za mało wolnego miejsca na test: wolne {}",
             "Not enough free space for the test: {} free",
             px_core::fmt_size(free)
-        ));
-    }
+        )
+    })?;
+    measure(&root, size, secs, p)
+}
+/// Sam pomiar, bez sprawdzania wolnego miejsca (robi to `run`), więc testy działają też na prawie pełnym dysku.
+fn measure(root: &str, size: u64, secs: f64, p: &BenchProgress) -> Result<BenchResult, String> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
     let mut seed = now.as_nanos() as u64 | 1;
     let mut mem = vec![0u8; BIG as usize + SECTOR];
@@ -204,9 +212,9 @@ mod tests {
     #[test]
     fn small_run_cancel_panic_and_foreign_file() {
         let d = Tmp::new("bench");
-        let (root, f) = (d.0.to_str().unwrap(), d.0.join("pixtree-test.tmp"));
+        let (root, f) = (&format!("{}\\", d.0.display()), d.0.join("pixtree-test.tmp"));
         let p = BenchProgress::default();
-        let r = run(root, 32 * MB, 0.15, &p).unwrap();
+        let r = measure(root, 32 * MB, 0.15, &p).unwrap();
         assert!(
             r.mbs.iter().all(|x| x.is_some_and(|v| v > 0.0 && v.is_finite())) && r.access_ms.unwrap() > 0.0,
             "{r:?}"
@@ -219,7 +227,7 @@ mod tests {
 
         let p = BenchProgress::default();
         std::thread::scope(|s| {
-            let h = s.spawn(|| run(root, 32 * MB, 2.0, &p));
+            let h = s.spawn(|| measure(root, 32 * MB, 2.0, &p));
             std::thread::sleep(std::time::Duration::from_millis(300));
             assert!(std::fs::read_dir(&d.0).unwrap().count() == 1);
             let t = Instant::now();
@@ -236,12 +244,18 @@ mod tests {
         assert!(!f.exists());
 
         std::fs::write(&f, "cudze").unwrap();
-        assert!(run(root, 32 * MB, 0.1, &p).unwrap_err().contains("już istnieje"));
+        assert!(measure(root, 32 * MB, 0.1, &p).unwrap_err().contains("już istnieje"));
         assert_eq!(std::fs::read_to_string(&f).unwrap(), "cudze");
     }
     #[test]
     fn free_space_rule() {
         assert_eq!(room(63 << 30, 477 << 30), 58 << 30);
         assert_eq!(room(1 << 30, 16 << 30), 0);
+        // test zmniejsza plik do 256 MB, a poniżej tego odmawia; rezerwa zostaje zawsze
+        let (gb, reserve) = (1 << 30, 5 << 30);
+        assert_eq!(size_for(2 * gb, 100 * gb, 477 * gb), Some(2 * gb));
+        assert_eq!(size_for(2 * gb, reserve + 300 * MB, 477 * gb), Some(300 * MB));
+        assert_eq!(size_for(2 * gb, reserve + 255 * MB, 477 * gb), None);
+        assert_eq!(size_for(32 * MB, reserve, 477 * gb), None);
     }
 }

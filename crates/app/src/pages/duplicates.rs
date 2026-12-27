@@ -3,14 +3,14 @@ use super::types::tabs;
 use super::*;
 use crate::icons::Ic;
 use crate::menu;
-use eframe::egui::{pos2, Rect, Sense, Ui};
+use eframe::egui::{pos2, Rect, Role, Sense, Ui, WidgetInfo};
 use px_core::fmt_size;
 use std::sync::atomic::Ordering::Relaxed;
 
 pub(crate) fn dups(a: &mut App, ui: &Ui, r: Rect) {
     let d = a.cur();
-    let waste: u64 = match (&a.dups, &a.trees[d as usize]) {
-        (Some((x, g)), Some(t)) if *x == d => g.iter().map(|g| t.get(g[0]).size * (g.len() as u64 - 1)).sum(),
+    let waste: u64 = match (&a.dups, a.trees.get(d as usize)) {
+        (Some((x, g)), Some(Some(t))) if *x == d => g.iter().map(|g| t.get(g[0]).size * (g.len() as u64 - 1)).sum(),
         _ => 0,
     };
     let info = a
@@ -46,7 +46,7 @@ pub(crate) fn dups(a: &mut App, ui: &Ui, r: Rect) {
         }
         return;
     }
-    let (Some((_, g)), Some(tree)) = (a.dups.take_if(|g| g.0 == d), a.trees[d as usize].clone()) else {
+    let (Some((_, g)), Some(tree)) = (a.dups.take_if(|g| g.0 == d), a.trees.get(d as usize).cloned().flatten()) else {
         t(
             &p,
             b.left() + 34.0,
@@ -54,7 +54,7 @@ pub(crate) fn dups(a: &mut App, ui: &Ui, r: Rect) {
             &trf!(
                 "Szuka plików o identycznej zawartości na {}, od 1 MB w górę. Tylko czyta.",
                 "Finds files with identical content on {}, 1 MB and larger. Read-only.",
-                a.disks[d as usize].letter()
+                a.disks.get(d as usize).map(|x| x.letter()).unwrap_or_default()
             ),
             DIM,
             12.0,
@@ -64,7 +64,7 @@ pub(crate) fn dups(a: &mut App, ui: &Ui, r: Rect) {
             r4(b.left() + 34.0, b.top() + 54.0, 160.0, 28.0),
             tr!("Szukaj duplikatów", "Find duplicates"),
             Some(Ic::Search),
-            if a.trees[d as usize].is_some() { St::Primary } else { St::Off },
+            if a.trees.get(d as usize).is_some_and(|t| t.is_some()) { St::Primary } else { St::Off },
         ) {
             a.cmds.push(Cmd::DupScan)
         }
@@ -128,6 +128,7 @@ pub(crate) fn dups(a: &mut App, ui: &Ui, r: Rect) {
                 fill(&q, re.rect, SOFT)
             }
             let prot = a.prot((d, RKey::Real(id)));
+            re.widget_info(|| WidgetInfo::selected(Role::CheckBox, prot.is_none(), on, tree.path(id)));
             if prot.is_some() {
                 ic(&q, Ic::Lock, lb.left() + 42.0, y + h / 2.0, DIM, 1.0)
             } else {

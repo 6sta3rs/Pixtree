@@ -77,7 +77,7 @@ impl App {
         // czekamy na skany wszystkich dysków z planu (przy starcie wczytują się po kolei)
         let roots = self.roots();
         let waiting = self.plan.ops.iter().flat_map(|o| [&o.src, &o.dst]).filter(|p| !p.is_empty()).any(|p| {
-            crate::model::disk_of(&roots, p)
+            crate::model::disk_of(&roots, &self.trees, p)
                 .is_some_and(|d| self.trees[d].is_none() && (self.disks[d].snap || self.disks[d].job.is_some()))
         });
         if waiting {
@@ -103,6 +103,7 @@ impl App {
         let mut disks: Vec<u8> = at.iter().map(|k| k.0).collect();
         disks.sort();
         disks.dedup();
+        self.leave_search(&disks);
         for &d in &disks {
             self.need(d);
             self.show(d)
@@ -112,17 +113,40 @@ impl App {
         }
         true
     }
+    /// Na schowanym dysku nikt nie szukał, a ponowne szukanie zwinęłoby miejsce, które właśnie pokazujemy.
+    fn leave_search(&mut self, disks: &[u8]) {
+        if !self.query.is_empty() && disks.iter().any(|d| !self.shown().contains(d)) {
+            self.end_search()
+        }
+    }
     pub(crate) fn reveal_key(&mut self, k: Key) {
         self.page = Page::Tree;
         self.map_full = false;
         if self.hits.is_some() && self.qmode != 0 {
             self.qmode = 0
         }
+        self.leave_search(&[k.0]);
         if !self.shown().contains(&k.0) {
             self.show(k.0)
         }
         self.open_to(k.0, k);
         self.select(k.0, k)
+    }
+    /// Przed edycją w wierszu: wiersz musi być na ekranie, bo tylko tam rysuje się pole. Zwraca panel z wierszem.
+    pub(crate) fn show_row(&mut self, k: Key) -> u8 {
+        let draft = self.page == Page::Struct;
+        let v = if draft { self.focus } else { k.0 };
+        let there = draft || self.page == Page::Tree && !self.map_full && self.shown().contains(&v);
+        if there && self.views.get(&v).is_some_and(|w| w.rows.iter().any(|r| r.key == k && r.more == 0)) {
+            self.select(v, k);
+            self.view(v).reveal = true
+        } else if draft {
+            self.open_to(v, k);
+            self.select(v, k)
+        } else {
+            self.reveal_key(k)
+        }
+        v
     }
     pub(crate) fn set_density(&mut self, n: u8) {
         self.s.dense = n;

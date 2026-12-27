@@ -7,9 +7,18 @@ pub(super) fn row_at(v: &View, body: Rect, h: f32, y: f32) -> Option<usize> {
     let i = ((y - body.top() + v.scroll) / h).floor();
     (i >= 0.0 && (i as usize) < v.rows.len()).then_some(i as usize)
 }
+/// Obszar wierszy. Wybrany Tabem dostaje strzałki: chodzą po wierszach, zamiast przenosić fokus na sąsiedni przycisk.
+pub(crate) fn area(ui: &Ui, body: Rect, vid: u8) -> egui::Response {
+    let re = ui.interact(body, id(vid), Sense::click_and_drag());
+    if re.has_focus() {
+        let arrows = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() };
+        ui.ctx().memory_mut(|m| m.set_focus_lock_filter(re.id, arrows))
+    }
+    re
+}
 /// Zwraca: obszar listy, kursor nad listą i najechany wiersz.
 pub(super) fn scroll(
-    a: &App,
+    a: &mut App,
     ui: &Ui,
     body: Rect,
     vid: u8,
@@ -39,12 +48,15 @@ pub(super) fn scroll(
     }
     v.scroll = v.scroll.clamp(0.0, max);
     // ---- wejście myszy ----
-    let re = ui.interact(body, ui.scope_id().with(("tree", vid)), Sense::click_and_drag());
+    let re = area(ui, body, vid);
+    if re.gained_focus() {
+        a.focus = vid
+    }
     let sb = r4(body.right() - 9.0, body.top(), 9.0, body.height());
     if max > 0.0 {
         let k = body.height() / (max + body.height());
         let th = (body.height() * k).max(24.0);
-        let bar = ui.interact(sb, ui.scope_id().with(("sb", vid)), Sense::click_and_drag());
+        let bar = ui.interact(sb, ui.scope_id().with(("sb", vid)), Sense::CLICK | Sense::DRAG);
         if let (true, Some(q)) = (bar.dragged() || bar.clicked(), bar.interact_pointer_pos()) {
             v.scroll = ((q.y - body.top() - th / 2.0) / (body.height() - th) * max).clamp(0.0, max)
         }

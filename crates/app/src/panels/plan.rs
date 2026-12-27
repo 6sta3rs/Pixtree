@@ -36,7 +36,7 @@ pub fn plan_panel(a: &mut App, ui: &Ui, area: Rect) {
         &ctx,
         |ui| {
             ui.allocate_space(r.size());
-            ui.interact(r, ui.scope_id().with("bg"), Sense::click_and_drag());
+            ui.interact(r, ui.scope_id().with("bg"), Sense::CLICK | Sense::DRAG);
             let p = ui.painter().clone();
             boxed(&p, r, PAN, EDGE2);
             let (x, e) = (r.left() + 12.0, r.right() - 12.0);

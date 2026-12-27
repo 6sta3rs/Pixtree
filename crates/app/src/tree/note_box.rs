@@ -23,7 +23,8 @@ pub(crate) fn note_box(a: &mut App, ui: &Ui, row: Rect, body: Rect) {
             );
             p.rect(r, 8.0, CARD, egui::Stroke::new(1.0, EDGE), egui::StrokeKind::Inside);
             // Enter zapisuje, Shift+Enter to nowa linia
-            let enter = ui.input_mut(|i| i.consume_key(Modifiers::NONE, K::Enter));
+            // na przycisku wybranym Tabem Enter naciska ten przycisk
+            let enter = ui.ctx().text_edit_focused() && ui.input_mut(|i| i.consume_key(Modifiers::NONE, K::Enter));
             let w = ui.put(
                 r4(r.left() + 14.0, r.top() + 12.0, W - 28.0, H - 58.0),
                 TextEdit::multiline(&mut e.text)

@@ -19,7 +19,12 @@ pub fn hash(path: &str) -> u64 {
     norm(path).hash(&mut h);
     h.finish()
 }
-/// Dysk (albo dodany folder), w którym leży ścieżka; najdłuższy pasujący korzeń wygrywa.
-pub fn disk_of(roots: &[String], path: &str) -> Option<usize> {
-    (0..roots.len()).filter(|&i| px_core::inside(path, &roots[i])).max_by_key(|&i| roots[i].len())
+/// Dysk (albo dodany folder), w którym leży ścieżka; najdłuższy pasujący korzeń wygrywa,
+/// ale przed dodanym kiedyś folderem bez wczytanego skanu jest dysk, którego drzewo widać.
+pub fn disk_of(roots: &[String], trees: &Trees, path: &str) -> Option<usize> {
+    (0..roots.len()).filter(|&i| px_core::inside(path, &roots[i])).max_by_key(|&i| (trees[i].is_some(), roots[i].len()))
+}
+/// Wczytane drzewa, w których widać tę ścieżkę: dysk, a czasem też dodany folder na nim.
+pub fn seen_in<'a>(roots: &'a [String], trees: &'a Trees, path: &'a str) -> impl Iterator<Item = usize> + 'a {
+    (0..roots.len()).filter(move |&d| trees[d].is_some() && px_core::inside(path, &roots[d]))
 }

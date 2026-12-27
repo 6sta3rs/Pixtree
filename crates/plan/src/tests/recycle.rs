@@ -17,7 +17,8 @@ fn recycle_and_undo() {
         }
         assert!(!there(f));
         let h = entry(f);
-        assert_eq!((h.freed, &h.undo, h.text.contains('(')), (0, &Undo::Restore(vec![f.clone()]), true));
+        assert!(h.freed == 0 && h.text.contains('('));
+        assert!(matches!(&h.undo, Undo::Steps(v) if matches!(&v[..], [Step::Bin(p, ..)] if p == f)));
         // zajęte miejsce: nic nie nadpisujemy, wpis zostaje do ponowienia
         put(f, "obce");
         assert!(undo(h.id).unwrap_err().contains("coś już jest"));
@@ -28,7 +29,8 @@ fn recycle_and_undo() {
             (get(&format!("{f}\\a\\b.txt")), get(&format!("{f}\\link\\straznik"))),
             ("treść".into(), "żyję".into())
         );
-        assert!(in_bin(f, 0).is_none());
+        assert!(fs::metadata(vp(&format!("{f}\\a\\b.txt"))).unwrap().permissions().readonly());
+        assert!(in_bin(f, 0, u64::MAX).is_none());
     }
     // samo dowiązanie: znika link, nie cel
     junction(&t.c("l"), &t.c("poza"));
@@ -99,4 +101,19 @@ fn recycle_deep_folder() {
     assert!(recycle(&[deep.clone()], "Ty").bad().contains("za długa dla Kosza") && there(&deep));
     delete_forever(&[deep.clone()], "Ty").ok();
     assert!(!there(&deep) && there(&s));
+}
+/// Ta sama ścieżka usunięta dwa razy: wraca wersja z cofanego wpisu.
+#[test]
+fn restores_its_own_version() {
+    let t = tmp();
+    put(&t.c("x"), "pierwsza");
+    let a = recycle(&[t.c("x")], "Ty").ok().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(3100));
+    put(&t.c("x"), "druga");
+    let b = recycle(&[t.c("x")], "Ty").ok().unwrap();
+    undo(a).unwrap();
+    assert_eq!(get(&t.c("x")), "pierwsza");
+    fs::remove_file(t.c("x")).unwrap();
+    undo(b).unwrap();
+    assert_eq!(get(&t.c("x")), "druga");
 }

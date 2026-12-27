@@ -12,7 +12,7 @@ impl App {
             return;
         }
         let p = Arc::new(Progress::default());
-        (x.job, x.err) = (Some(Job { p: p.clone(), mode, start: Instant::now(), load: false }), None);
+        (x.job, x.err) = (Some(Job { p: p.clone(), mode, start: Instant::now(), load: false, gone: vec![] }), None);
         let (root, tx, ctx) = (x.d.root.clone(), self.tx.clone(), self.ctx.clone());
         std::thread::spawn(move || {
             let r = px_scan::scan(&root, mode, &p).or_else(|e| {
@@ -58,7 +58,8 @@ impl App {
             return;
         }
         let p = Arc::new(Progress::default());
-        (x.job, x.err) = (Some(Job { p: p.clone(), mode: Mode::Normal, start: Instant::now(), load: true }), None);
+        (x.job, x.err) =
+            (Some(Job { p: p.clone(), mode: Mode::Normal, start: Instant::now(), load: true, gone: vec![] }), None);
         let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
         std::thread::spawn(move || {
             let r = px_scan::update(&t, &p);
@@ -84,12 +85,18 @@ impl App {
             }
         });
     }
+    /// Zapis skanu po zmianie zrobionej przez program: bez dziennika nic innego by jej nie dopisało.
+    pub(crate) fn save_scan(&self, t: Arc<px_core::Tree>) {
+        self.later(tr!("Nie zapisałem skanu", "Could not save the scan"), move || {
+            t.save(&px_core::store::snapshot_path(&t.root)).map_err(|e| e.to_string())
+        })
+    }
     pub fn load_snap(&mut self, d: u8) {
         let x = &mut self.disks[d as usize];
         if x.job.is_some() {
             return;
         }
-        x.job = Some(Job { p: Arc::default(), mode: Mode::Normal, start: Instant::now(), load: true });
+        x.job = Some(Job { p: Arc::default(), mode: Mode::Normal, start: Instant::now(), load: true, gone: vec![] });
         let root = x.d.root.clone();
         self.bg(move || {
             let r = px_scan::load(&root).map(Arc::new);

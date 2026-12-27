@@ -14,7 +14,7 @@ mod tests;
 mod text;
 
 pub use chat::{chat_langs, chat_prompt, chat_reply, say};
-pub use config::{config, set_config};
+pub use config::{config, load_protected, set_config};
 pub use journal::{log, log_tail};
 pub use notes::{answer_note, notes, set_note};
 pub use paths::{drive_path, refuse};

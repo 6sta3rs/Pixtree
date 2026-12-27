@@ -56,7 +56,7 @@ fn cross_move_keeps_everything() {
 
     // i z powrotem
     let h = entry("źródło 日本");
-    assert!(matches!(h.undo, Undo::MoveBack(_)));
+    assert!(matches!(h.undo, Undo::Steps(_)));
     undo(h.id).unwrap();
     assert!(there(&format!("{deep}\\głęboko.txt")) && !there(&d));
     assert_eq!(entry("źródło 日本").undo, Undo::Undone);
@@ -134,18 +134,42 @@ fn nested_ops() {
         assert!(there(&to("nowy\\pod")) && there(&t.c("bk")));
         assert_eq!(e.done.load(Relaxed), e.total.load(Relaxed));
         // cofnięcie odtwarza układ sprzed przeniesień
-        undo(
-            history()
-                .iter()
-                .find(|h| matches!(&h.undo, Undo::MoveBack(v) if v.iter().any(|x| x.1 == t.c("p"))))
-                .unwrap()
-                .id,
-        )
-        .unwrap();
+        undo(history().iter().find(|h| back(h, &t.c("p"))).unwrap().id).unwrap();
         for f in ["p\\src\\a", "p\\assets\\deep\\g", "p\\assets\\o", "p\\doc\\d", "b\\1", "n\\1"] {
             assert_eq!(get(&t.c(f)), f)
         }
     }
+}
+#[test]
+fn deletes_go_first() {
+    let ops = [
+        op(Move, "C:\\a", "D:\\a"),
+        op(Copy, "C:\\b", "D:\\b"),
+        op(Delete, "C:\\p", ""),
+        op(Move, "C:\\p\\keep", "D:\\keep"), // ratunek przed usunięciem p
+        op(Delete, "C:\\k", ""),
+        op(Delete, "C:\\a\\x", ""),
+    ];
+    assert_eq!(crate::plan::graph(&ops).order, [4, 5, 3, 2, 0, 1]);
+}
+/// Kosz i przeniesienia na przemian: jeden wpis, cofany od ostatniego kroku.
+#[test]
+fn plan_undone_at_once() {
+    let t = tmp();
+    let files = ["a\\keep\\1", "a\\2", "k\\1"];
+    for f in files {
+        put(&t.c(f), f)
+    }
+    let ops = vec![op(Move, &t.c("a\\keep"), &t.c("keep")), op(Delete, &t.c("a"), ""), op(Delete, &t.c("k"), "")];
+    let r = execute(&plan(ops), Opts { hash: true, permanent: false }, &Exec::default());
+    assert_eq!((r.done, r.failed.len()), (3, 0), "{:?}", r.failed);
+    let e = history().remove(0);
+    assert!(back(&e, &t.c("a\\keep")) && matches!(&e.undo, Undo::Steps(v) if v.len() == 3), "{e:?}");
+    undo(e.id).unwrap();
+    for f in files {
+        assert_eq!(get(&t.c(f)), f)
+    }
+    assert!(!there(&t.c("keep")));
 }
 #[test]
 fn failed_rescue_blocks_delete() {

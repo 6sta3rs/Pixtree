@@ -4,8 +4,8 @@ use super::{
     win::{open_dir, show, NtQueryDirectoryFile, RtlSetThreadPlaceholderCompatibilityMode},
     Shared, Task,
 };
-use crate::{name_hash, rank, sys, Progress};
-use px_core::{Id, DENIED, DIR, ROOT};
+use crate::{mark, name_hash, rank, sys, Progress, REC_MAX};
+use px_core::{DENIED, DIR, ROOT};
 use std::{
     ptr::null_mut,
     sync::{atomic::Ordering::Relaxed, Condvar, Mutex},
@@ -84,16 +84,18 @@ pub(super) fn worker(m: &Mutex<Shared>, cv: &Condvar, p: &Progress, cluster: u64
         match err {
             0 | STATUS_NO_MORE_FILES | STATUS_NO_SUCH_FILE => {}
             e if t.id == ROOT => s.root_error = Some(e),
-            // folder zniknął w trakcie skanu
-            STATUS_OBJECT_NAME_NOT_FOUND | STATUS_OBJECT_PATH_NOT_FOUND | STATUS_DELETE_PENDING => {}
-            _ => {
-                s.b.node_mut(t.id).flags |= DENIED;
+            e => {
                 // odświeżanie bez uprawnień: zostaje to, co widział skan z uprawnieniami
                 s.known.remove(&t.id);
-                for (n, (size, alloc, mtime, f)) in s.files.remove(&t.id).unwrap_or_default() {
-                    s.b.push(t.id, &n, size, alloc, mtime, f);
+                for (n, (size, alloc, mtime, f, rec)) in s.files.remove(&t.id).unwrap_or_default() {
+                    let i = s.b.push(t.id, &n, size, alloc, mtime, f);
+                    s.b.node_mut(i).rec = rec;
                 }
-                s.denied.push(show(&t.path));
+                // folder, który zniknął w trakcie, to nie brak dostępu; przy odświeżaniu usunie go wpis w folderze nad nim
+                if !matches!(e, STATUS_OBJECT_NAME_NOT_FOUND | STATUS_OBJECT_PATH_NOT_FOUND | STATUS_DELETE_PENDING) {
+                    s.b.node_mut(t.id).flags |= DENIED;
+                    s.denied.push(show(&t.path));
+                }
             }
         }
         s.busy -= 1;
@@ -103,7 +105,7 @@ pub(super) fn worker(m: &Mutex<Shared>, cv: &Condvar, p: &Progress, cluster: u64
 /// Dopisuje wpisy jednego folderu do drzewa i kolejki.
 fn add(s: &mut Shared, cv: &Condvar, p: &Progress, t: &Task, names: &str, list: &mut Vec<Entry>, ntfs: bool) {
     let (mut files, mut bytes, mut dirs) = (0, 0, 0);
-    for mut e in list.drain(..) {
+    for e in list.drain(..) {
         let name = &names[e.name.0 as usize..e.name.1 as usize];
         let dir = e.flags & DIR != 0;
         if e.path.is_some() {
@@ -114,43 +116,19 @@ fn add(s: &mut Shared, cv: &Condvar, p: &Progress, t: &Task, names: &str, list: 
                 }
             }
         }
-        // twardy link policzony już gdzie indziej zostaje zerem
         if !dir {
-            if let Some(&(0, 0, m, _)) = s.files.get(&t.id).and_then(|f| f.get(name)) {
-                if m == e.mtime {
-                    (e.size, e.alloc) = (0, 0)
-                }
+            if let Some(f) = s.files.get_mut(&t.id) {
+                f.remove(name); // zostają tylko te, których nie udało się przeczytać
             }
         }
-        let next = s.b.len() as Id;
-        // rekordy MFT są numerowane po kolei, więc wystarczy tablica; limit chroni przed bzdurnym numerem
-        if ntfs && !dir && e.rec < 1 << 28 {
-            if e.rec >= s.seen.len() {
-                s.seen.resize((e.rec + 1).next_power_of_two(), 0)
-            }
-            let first = s.seen[e.rec];
-            if first == 0 {
-                s.seen[e.rec] = next
-            } else {
-                let parent = s.b.node_mut(first).parent;
-                // ranga folderu czeka w jego polu `alloc` (zerowana przed finish)
-                if t.rank < s.b.node_mut(parent).alloc {
-                    let x = s.b.node_mut(first);
-                    (x.size, x.alloc) = (0, 0);
-                    s.seen[e.rec] = next;
-                } else {
-                    (e.size, e.alloc) = (0, 0)
-                }
-            }
-            if first == 0 {
-                bytes += e.alloc
-            }
-        } else {
+        let rec = if ntfs && !dir && e.rec < REC_MAX { e.rec } else { 0 };
+        if rec == 0 || !mark(&mut s.seen, rec) {
             bytes += e.alloc
         }
         files += !dir as u64;
         let r = if dir { rank(t.rank, name_hash(name)) } else { 0 };
         let id = s.b.push(t.id, name, e.size, if dir { r } else { e.alloc }, e.mtime, e.flags);
+        s.b.node_mut(id).rec = rec as u32; // wspólny rozmiar rozdziela na końcu `links::settle`
         if dir {
             let top = if t.id == ROOT {
                 s.top.push((name.into(), 0, 0));

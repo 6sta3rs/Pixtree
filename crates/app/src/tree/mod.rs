@@ -8,12 +8,16 @@ mod hits;
 mod mouse;
 mod note_box;
 mod paint;
+mod reader;
 mod row_cells;
 mod row_plan;
 mod row_state;
 mod scroll;
 
 pub(crate) use hits::{collapse_all, expand_all, toggle, OPEN_MAX};
+pub(crate) use reader::id;
+#[cfg(test)]
+pub(crate) use scroll::area;
 
 use self::{build::*, columns::*, edit::*, empty::*, header::*, mouse::*, note_box::*, paint::*, scroll::*};
 use crate::cards::drag_over;
@@ -44,6 +48,15 @@ impl Geo {
     }
     fn lvl_x(&self, d: f32) -> f32 {
         (self.r.left() + 14.0 + self.ind * d).min(self.max_x)
+    }
+    /// Lewa krawędź pola wyboru (albo kłódki) przy trafieniu. Rysowanie i mysz biorą ją stąd.
+    fn check_x(&self) -> f32 {
+        self.r.left() + self.c.plan.unwrap_or(self.c.size + 10.0)
+    }
+    /// Czy `x` trafia w pole wyboru; z kolumną Plan także w napis obok niego.
+    fn on_check(&self, x: f32) -> bool {
+        let from = self.check_x();
+        x > from - 6.0 && x < from + if self.c.plan.is_some() { 150.0 } else { 18.0 }
     }
     /// Koniec miejsca na nazwę (początek kolumny Udział).
     fn name_end(&self) -> f32 {
@@ -127,6 +140,31 @@ pub fn tree(a: &mut App, ui: &Ui, r: Rect, vid: u8, roots: &[Key], after: bool) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn check_box_is_where_it_is_drawn() {
+        // szeroki panel z kolumną Plan i wąski bez niej
+        for width in [1200.0, 400.0] {
+            let c = cols(width, false, Default::default());
+            assert_eq!(c.plan.is_some(), width > 600.0);
+            let g = Geo {
+                r: r4(50.0, 0.0, width, 300.0),
+                h: 19.0,
+                f: 13.0,
+                s: 12.0,
+                ind: 16.0,
+                c,
+                vid: 0,
+                after: false,
+                flat: true,
+                ro: false,
+                hits_on: true,
+                max_x: f32::MAX,
+            };
+            assert!(g.check_x() + 12.0 < g.r.right(), "pole mieści się w panelu");
+            assert!(g.on_check(g.check_x() + 6.0));
+            assert!(!g.on_check(g.r.left() + 60.0), "klik w nazwę to nie klik w pole");
+        }
+    }
     #[test]
     fn deep_tree_never_reaches_share_column() {
         // płytkie drzewo: wcięcie bez zmian

@@ -110,6 +110,13 @@ pub enum BinErr {
 }
 /// `path` bez przedrostka `\\?\` (powłoka go nie rozumie).
 pub fn to_bin(path: &str) -> Result<(), BinErr> {
+    match once(path) {
+        // Windows Server 2022 i 2025: folder z plikiem tylko do odczytu w środku przechodzi dopiero za drugim razem (zmierzone)
+        Err(BinErr::Io(e)) if e.raw_os_error() == Some(COPYENGINE_E_ACCESS_DENIED_SRC.0) => once(path),
+        r => r,
+    }
+}
+fn once(path: &str) -> Result<(), BinErr> {
     com(|| unsafe {
         let seen = Rc::new(RefCell::new(Seen::default()));
         let run = || -> windows::core::Result<()> {

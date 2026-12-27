@@ -4,9 +4,9 @@ use super::FAT;
 use super::{
     bad,
     copy::{copy_all, drop_dirs, parents, same_bytes},
-    files::{del_listed, free_name, held, mv, scrapped},
+    files::{del_listed, free_name, held, mv, scrapped, unmade},
     hook,
-    list::{diff, list, sums, K},
+    list::{diff, list, sums, Ent, K},
     Fail, Res,
 };
 use crate::{
@@ -17,7 +17,7 @@ use crate::{
 use px_core::{fmt_size, inside, norm, tr, trf};
 use std::ffi::OsString;
 use std::os::windows::fs::MetadataExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub struct Moved {
     pub bytes: u64,
@@ -28,7 +28,8 @@ pub struct Moved {
     pub note: Option<String>,
 }
 /// Przenosi (albo kopiuje przy `keep`). Błąd zawsze oznacza nietknięty oryginał.
-pub fn transfer(src: &str, dst: &str, hash: bool, keep: bool, p: &Exec) -> Res<Moved> {
+/// `done` dostaje wynik raz, gdy sprawdzona kopia już stoi, a odłożony oryginał dopiero ma zniknąć.
+pub fn transfer(src: &str, dst: &str, hash: bool, keep: bool, p: &Exec, done: &mut dyn FnMut(&Moved)) -> Res<Moved> {
     if !exists(src) {
         return Err(trf!("nie ma już: {src}", "no longer there: {src}").into());
     }
@@ -45,6 +46,20 @@ pub fn transfer(src: &str, dst: &str, hash: bool, keep: bool, p: &Exec) -> Res<M
     }
     let made = parents(dst)?;
     let r = transfer_in(src, dst, hash, keep, p);
+    let r = r.map(|(mut m, rest)| {
+        done(&m);
+        hook("oryginał znika");
+        m.note = rest.and_then(|(old, l)| {
+            del_listed(&old, &l).map(|e| {
+                trf!(
+                    "Kopia jest kompletna, ale resztki oryginału zostały w {}: {e}",
+                    "The copy is complete, but leftovers of the original remain in {}: {e}",
+                    show(&old)
+                )
+            })
+        });
+        m
+    });
     if r.is_err() {
         drop_dirs(&made)
     }
@@ -62,11 +77,12 @@ fn lost(at: &Path, ads: &[(OsString, u64)]) -> Fail {
         show(at)
     ))
 }
-fn transfer_in(src: &str, dst: &str, hash: bool, keep: bool, p: &Exec) -> Res<Moved> {
+/// Wynik i odłożony oryginał do usunięcia razem z jego spisem.
+fn transfer_in(src: &str, dst: &str, hash: bool, keep: bool, p: &Exec) -> Res<(Moved, Option<(PathBuf, Vec<Ent>)>)> {
     let (s, d) = (vp(src), vp(dst));
     if !keep {
         match mv(&s, &d, 4) {
-            Ok(()) => return Ok(Moved { bytes: 0, files: 1, cross: false, note: None }),
+            Ok(()) => return Ok((Moved { bytes: 0, files: 1, cross: false, note: None }, None)),
             Err(e) if e.raw_os_error() == Some(17) => {}
             Err(e) if matches!(e.raw_os_error(), Some(80 | 183)) => return Err(bad(e, &d)),
             Err(e) => return Err(held(e, &s)),
@@ -114,11 +130,13 @@ fn transfer_in(src: &str, dst: &str, hash: bool, keep: bool, p: &Exec) -> Res<Mo
     }
     let part = free_name(dst, "pixtree-part");
 
-    let work = || -> Res<()> {
+    let mut copy = vec![];
+    let mut work = || -> Res<()> {
         copy_all(&l, &s, &part, keep, p)?;
         hook("skopiowane");
         *p.current.lock().unwrap() = trf!("Sprawdzanie kopii: {dst}", "Checking the copy: {dst}");
-        if let Some(x) = diff(&l, &list(&part, p)?, false) {
+        copy = list(&part, p)?;
+        if let Some(x) = diff(&l, &copy, false) {
             return Err(trf!("kopia różni się od oryginału: {x}", "the copy differs from the original: {x}").into());
         }
         for e in l.iter().filter(|e| !e.ads.is_empty()) {
@@ -161,13 +179,17 @@ fn transfer_in(src: &str, dst: &str, hash: bool, keep: bool, p: &Exec) -> Res<Mo
     };
     work().map_err(|f| scrapped(f, &part))?;
     if keep {
-        return Ok(Moved { bytes, files, cross: false, note: None });
+        return Ok((Moved { bytes, files, cross: false, note: None }, None));
     }
 
     // Kopia stoi na miejscu. Zmiana nazwy oryginału udaje się tylko, gdy nikt go nie używa, i zamyka drogę do dalszych zmian.
     hook("kopia na miejscu");
     let undo_copy = |m: String| match mv(&d, &part, 20) {
-        Ok(()) => scrapped(Fail::Msg(m), &part),
+        // usuwamy tylko to, co sami skopiowaliśmy: ktoś mógł już coś dopisać do kopii
+        Ok(()) => match unmade(&part, &copy) {
+            Some(n) => Fail::Msg(format!("{m}. {n}")),
+            _ => Fail::Msg(m),
+        },
         _ => Fail::Msg(trf!("{m}. Druga kopia została w {dst}", "{m}. A second copy is left in {dst}")),
     };
     let old = free_name(src, "pixtree-old");
@@ -190,12 +212,5 @@ fn transfer_in(src: &str, dst: &str, hash: bool, keep: bool, p: &Exec) -> Res<Mo
             _ => trf!("{m}. Oryginał jest teraz w {}", "{m}. The original is now in {}", show(&old)),
         }));
     }
-    let note = del_listed(&old, &l).map(|e| {
-        trf!(
-            "Kopia jest kompletna, ale resztki oryginału zostały w {}: {e}",
-            "The copy is complete, but leftovers of the original remain in {}: {e}",
-            show(&old)
-        )
-    });
-    Ok(Moved { bytes, files, cross: true, note })
+    Ok((Moved { bytes, files, cross: true, note: None }, Some((old, l))))
 }

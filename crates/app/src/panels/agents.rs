@@ -30,7 +30,7 @@ pub fn agents(a: &mut App, ui: &Ui, area: Rect) {
         &ctx,
         |ui| {
             ui.allocate_space(r.size());
-            ui.interact(r, ui.scope_id().with("bg"), Sense::click_and_drag());
+            ui.interact(r, ui.scope_id().with("bg"), Sense::CLICK | Sense::DRAG);
             let p = ui.painter().clone();
             p.add(
                 egui::Shadow { offset: [0, 6], blur: 18, spread: 0, color: Color32::from_black_alpha(140) }
@@ -40,7 +40,7 @@ pub fn agents(a: &mut App, ui: &Ui, area: Rect) {
             let (x, e) = (r.left() + 12.0, r.right() - 12.0);
             ic(&p, Ic::Agent, x + 7.0, r.top() + 18.0, WH, 1.0);
             let mut y = r.top() + 18.0;
-            if cross(ui, e - 4.0, y, "agenci") {
+            if cross(ui, e - 4.0, y, "agenci", tr!("Zamknij panel agentów", "Close the agents panel")) {
                 a.agents_open = false
             }
             if let Some(q) = prop {

@@ -1,4 +1,5 @@
 //! Czat o uwagach: wybór modelu, lista uwag, rozmowa i propozycja do zatwierdzenia.
+use super::talk::talk;
 use crate::commands::AiCmd;
 use crate::menu::{act, Menu};
 use crate::{commands::*, icons::Ic, state::*, widgets::*};
@@ -13,7 +14,7 @@ pub(crate) fn chat(a: &mut App, ui: &Ui, area: Rect) {
         ui.ctx(),
         |ui| {
             ui.allocate_space(r.size());
-            ui.interact(r, ui.scope_id().with("bg"), Sense::click_and_drag());
+            ui.interact(r, ui.scope_id().with("bg"), Sense::CLICK | Sense::DRAG);
             let p = ui.painter().clone();
             p.add(
                 egui::Shadow { offset: [0, 6], blur: 18, spread: 0, color: Color32::from_black_alpha(140) }
@@ -24,13 +25,17 @@ pub(crate) fn chat(a: &mut App, ui: &Ui, area: Rect) {
             let mut y = r.top() + 18.0;
             ic(&p, Ic::Edit, x + 6.0, y, WH, 1.0);
             tb(&p, x + 20.0, y, tr!("Uwagi dla agenta", "Notes for the agent"), WH, 14.0);
-            if cross(ui, e - 4.0, y, "czat") {
+            if cross(ui, e - 4.0, y, "czat", tr!("Zamknij czat", "Close chat")) {
                 cmd = Some(Cmd::Ai(AiCmd::Chat(None)))
             }
             // model
             y += 18.0;
             let mb = r4(x, y, e - x, 28.0);
             let re = ui.interact(mb, ui.scope_id().with("model"), Sense::click());
+            re.widget_info(|| {
+                let m = a.chat_model().map(|m| m.name).unwrap_or_default();
+                egui::WidgetInfo::labeled(egui::Role::ComboBox, true, trf!("Model: {m}", "Model: {m}"))
+            });
             boxed(&p, mb, BG, if re.hovered() { WH } else { EDGE2 });
             match (a.chat_model(), &a.ai) {
                 (Some(m), _) => {
@@ -85,6 +90,9 @@ pub(crate) fn chat(a: &mut App, ui: &Ui, area: Rect) {
                 let c = r4(x, y, e - x, 38.0);
                 let re = ui.interact(c, ui.scope_id().with(("n", &n.id)), Sense::click());
                 let on = sel.as_deref() == Some(n.id.as_str());
+                re.widget_info(|| {
+                    egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, format!("{}: {}", n.path, n.text))
+                });
                 boxed(&p, c, if on || re.hovered() { SELB } else { CARD }, if on { WH } else { LN });
                 let open = n
                     .chat
@@ -112,85 +120,11 @@ pub(crate) fn chat(a: &mut App, ui: &Ui, area: Rect) {
                 y += 44.0
             }
             line(&p, r.left(), y + 2.0, W);
-            // rozmowa: od dołu, starsze wiadomości chowają się, gdy brak miejsca
             let input = r4(x, r.bottom() - 100.0, e - x, 88.0);
-            if let Some(n) = sel.as_ref().and_then(|s| a.notes.iter().find(|n| &n.id == s)).cloned() {
-                let mut turns = vec![(true, n.text.clone(), String::new(), String::new())];
-                turns.extend(n.chat.iter().map(|t| (t.me, t.text.clone(), t.model.clone(), t.proposal.clone())));
-                let top = y + 10.0;
-                let mut yb = input.top() - 10.0;
-                if a.chat_busy.as_deref() == Some(n.id.as_str()) {
-                    t(&p, x, yb - 6.0, tr!("Agent pisze…", "The agent is writing…"), DIM, 11.0);
-                    yb -= 22.0
-                }
-                for (me, text, model, prop) in turns.iter().rev() {
-                    let q = a.props.iter().find(|q| &q.id == prop).cloned();
-                    let ph =
-                        if q.is_some() { 76.0 + q.as_ref().unwrap().items.len().min(3) as f32 * 18.0 } else { 0.0 };
-                    let bw = W - 90.0;
-                    let g = p.layout(text.clone(), egui::FontId::monospace(12.0), TX, bw - 20.0);
-                    let h = g.size().y + 30.0;
-                    if yb - h - ph < top {
-                        break;
-                    }
-                    if let Some(q) = q {
-                        yb -= ph;
-                        let pr = r4(x, yb, e - x, ph - 6.0);
-                        boxed(&p, pr, BG, RN);
-                        tb(
-                            &p,
-                            pr.left() + 10.0,
-                            pr.top() + 12.0,
-                            &trf!("Propozycja: {} zm.", "Proposal: {} changes", q.items.len()),
-                            WH,
-                            12.0,
-                        );
-                        for (i, it) in q.items.iter().take(3).enumerate() {
-                            let s = format!(
-                                "{} → {}",
-                                it.op.src.rsplit('\\').next().unwrap_or(""),
-                                if it.op.dst.is_empty() {
-                                    tr!("usuń", "delete").to_string()
-                                } else {
-                                    it.op.dst.clone()
-                                }
-                            );
-                            t(
-                                &p,
-                                pr.left() + 10.0,
-                                pr.top() + 30.0 + i as f32 * 18.0,
-                                &elide(&s, 12.0, pr.width() - 20.0),
-                                RN,
-                                12.0,
-                            );
-                        }
-                        if button(
-                            ui,
-                            r4(pr.left() + 10.0, pr.bottom() - 34.0, 150.0, 26.0),
-                            tr!("Dodaj do planu", "Add to plan"),
-                            Some(Ic::Check),
-                            St::Primary,
-                        ) {
-                            cmd = Some(Cmd::Accept(q.id.clone(), (0..q.items.len()).collect()))
-                        }
-                        if button(
-                            ui,
-                            r4(pr.left() + 168.0, pr.bottom() - 34.0, 90.0, 26.0),
-                            tr!("Odrzuć", "Reject"),
-                            None,
-                            St::Plain,
-                        ) {
-                            cmd = Some(Cmd::Reject(q.id.clone()))
-                        }
-                    }
-                    yb -= h + 8.0;
-                    let bx = if *me { x + 60.0 } else { x };
-                    let br = r4(bx, yb, bw, h);
-                    boxed(&p, br, if *me { h_(0x2A3340) } else { HEAD }, if *me { h_(0x3A4A5E) } else { LN });
-                    let who = if *me { tr!("Ty", "You").to_string() } else { model.clone() };
-                    tb(&p, br.left() + 10.0, br.top() + 12.0, &who, if *me { MV } else { TX }, 11.0);
-                    p.galley(pos2(br.left() + 10.0, br.top() + 22.0), g, TX);
-                }
+            if let Some(n) = sel.as_ref().and_then(|s| a.notes.iter().find(|n| &n.id == s)) {
+                let talk_r = Rect::from_min_max(pos2(x, y + 10.0), pos2(e, input.top() - 10.0));
+                let busy = a.chat_busy.as_deref() == Some(n.id.as_str());
+                cmd = talk(ui, talk_r, n, &a.props, busy).or(cmd.take())
             }
             // pole wiadomości
             boxed(&p, input, BG, EDGE);
@@ -233,7 +167,4 @@ pub(crate) fn chat(a: &mut App, ui: &Ui, area: Rect) {
     if let Some(c) = cmd {
         a.cmds.push(c)
     }
-}
-fn h_(x: u32) -> Color32 {
-    Color32::from_rgb((x >> 16) as u8, (x >> 8) as u8, x as u8)
 }

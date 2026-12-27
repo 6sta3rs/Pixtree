@@ -8,6 +8,7 @@ pub use keys::{delete_key, key, set_key};
 use px_core::{tr, trf};
 use run::{exec, http, which};
 use serde_json::{json, Value};
+use std::path::Path;
 
 /// (id, nazwa, adres czatu). Wszyscy poza Anthropic mówią protokołem OpenAI.
 pub const PROVIDERS: [(&str, &str, &str); 4] = [
@@ -78,9 +79,15 @@ fn provider_models(p: &str, k: &str) -> Vec<String> {
     let Some(url) = models_url(p) else { return vec![] };
     http(&url, &auth(p, k), None, 10).map(|s| ids(&s)).unwrap_or_default()
 }
+/// Odpowiedź OpenRouter na pytanie o klucz: dane klucza ma tylko prawdziwy klucz, zły dostaje `error`.
+fn key_known(body: &str) -> bool {
+    serde_json::from_str::<Value>(body).is_ok_and(|v| v["data"].is_object())
+}
 /// Sprawdza klucz: zwraca liczbę dostępnych modeli albo błąd dostawcy.
 pub fn test_key(p: &str, k: &str) -> Result<usize, String> {
-    let n = provider_models(p, k).len();
+    // lista modeli OpenRouter jest publiczna, więc nic nie mówi o kluczu
+    let known = p != "openrouter" || key_known(&http("https://openrouter.ai/api/v1/key", &auth(p, k), None, 10)?);
+    let n = if known { provider_models(p, k).len() } else { 0 };
     if n == 0 {
         Err(tr!("Dostawca nie przyjął klucza albo nie ma modeli.", "The provider rejected the key or has no models.")
             .into())
@@ -122,24 +129,29 @@ pub fn ask(model: &str, prompt: &str) -> Result<String, String> {
     }
     Ok(r)
 }
+/// Argumenty dla Claude Code. Czat czyta i proponuje, więc nie dostaje żadnych wbudowanych narzędzi (pliki, polecenia, sieć)
+/// ani obcych serwerów MCP: tylko narzędzia pixtree do czytania, jeśli `cli` jest na miejscu.
+fn claude_args(model: &str, cli: Option<&Path>) -> Vec<String> {
+    let mut a: Vec<String> = ["-p", "--model", model, "--output-format", "text", "--tools", "", "--strict-mcp-config"]
+        .map(String::from)
+        .into();
+    if let Some(c) = cli {
+        let cfg = json!({ "mcpServers": { "pixtree": { "command": c, "args": ["mcp"] } } });
+        let ro = ["tree", "find", "file_types", "largest_files", "plan_show", "list_drives"];
+        a.extend(["--mcp-config".into(), cfg.to_string(), "--allowedTools".into()]);
+        a.push(ro.map(|t| format!("mcp__pixtree__{t}")).join(","))
+    }
+    a
+}
+/// Zasada dla Gemini CLI: żadnych narzędzi. 999 to najwyższy priorytet, więc wygrywa ze zgodami z ustawień użytkownika.
+const GEMINI_NO_TOOLS: &str = "[[rule]]\ntoolName = \"*\"\ndecision = \"deny\"\npriority = 999\n";
 fn ask_raw(model: &str, prompt: &str) -> Result<String, String> {
     let (kind, rest) = model.split_once(':').unwrap_or((model, ""));
     let need = |w: Option<String>, n: &str| w.ok_or_else(|| trf!("Nie znalazłem programu {}", "Cannot find {}", n));
     match kind {
         "claude" => {
-            let mut a: Vec<String> = ["-p", "--model", rest, "--output-format", "text"].map(String::from).to_vec();
             let cli = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("pixtree-cli.exe")));
-            if let Some(c) = cli.filter(|c| c.exists()) {
-                let cfg = json!({ "mcpServers": { "pixtree": { "command": c, "args": ["mcp"] } } });
-                let ro = ["tree", "find", "file_types", "largest_files", "plan_show", "list_drives"];
-                a.extend([
-                    "--strict-mcp-config".into(),
-                    "--mcp-config".into(),
-                    cfg.to_string(),
-                    "--allowedTools".into(),
-                ]);
-                a.push(ro.map(|t| format!("mcp__pixtree__{t}")).join(","))
-            }
+            let a = claude_args(rest, cli.as_deref().filter(|c| c.exists()));
             exec(&need(which("claude"), "claude")?, &a, prompt)
         }
         "codex" => {
@@ -152,7 +164,15 @@ fn ask_raw(model: &str, prompt: &str) -> Result<String, String> {
             let _ = std::fs::remove_file(&f);
             r.map(|so| out.filter(|s| !s.trim().is_empty()).unwrap_or(so))
         }
-        "gemini" => exec(&need(which("gemini"), "gemini")?, &["-p".into(), "Answer the text above.".into()], prompt),
+        "gemini" => {
+            let exe = need(which("gemini"), "gemini")?;
+            let f = std::env::temp_dir().join(format!("pixtree-gemini-{}.toml", crate::new_id()));
+            std::fs::write(&f, GEMINI_NO_TOOLS).map_err(|e| e.to_string())?;
+            let a = ["-p", "Answer the text above.", "--policy", &f.display().to_string()].map(String::from);
+            let r = exec(&exe, &a, prompt);
+            let _ = std::fs::remove_file(&f);
+            r
+        }
         "lms" => chat_openai(&format!("{LMS}/chat/completions"), &[], rest, prompt),
         "api" => {
             let unknown = || tr!("Nieznany model", "Unknown model").to_string();
@@ -160,8 +180,9 @@ fn ask_raw(model: &str, prompt: &str) -> Result<String, String> {
             let k = key(p).ok_or(tr!("Brak klucza API", "No API key"))?;
             let url = PROVIDERS.iter().find(|x| x.0 == p).ok_or_else(unknown)?.2;
             if p == "anthropic" {
-                let b = json!({ "model": m, "max_tokens": 1500, "messages": [{ "role": "user", "content": prompt }] });
-                answer(&http(url, &auth(p, &k), Some(&b.to_string()), 180)?)
+                // w limicie mieści się też myślenie modelu; więcej wymagałoby odpowiedzi strumieniem
+                let b = json!({ "model": m, "max_tokens": 16000, "messages": [{ "role": "user", "content": prompt }] });
+                answer(&http(url, &auth(p, &k), Some(&b.to_string()), 300)?)
             } else {
                 chat_openai(url, &auth(p, &k), m, prompt)
             }
@@ -174,17 +195,38 @@ fn chat_openai(url: &str, h: &[String], model: &str, prompt: &str) -> Result<Str
     answer(&http(url, h, Some(&b.to_string()), 300)?)
 }
 /// Tekst odpowiedzi z JSON-u dostawcy (protokół OpenAI albo Anthropic), a gdy go nie ma, błąd dostawcy.
+/// Niedokończona odpowiedź też jest błędem: urwana lista zmian wyglądałaby na całą.
 fn answer(body: &str) -> Result<String, String> {
     let r: Value = serde_json::from_str(body).map_err(|_| {
         // np. strona HTML od proxy zamiast JSON-u
         trf!("Niezrozumiała odpowiedź: {}", "Unreadable reply: {}", body.chars().take(200).collect::<String>())
     })?;
-    let text = r["choices"][0]["message"]["content"].as_str().or(r["content"][0]["text"].as_str());
-    match text.map(str::trim).filter(|t| !t.is_empty()) {
-        Some(t) => Ok(t.to_string()),
-        None => Err(r["error"]["message"]
+    let c = &r["choices"][0];
+    match c["finish_reason"].as_str().or(r["stop_reason"].as_str()) {
+        Some("length" | "max_tokens" | "model_context_window_exceeded") => {
+            return Err(tr!(
+                "Odpowiedź modelu była za długa i urwała się. Poproś o mniej zmian naraz.",
+                "The model's answer was too long and got cut off. Ask for fewer changes at a time."
+            )
+            .into())
+        }
+        Some("content_filter" | "refusal") => {
+            return Err(tr!("Model odmówił dokończenia odpowiedzi.", "The model declined to finish the answer.").into())
+        }
+        _ => {}
+    }
+    // Anthropic odsyła listę bloków; przed tekstem bywa np. blok "thinking"
+    let blocks = r["content"].as_array().into_iter().flatten().filter(|b| b["type"] == "text");
+    let text = match c["message"]["content"].as_str() {
+        Some(t) if c["error"].is_null() => t.to_string(),
+        _ => blocks.filter_map(|b| b["text"].as_str()).collect(),
+    };
+    match text.trim() {
+        t if !t.is_empty() => Ok(t.to_string()),
+        _ => Err(r["error"]["message"]
             .as_str()
             .or(r["error"].as_str())
+            .or(c["error"]["message"].as_str())
             .unwrap_or(tr!("pusta odpowiedź modelu", "the model returned nothing"))
             .chars()
             .take(300)

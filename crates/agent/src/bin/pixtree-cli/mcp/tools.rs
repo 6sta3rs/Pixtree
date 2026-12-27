@@ -35,7 +35,7 @@ impl Server {
                 let f = data_dir().join("plan.filemap");
                 let plan = if f.exists() { px_plan::Plan::load(&f)? } else { Default::default() };
                 let d = trf!("{} operacji", "{} operations", plan.ops.len());
-                (ops::plan_json(&plan, &mut self.store, n("limit", 100)), d)
+                (ops::plan_json(&plan, &mut self.store, n("limit", 100))?, d)
             }
             "plan_check" => {
                 let c = ops::parse(&a["operations"], &mut self.store)?;

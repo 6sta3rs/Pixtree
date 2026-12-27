@@ -17,7 +17,8 @@ impl App {
             return false;
         }
         let old = self.plan.clone();
-        if let Err(e) = f(&mut self.plan) {
+        // plan ze złą ścieżką (np. nazwą „aux”) zapisałby się, ale już by się nie wczytał
+        if let Err(e) = f(&mut self.plan).and_then(|_| self.plan.check_paths()) {
             self.plan = old;
             self.note(tr!("Tego nie da się dodać do planu", "This cannot be added to the plan"), &e, true);
             return false;

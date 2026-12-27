@@ -10,10 +10,12 @@ use super::{
 use crate::{
     hist::{Book, BUSY},
     path::*,
-    plan::{graph, vol_of},
-    sys, Exec, Kind, Level, Op, Opts, Plan, Report, Status, Undo,
+    plan::{follow, graph, vol_of},
+    sys,
+    undo::binned,
+    Exec, Kind, Level, Op, Opts, Plan, Report, Status, Step, Undo,
 };
-use px_core::{fmt_size, inside, tr, trf};
+use px_core::{fmt_size, tr, trf};
 use std::collections::HashSet;
 use std::fs;
 use std::sync::atomic::Ordering::Relaxed;
@@ -54,8 +56,9 @@ pub fn execute(plan: &Plan, o: Opts, p: &Exec) -> Report {
         }
     }).collect();
     p.total.store(weight.iter().map(|w| w.0).sum(), Relaxed);
-    let (mut ok, mut went): (HashSet<usize>, Vec<(String, String)>) = Default::default();
-    let mut books: Vec<Book> = (0..4).map(|_| Book::new(tr!("Ty", "You"))).collect(); // kopie i foldery, usunięte na stałe, Kosz, przeniesienia
+    let mut ok: HashSet<usize> = Default::default();
+    p.went.lock().unwrap().clear();
+    let mut books: Vec<Book> = (0..3).map(|_| Book::new(tr!("Ty", "You"))).collect(); // kopie i foldery, usunięte na stałe, do cofnięcia (Kosz i przeniesienia razem, bo liczy się kolejność)
     for (i, b) in broken.iter().enumerate() {
         if let Some(m) = b {
             fail(i, m.clone(), &mut rep)
@@ -82,10 +85,12 @@ pub fn execute(plan: &Plan, o: Opts, p: &Exec) -> Report {
             continue;
         }
         set(i, Status::Running);
-        // gdzie źródło jest teraz, po już wykonanych przeniesieniach
-        let src = went
-            .iter()
-            .fold(ops[i].src.clone(), |s, (a, b)| if inside(&s, a) { format!("{b}{}", &s[a.len()..]) } else { s });
+        // gdzie źródło jest teraz, po już wykonanych przeniesieniach; nowy folder powstaje tam, gdzie zapisano
+        let src = if ops[i].kind == Kind::NewDir {
+            ops[i].src.clone()
+        } else {
+            follow(&ops[i].src, false, p.went.lock().unwrap().iter())
+        };
         let Op { kind, dst, .. } = &ops[i];
         *p.current.lock().unwrap() = src.clone();
         let base = p.done.load(Relaxed);
@@ -111,12 +116,15 @@ pub fn execute(plan: &Plan, o: Opts, p: &Exec) -> Report {
             }
             Kind::Delete => {
                 guard(&src)?;
-                let (b, f) = if o.permanent { destroy(&src, p)? } else { bin(&src, p)? };
-                if o.permanent {
-                    books[1].add(&src, "", b, Undo::Impossible, b)
+                let (b, f) = if o.permanent {
+                    let r = destroy(&src, p)?;
+                    books[1].add(&src, "", r.0, Undo::Impossible, r.0);
+                    r
                 } else {
-                    books[2].add(&src, "", b, Undo::Restore(vec![src.clone()]), 0)
-                }
+                    let (r, step) = binned(&src, || bin(&src, p))?;
+                    books[2].add(&src, "", r.0, Undo::Steps(vec![step]), 0);
+                    r
+                };
                 Ok((
                     format!(
                         "{} {src} ({})",
@@ -138,14 +146,23 @@ pub fn execute(plan: &Plan, o: Opts, p: &Exec) -> Report {
                     guard(&src)?
                 }
                 guard(dst)?;
-                let m = transfer(&src, dst, o.hash, keep, p)?;
-                let freed = if m.cross { m.bytes } else { 0 };
-                if keep {
-                    books[0].add(&src, dst, m.bytes, Undo::Nothing, 0)
-                } else {
-                    books[3].add(&src, dst, m.bytes, Undo::MoveBack(vec![(dst.clone(), src.clone())]), freed);
-                    went.push((src.clone(), dst.clone()));
+                let mut late = None;
+                let m = transfer(&src, dst, o.hash, keep, p, &mut |m| {
+                    if keep {
+                        return books[0].add(&src, dst, m.bytes, Undo::Nothing, 0);
+                    }
+                    let (step, freed) = (Step::Back(dst.clone(), src.clone()), if m.cross { m.bytes } else { 0 });
+                    books[2].add(&src, dst, m.bytes, Undo::Steps(vec![step]), freed);
+                    p.went.lock().unwrap().push((i, src.clone(), dst.clone()));
+                    // usuwanie oryginału może trwać, a droga powrotna ma przetrwać awarię
+                    if m.cross {
+                        late = books[2].ahead(weight[i])
+                    }
+                })?;
+                if let Some(e) = late {
+                    say(e, true)
                 }
+                let freed = if m.cross { m.bytes } else { 0 };
                 if let Some(t) = m.note {
                     say(t, true)
                 }

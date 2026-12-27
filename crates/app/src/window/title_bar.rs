@@ -11,7 +11,7 @@ pub(crate) fn title_bar(a: &mut App, ui: &Ui, r: Rect) {
     fill(p, bar, PAN);
     line(p, r.left(), TITLE, r.width());
     let cy = 15.0;
-    let drag = ui.interact(bar, ui.scope_id().with("title"), Sense::click_and_drag());
+    let drag = ui.interact(bar, ui.scope_id().with("title"), Sense::CLICK | Sense::DRAG);
     if drag.drag_started() {
         ctx.send_viewport_cmd(ViewportCommand::StartDrag)
     }
@@ -126,7 +126,7 @@ pub(crate) fn edges(ui: &Ui, r: Rect) {
     .into_iter()
     .enumerate()
     {
-        let re = ui.interact(q, ui.scope_id().with(("edge", i)), Sense::drag());
+        let re = ui.interact(q, ui.scope_id().with(("edge", i)), Sense::DRAG);
         if re.hovered() {
             ui.ctx().set_cursor_icon(c)
         }

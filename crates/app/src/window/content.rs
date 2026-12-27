@@ -106,6 +106,7 @@ pub(crate) fn content(a: &mut App, ui: &Ui, body: Rect) {
                     ui.scope_id().with("x"),
                     Sense::click(),
                 );
+                x.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr!("Zamknij", "Close")));
                 ic(&p, Ic::Cross, c.right() - 21.0, c.center().y, if x.hovered() { WH } else { DIM }, 1.0);
                 if x.clicked() {
                     a.fs_seen = true

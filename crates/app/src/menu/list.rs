@@ -112,6 +112,9 @@ pub(crate) fn list(
                 let re = ui.interact(row, ui.scope_id().with(i), if a.off { Sense::hover() } else { Sense::click() });
                 re.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !a.off, &a.label));
                 let h = re.hovered() || cur == Some(i);
+                if cur == Some(i) {
+                    read_as_current(ui.ctx(), re.id)
+                }
                 if h && !a.off {
                     fill(&p, row, EDGE)
                 }

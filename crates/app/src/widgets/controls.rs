@@ -78,12 +78,31 @@ pub fn seg(ui: &Ui, mut x: f32, cy: f32, opts: &[&str], sel: usize) -> (Option<u
     }
     (out, x)
 }
-pub(crate) fn cross(ui: &Ui, x: f32, y: f32, id: &str) -> bool {
+/// Krzyżyk. `label` słyszy tylko czytnik ekranu.
+pub(crate) fn cross(ui: &Ui, x: f32, y: f32, id: &str, label: &str) -> bool {
     let re = ui.interact(
         Rect::from_center_size(pos2(x, y), vec2(18.0, 18.0)),
         ui.scope_id().with(("x", id)),
         Sense::click(),
     );
+    re.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
     ic(ui.painter(), Ic::Cross, x, y, if re.hovered() { RM } else { DIM }, 1.0);
     re.clicked()
+}
+/// Obramowanie elementu wybranego Tabem. Kliknięcie nie daje fokusu, więc przy pracy myszą nic się nie rysuje.
+pub(crate) fn focus_ring(ctx: &Context) {
+    // pole tekstowe ma kursor
+    if ctx.text_edit_focused() {
+        return;
+    }
+    if let Some(re) = ctx.memory(|m| m.focused()).and_then(|id| ctx.read_response(id)) {
+        let p = ctx.layer_painter(re.layer_id);
+        p.rect_stroke(re.interact_rect, 3.0, Stroke::new(2.0, MV), StrokeKind::Inside);
+    }
+}
+/// Pozycja wybrana strzałkami bez fokusu egui (wiersz drzewa, menu): czytnik ekranu ma ją przeczytać.
+pub(crate) fn read_as_current(ctx: &Context, id: Id) {
+    if ctx.memory(|m| m.focused().is_none() && m.top_modal_layer().is_none()) {
+        ctx.accesskit_node_builder(accesskit_root_id(), |n| n.set_active_descendant(id.accesskit_id()));
+    }
 }

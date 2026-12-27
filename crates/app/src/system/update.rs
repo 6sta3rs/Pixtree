@@ -1,5 +1,5 @@
 //! Aktualizacje z wydań na GitHubie (buduje je .github/workflows/release.yml po każdym wysłaniu zmian).
-//! Pobiera systemowy curl.exe. Repozytorium jest prywatne, więc token bierze z logowania Gita.
+//! Pobiera systemowy curl.exe, bez logowania: repozytorium jest publiczne.
 use std::{
     io::Write,
     os::windows::process::CommandExt,
@@ -96,7 +96,34 @@ fn token() -> Option<String> {
 fn system(exe: &str) -> PathBuf {
     PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into())).join("System32").join(exe)
 }
-fn get(url: &str, accept: &str, token: Option<&str>, to: Option<&Path>) -> Result<Vec<u8>, String> {
+fn get(url: &str, accept: &str, to: Option<&Path>) -> Result<Vec<u8>, String> {
+    let r = fetch(url, accept, None, to);
+    // bez logowania GitHub liczy zapytania całej sieci razem (60 na godzinę); dopiero wtedy przydaje się token Gita
+    let r = match &r {
+        Err(e) if limited(e) => token().and_then(|t| fetch(url, accept, Some(&t), to).ok()).map_or(r, Ok),
+        _ => r,
+    };
+    r.map_err(|e| explain(&e))
+}
+fn limited(e: &str) -> bool {
+    e.contains("error: 403") || e.contains("error: 429")
+}
+/// Błąd curla po ludzku.
+fn explain(e: &str) -> String {
+    if limited(e) {
+        tr!(
+            "GitHub ogranicza teraz liczbę zapytań. Spróbuj ponownie za godzinę.",
+            "GitHub is limiting requests right now. Try again in an hour."
+        )
+        .into()
+    } else if e.contains("error: 404") {
+        tr!("Na GitHubie nie ma jeszcze wydania.", "GitHub has no release yet.").into()
+    } else {
+        trf!("Nie połączyłem się z GitHubem. {e}", "Could not connect to GitHub. {e}")
+    }
+}
+/// Jedno zapytanie; błąd to tekst curla.
+fn fetch(url: &str, accept: &str, token: Option<&str>, to: Option<&Path>) -> Result<Vec<u8>, String> {
     // adres i token idą wejściem, nie linią poleceń, którą widzą inne programy;
     // przy przekierowaniu na inny serwer curl sam nie wysyła tokenu dalej
     let mut cfg = format!("url = \"{url}\"\nheader = \"Accept: {accept}\"\nuser-agent = \"pixtree\"\n");
@@ -110,34 +137,14 @@ fn get(url: &str, accept: &str, token: Option<&str>, to: Option<&Path>) -> Resul
     }
     let out = run(c, &cfg).map_err(|e| trf!("Nie mogę uruchomić curl: {e}", "Cannot run curl: {e}"))?;
     if out.status.success() {
-        return Ok(out.stdout);
-    }
-    let e = String::from_utf8_lossy(&out.stderr).trim().to_string();
-    Err(if e.contains("error: 401") {
-        tr!(
-            "GitHub odrzucił logowanie Gita. Zaloguj się ponownie, np. przez git fetch.",
-            "GitHub rejected the Git sign-in. Sign in again, e.g. with git fetch."
-        )
-        .into()
-    } else if e.contains("error: 404") && token.is_none() {
-        tr!(
-            "Zaloguj Gita na tym komputerze do GitHuba: repozytorium jest prywatne.",
-            "Sign Git in to GitHub on this computer: the repository is private."
-        )
-        .into()
-    } else if e.contains("error: 404") {
-        tr!(
-            "Na GitHubie nie ma jeszcze wydania albo to konto nie ma do niego dostępu.",
-            "GitHub has no release yet, or this account cannot access it."
-        )
-        .into()
+        Ok(out.stdout)
     } else {
-        trf!("Nie połączyłem się z GitHubem. {e}", "Could not connect to GitHub. {e}")
-    })
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
 }
 /// None: nic nowszego nie ma.
 pub fn check() -> Result<Option<Release>, String> {
-    let r = parse(&get(&format!("{API}releases/latest"), "application/vnd.github+json", token().as_deref(), None)?)?;
+    let r = parse(&get(&format!("{API}releases/latest"), "application/vnd.github+json", None)?)?;
     Ok((r.build > current()).then_some(r))
 }
 fn sha256(p: &Path) -> Option<String> {
@@ -162,14 +169,13 @@ pub fn downloaded() -> u64 {
 }
 /// Pobiera wszystko, sprawdza i dopiero wtedy podmienia pliki w `dir`.
 pub fn install(r: &Release, dir: &Path) -> Result<(), String> {
-    let token = token();
     let new = |n: &str| dir.join(format!("{n}.new"));
     let done = r
         .files
         .iter()
         .try_for_each(|a| {
             let p = new(&a.name);
-            get(&a.url, "application/octet-stream", token.as_deref(), Some(&p))?;
+            get(&a.url, "application/octet-stream", Some(&p))?;
             let ok = std::fs::metadata(&p).is_ok_and(|m| m.len() == a.size)
                 && sha256(&p).is_some_and(|h| a.digest.as_deref() == Some(&format!("sha256:{h}")));
             ok.then_some(()).ok_or_else(|| {
@@ -241,6 +247,11 @@ mod tests {
         assert_eq!(parse(json(API).as_bytes()).map(|r| r.build), Ok(42));
         assert!(parse(json("https://example.com/").as_bytes()).is_err(), "obcy adres");
         assert!(parse(br#"{"tag_name":"v0.1.42","assets":[]}"#).is_err(), "brak plików");
+
+        // o token wolno prosić tylko przy limicie zapytań
+        let e = |n: u32| format!("curl: (22) The requested URL returned error: {n}");
+        assert!(limited(&e(403)) && limited(&e(429)) && !limited(&e(404)) && !limited("curl: (6) no host"));
+        assert!(explain(&e(404)).contains("nie ma jeszcze wydania") && explain(&e(403)).contains("ogranicza"));
 
         let d = std::env::temp_dir().join(format!("pixtree-upd-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();

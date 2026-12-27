@@ -1,7 +1,7 @@
 //! Typy plików i największe pliki.
 use super::*;
 use crate::menu;
-use eframe::egui::{pos2, Rect, Sense, Ui};
+use eframe::egui::{pos2, Rect, Role, Sense, Ui, WidgetInfo};
 use px_core::{fmt_num, fmt_size};
 
 pub(crate) fn tabs(a: &mut App, ui: &Ui, r: Rect, sel: usize, right: &str) {
@@ -84,6 +84,7 @@ pub(crate) fn types(a: &mut App, ui: &Ui, r: Rect) {
             ui.scope_id().with(("ty", i)),
             Sense::click(),
         );
+        re.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!(".{}, {}", x.ext, fmt_size(x.size))));
         if re.hovered() {
             fill(&q, re.rect, SOFT)
         }
@@ -107,7 +108,7 @@ pub(crate) fn types(a: &mut App, ui: &Ui, r: Rect) {
             a.cmds.push(Cmd::Search(format!("ext:{}", x.ext)))
         }
     }
-    if let Some(tree) = a.trees[d as usize].clone() {
+    if let Some(tree) = a.trees.get(d as usize).cloned().flatten() {
         let gb = cut(g, 21.0);
         let s = scroll(a, ui, gb, "big", big.len() as f32 * h + 6.0);
         let q = p.with_clip_rect(gb);
@@ -121,6 +122,8 @@ pub(crate) fn types(a: &mut App, ui: &Ui, r: Rect) {
                 Sense::click(),
             );
             let k = (d, RKey::Real(id));
+            let label = || format!("{}, {}", tree.path(id), fmt_size(n.size));
+            re.widget_info(|| WidgetInfo::labeled(Role::Button, !n.is_gone(), label()));
             if a.views.get(&d).is_some_and(|v| v.sel.contains(&k)) {
                 fill(&q, re.rect, SELB)
             } else if re.hovered() {

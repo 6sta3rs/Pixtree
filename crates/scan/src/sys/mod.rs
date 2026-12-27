@@ -7,7 +7,7 @@ mod volume;
 
 pub use drives::{drives, probe};
 pub use elevate::{is_admin, relaunch_as_admin};
-pub use volume::{full_path, record, serial, volume_of, Volume};
+pub use volume::{full_path, mounted, open_dir, record, serial, volume_of, Volume};
 
 use std::{
     ffi::c_void,

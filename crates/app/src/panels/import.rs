@@ -1,7 +1,7 @@
 //! Okno przy imporcie planu: części plików już nie ma, pokazać plan bez nich?
 use crate::commands::PlanCmd;
 use crate::{commands::*, icons::Ic, state::*, widgets::*};
-use eframe::egui::{self, Color32, Id, Key as K, Order, Sense};
+use eframe::egui::{self, Color32, Id, Order, Sense};
 use px_plan::Kind;
 
 /// tyle brakujących pozycji na liście, reszta jako „i jeszcze N”
@@ -21,8 +21,10 @@ pub(crate) fn import_box(a: &mut App, ui: &egui::Ui) {
         &ctx,
         |ui| {
             ui.allocate_space(full.size());
+            // Tab i mysz nie wychodzą poza okno, Esc obsługuje `window::keys`
+            ui.ctx().memory_mut(|m| m.set_modal_layer(ui.layer_id()));
             // tło przyciemnione i zablokowane dla kliknięć
-            ui.interact(full, Id::unique("import_dim"), Sense::click());
+            ui.interact(full, Id::unique("import_dim"), Sense::CLICK);
             let p = ui.painter().clone();
             p.rect_filled(full, 0.0, Color32::from_black_alpha(140));
             p.rect(r, 4.0, CARD, egui::Stroke::new(1.0, WH), egui::StrokeKind::Inside);
@@ -100,9 +102,7 @@ pub(crate) fn import_box(a: &mut App, ui: &egui::Ui) {
             ) {
                 cmd = Some(PlanCmd::Import(false))
             }
-            if button(ui, r4(r.right() - 112.0, by, 100.0, 32.0), tr!("Anuluj", "Cancel"), None, St::Plain)
-                || ui.input(|i| i.key_pressed(K::Escape))
-            {
+            if button(ui, r4(r.right() - 112.0, by, 100.0, 32.0), tr!("Anuluj", "Cancel"), None, St::Plain) {
                 cmd = Some(PlanCmd::ImportCancel)
             }
         },

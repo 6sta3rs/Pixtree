@@ -69,3 +69,14 @@ fn overlay_moves_sizes_between_disks() {
     assert_eq!(rows.iter().map(|r| r.depth).collect::<Vec<_>>(), [0, 1, 2, 3, 2, 1]);
     assert_eq!(rows[3].mask, 1 << 1 | 1 << 2);
 }
+#[test]
+fn folder_without_scan_does_not_take_over() {
+    let (mut roots, mut trees) = two();
+    roots.push("C:\\A".into());
+    trees.push(None);
+    assert_eq!(disk_of(&roots, &trees, "C:\\A\\proj"), Some(0));
+    let plan = Plan { ops: vec![op(Kind::Delete, "C:\\A\\proj", "")], tasks: vec![] };
+    assert_eq!(Overlay::build(&plan, &roots, &trees).sum[0].del, 140);
+    trees[2] = trees[0].clone();
+    assert_eq!(disk_of(&roots, &trees, "C:\\A\\proj"), Some(2));
+}

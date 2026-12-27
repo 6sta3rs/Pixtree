@@ -48,10 +48,15 @@ pub(crate) fn path_bar(a: &mut App, ui: &mut Ui, r: Rect) {
             let last = i + 1 == names.len();
             let nm = elide(&names[i], 12.0, room - x);
             let re = ui.interact(r4(x, 96.0, w(&nm, 12.0), 22.0), ui.scope_id().with(("crumb", i)), Sense::click());
+            re.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &names[i]));
             x = t(p, x, cy, &nm, if last || re.hovered() { WH } else { DIM }, 12.0);
             if re.clicked() {
                 let k = chain[i];
                 let v = a.focus;
+                // na płaskiej liście trafień nie ma folderów nadrzędnych
+                if v < ST_L {
+                    a.qmode = 0
+                }
                 a.select(v, k);
                 a.open_to(v, k)
             }
@@ -115,6 +120,7 @@ pub(crate) fn path_bar(a: &mut App, ui: &mut Ui, r: Rect) {
     if on {
         let b = r4(s.right() - 24.0, s.top(), 24.0, s.height());
         let re = ui.interact(b, ui.scope_id().with("qx"), Sense::click());
+        re.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr!("Wyczyść szukanie", "Clear search")));
         ic(p, Ic::Cross, b.center().x, cy, if re.hovered() { WH } else { DIM }, 1.0);
         if re.clicked() {
             a.end_search()

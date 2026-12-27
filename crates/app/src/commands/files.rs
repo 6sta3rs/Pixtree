@@ -1,6 +1,5 @@
 //! Polecenia na plikach, które niczego nie zmieniają na dysku, i lista chronionych.
 use crate::commands::*;
-use std::time::Instant;
 
 impl App {
     pub(crate) fn open_targets(&mut self) {
@@ -55,11 +54,7 @@ impl App {
                 self.s.protect.push(p)
             }
         }
-        px_plan::set_protected(self.s.protect.clone());
-        self.cache.borrow_mut().prot.clear();
-        if !self.query.is_empty() {
-            self.qwhen = Some(Instant::now())
-        }
+        self.protect_changed();
         self.note(
             tr!("Lista chronionych zmieniona", "Protected list changed"),
             tr!("Zobaczysz ją w ustawieniach, w części Usuwanie.", "See it in Settings, Deleting."),

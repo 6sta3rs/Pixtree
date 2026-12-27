@@ -1,5 +1,6 @@
 //! Miejsca chronione: system, programy, dane użytkownika i lista z ustawień.
 use super::{parent, real, show};
+use crate::sys::wsl_disks;
 use px_core::{inside, norm, tr, trf};
 use std::sync::{OnceLock, RwLock};
 
@@ -59,6 +60,11 @@ fn points() -> &'static [Pt] {
         }
         if let Ok(e) = std::env::current_exe() {
             add(show(&e), false, || tr!("działający program pixtree", "the running pixtree program"))
+        }
+        for (dir, disk) in wsl_disks() {
+            for p in [dir, disk] {
+                add(p, false, || tr!("dysk z danymi WSL", "WSL data disk"))
+            }
         }
         // dysk maszyny Dockera: domyślne miejsce i to wybrane w ustawieniach
         let mut dock: Vec<String> = env("LOCALAPPDATA").map(|l| format!(r"{l}\Docker\wsl")).into_iter().collect();

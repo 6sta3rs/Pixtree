@@ -12,6 +12,7 @@ impl App {
             self.page = Page::Tree;
             self.need(d)
         }
+        self.search_again()
     }
     pub(crate) fn only_disk(&mut self, d: u8) {
         if self.solo.is_some_and(|s| s != d) {
@@ -20,7 +21,8 @@ impl App {
         if !self.shown().contains(&d) {
             self.lay = Some(Lay::Leaf(d));
             self.view(d).open.insert((d, RKey::Real(ROOT)));
-            self.need(d)
+            self.need(d);
+            self.search_again()
         }
         self.focus = d;
         if self.page == Page::Start {
@@ -52,6 +54,7 @@ impl App {
                     let f = self.focus;
                     self.show(d);
                     self.need(d);
+                    self.search_again();
                     self.focus = f
                 }
                 None => self.note(

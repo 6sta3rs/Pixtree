@@ -3,7 +3,6 @@ use crate::map::MapState;
 use crate::system::update;
 use crate::{model::*, state::*, work::*};
 use px_core::Tree;
-use px_plan::Plan;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::Instant;
 
@@ -25,18 +24,7 @@ impl App {
             let n = st.iter().filter(|s| **s == px_plan::Status::Done).count();
             if n != e.saved && st.len() == e.plan.ops.len() {
                 e.saved = n;
-                let left = Plan {
-                    ops: e
-                        .plan
-                        .ops
-                        .iter()
-                        .zip(&st)
-                        .filter(|x| *x.1 != px_plan::Status::Done)
-                        .map(|x| x.0.clone())
-                        .collect(),
-                    tasks: e.plan.tasks.clone(),
-                };
-                let _ = left.save(&plan_file());
+                let _ = e.plan.left(&st, &e.p.went.lock().unwrap()).save(&plan_file());
             }
         }
         if self.query != self.qold {

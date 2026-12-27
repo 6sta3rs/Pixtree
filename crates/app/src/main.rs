@@ -23,10 +23,35 @@ use eframe::egui::{vec2, ViewportBuilder};
 use state::{App, Settings};
 use system::script;
 
+/// Blokada na czas działania okna; None, gdy inne okno używa tych samych danych.
+fn only_window() -> Option<Option<std::fs::File>> {
+    let f = px_core::data_dir().join("okno.lock");
+    // bez pliku blokady (np. pełny dysk) lepiej działać niż nie wstać
+    let Ok(f) = std::fs::File::options().create(true).truncate(false).write(true).open(f) else { return Some(None) };
+    // po aktualizacji albo zgodzie administratora poprzednie okno jeszcze się zamyka
+    for _ in 0..50 {
+        match f.try_lock() {
+            Ok(()) => return Some(Some(f)),
+            Err(std::fs::TryLockError::WouldBlock) => std::thread::sleep(std::time::Duration::from_millis(100)),
+            Err(_) => return Some(None),
+        }
+    }
+    None
+}
 fn main() -> eframe::Result {
-    let s = Settings::load();
+    let s = Settings::load().0;
     // przed pierwszym napisem
     px_core::lang::set(s.lang);
+    let Some(_lock) = only_window() else {
+        rfd::MessageDialog::new()
+            .set_title("pixtree")
+            .set_description(tr!(
+                "pixtree jest już otwarty. Dwa okna naraz nadpisywałyby sobie plan i ustawienia.",
+                "pixtree is already open. Two windows would overwrite each other's plan and settings."
+            ))
+            .show();
+        return Ok(());
+    };
     let script = script::Script::load();
     let size = if script.is_some() { (1440.0, 900.0) } else { s.size };
     let o = eframe::NativeOptions {

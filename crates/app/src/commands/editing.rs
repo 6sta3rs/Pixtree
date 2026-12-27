@@ -14,8 +14,7 @@ impl App {
                         _ => cx.name(k),
                     }
                 };
-                let view = self.focus;
-                self.map_full = false;
+                let view = self.show_row(k);
                 self.edit = Some(Edit { key: k, view, text, fresh: true, note: false })
             }
         }
@@ -26,8 +25,8 @@ impl App {
         let Some((d, i)) = self.cx().real(k) else { return };
         let path = self.cx().tree(d).path(i);
         let text = self.note_at(&path).map(|n| n.text.clone()).unwrap_or_default();
-        self.map_full = false;
-        self.edit = Some(Edit { key: k, view: self.focus, text, fresh: true, note: true })
+        let view = self.show_row(k);
+        self.edit = Some(Edit { key: k, view, text, fresh: true, note: true })
     }
     pub(crate) fn note_at(&self, path: &str) -> Option<&px_agent::Note> {
         let p = px_core::norm(path);
@@ -116,8 +115,11 @@ impl App {
                     p.add(Op { kind: Kind::Rename, src: path.clone(), dst: new.clone(), task: String::new() })
                 }
             });
+        if ok {
+            // jeszcze w tej klatce rysują się miejsca, które pytają nakładkę o numery operacji
+            self.rebuild()
+        }
         if ok && virt {
-            self.rebuild();
             if let Some(k) = self.cx().at(&new) {
                 self.open_to(v, k);
                 self.select(v, k)

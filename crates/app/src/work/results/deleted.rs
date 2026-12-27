@@ -38,8 +38,22 @@ impl App {
         let one = paths.first().map(|p| p.rsplit('\\').next().unwrap_or(p).to_string()).unwrap_or_default();
         let size: u64 =
             ids.iter().zip(&found).filter(|x| *x.1).map(|x| x.0).map(|&(d, i)| self.cx().tree(d).get(i).size).sum();
-        let gone: Vec<_> =
+        let mut gone: Vec<_> =
             ids.iter().zip(&found).zip(&rm.gone).filter(|((_, f), g)| **f && **g).map(|((i, _), _)| *i).collect();
+        let roots = self.roots();
+        for p in paths.iter().zip(&rm.gone).filter(|x| *x.1).map(|x| x.0) {
+            // ten sam plik widać też w drugim drzewie, gdy wczytany jest dysk i dodany folder na nim
+            for d in crate::model::seen_in(&roots, &self.trees, p) {
+                if !gone.iter().any(|g| g.0 as usize == d && self.trees[d].as_ref().is_some_and(|t| t.path(g.1) == *p))
+                {
+                    gone.extend(self.trees[d].as_ref().and_then(|t| t.find(p)).map(|i| (d as u8, i)))
+                }
+            }
+            // trwający skan mógł przeczytać ten folder przed usunięciem
+            for j in self.disks.iter_mut().filter(|x| inside(p, &x.d.root)).filter_map(|x| x.job.as_mut()) {
+                j.gone.push(p.clone())
+            }
+        }
         for &(d, _) in &gone {
             self.disks[d as usize].map.hold = true
         }
@@ -72,7 +86,7 @@ impl App {
                         fmt_size(size)
                     )
                 };
-                let btn = rm.id.map(|_| (tr!("Cofnij", "Undo").to_string(), Cmd::Undo));
+                let btn = rm.id.map(|id| (tr!("Cofnij", "Undo").to_string(), Cmd::HistUndo(id)));
                 self.toast = Some(Toast {
                     title: format!("{what}: {n}"),
                     text,
@@ -100,10 +114,7 @@ impl App {
         // dysk bez dziennika zmian: zapisany skan trzeba poprawić samemu
         for d in gone.iter().map(|x| x.0).collect::<HashSet<_>>() {
             if let Some(t) = self.trees[d as usize].clone().filter(|t| t.journal.0 == 0) {
-                self.bg(move || {
-                    let _ = t.save(&px_core::store::snapshot_path(&t.root));
-                    Msg::Note(String::new(), false)
-                })
+                self.save_scan(t)
             }
         }
         (self.types, self.dirty) = (None, true);

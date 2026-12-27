@@ -93,7 +93,7 @@ pub(crate) fn run(cmd: &str, v: Vec<String>) -> Res {
         }
         "plan" => {
             let f = Path::new(path.unwrap());
-            ops::plan_json(&px_plan::Plan::load(f)?, &mut query::Store::default(), a.n.unwrap_or(usize::MAX))
+            ops::plan_json(&px_plan::Plan::load(f)?, &mut query::Store::default(), a.n.unwrap_or(usize::MAX))?
         }
         "csv" => {
             if Path::new(&a.pos[1]).exists() {

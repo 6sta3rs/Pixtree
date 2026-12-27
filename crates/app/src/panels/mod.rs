@@ -4,6 +4,7 @@ mod chat;
 mod import;
 mod plan;
 mod plans;
+mod talk;
 
 pub(crate) use agents::agent_name;
 pub use agents::agents;

@@ -181,18 +181,32 @@ pub fn graph(ops: &[Op]) -> Graph {
             }
         }
     }
-    let mut wait = vec![0; n];
-    for &k in after.iter().flatten() {
-        wait[k] += 1
+    let mut before: Vec<Vec<usize>> = vec![vec![]; n]; // odwrotność `after`
+    for (i, v) in after.iter().enumerate() {
+        for &k in v {
+            before[k].push(i)
+        }
     }
-    let mut ready: BTreeSet<usize> = (0..n).filter(|&i| wait[i] == 0).collect();
+    let mut wait: Vec<usize> = before.iter().map(Vec::len).collect();
+    // najpierw usuwanie (0), potem to, na co usuwanie czeka (1), na końcu reszta (2)
+    let mut class: Vec<u8> = ops.iter().map(|o| if o.kind == Kind::Delete { 0 } else { 2 }).collect();
+    let mut todo: Vec<usize> = (0..n).filter(|&i| class[i] == 0).collect();
+    while let Some(k) = todo.pop() {
+        for &i in &before[k] {
+            if class[i] == 2 {
+                class[i] = 1;
+                todo.push(i)
+            }
+        }
+    }
+    let mut ready: BTreeSet<(u8, usize)> = (0..n).filter(|&i| wait[i] == 0).map(|i| (class[i], i)).collect();
     let mut order = vec![];
-    while let Some(i) = ready.pop_first() {
+    while let Some((_, i)) = ready.pop_first() {
         order.push(i);
         for &k in &after[i] {
             wait[k] -= 1;
             if wait[k] == 0 {
-                ready.insert(k);
+                ready.insert((class[k], k));
             }
         }
     }

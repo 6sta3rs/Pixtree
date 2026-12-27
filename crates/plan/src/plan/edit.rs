@@ -101,6 +101,11 @@ impl Plan {
         self.ops = all.into_iter().flatten().collect();
         Ok(())
     }
+    /// Błąd, gdy któraś ścieżka jest taka, że zapisany plan już by się nie wczytał.
+    pub fn check_paths(&self) -> Result<(), String> {
+        let all = self.ops.iter().flat_map(|o| [&o.src, &o.dst]);
+        all.filter(|p| !p.is_empty()).try_for_each(|p| clean(p).map(drop))
+    }
     pub fn remove(&mut self, path: &str) {
         let k = norm(&clean(path).unwrap_or(path.into()));
         self.ops.retain(|o| norm(&o.src) != k);

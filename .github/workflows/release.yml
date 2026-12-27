@@ -1,21 +1,36 @@
 # Every push to main builds a new version that pixtree downloads from "Updates".
+# Pull requests to main run the same tests, but publish nothing.
 name: release
 on:
   push:
     branches: [main]
     paths-ignore: ['**.md', 'docs/**']
+  pull_request:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
 permissions:
-  contents: write
+  contents: read
 jobs:
-  build:
+  test:
     runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup default stable
+      - run: cargo fmt --all --check
+      # Skipped: validate_space_git_and_slow_disk expects D: to be an external USB drive, as on the author's
+      # computer. The runner's D: is an internal disk, so there is no warning about an external drive to find.
+      - run: cargo test --workspace --locked --no-fail-fast -- --skip validate_space_git_and_slow_disk
+  build:
+    needs: test
+    if: github.event_name == 'push'
+    runs-on: windows-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # numer wersji to liczba commitów
       - run: rustup default stable
-      - run: cargo fmt --all --check
-      - run: cargo test --locked -p px-core
       - run: cargo build --release --locked
       - shell: bash
         env:

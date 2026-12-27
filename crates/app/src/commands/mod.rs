@@ -122,7 +122,7 @@ impl App {
             Cmd::Open => self.open_targets(),
             Cmd::Explorer => self.explorer(),
             Cmd::ExplorerPath(p) => self.later(tr!("Eksplorator", "Explorer"), move || px_plan::show_in_explorer(&p)),
-            Cmd::RecycleBin => self.err(tr!("Kosz", "Recycle Bin"), px_plan::open("shell:RecycleBinFolder")),
+            Cmd::RecycleBin => self.err(tr!("Kosz", "Recycle Bin"), px_plan::open_recycle_bin()),
             Cmd::Terminal => self.terminal(),
             Cmd::CopyPath => self.copy_paths(),
             Cmd::Props => self.properties(),

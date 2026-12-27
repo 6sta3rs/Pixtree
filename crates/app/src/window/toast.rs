@@ -57,6 +57,7 @@ pub(crate) fn toast(a: &mut App, ctx: &egui::Context, r: Rect) {
                 }
             }
             let re = ui.interact(r4(q.right() - 26.0, q.top(), 24.0, h), ui.scope_id().with("x"), Sense::click());
+            re.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr!("Zamknij", "Close")));
             ic(&p, Ic::Cross, q.right() - 15.0, q.center().y, if re.hovered() { WH } else { DIM }, 1.0);
             shut = re.clicked();
         },

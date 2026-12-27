@@ -26,6 +26,8 @@ pub struct Node {
     kids_len: u32,
     /// sekundy od 1970, 0 = nieznane
     pub mtime: u32,
+    /// plik na NTFS: numer rekordu, wspólny dla wszystkich nazw (twardych linków); 0 = nieznany
+    pub rec: u32,
     /// rozmiar logiczny; dla folderu suma
     pub size: u64,
     /// miejsce zajęte na dysku; dla folderu suma
@@ -61,8 +63,20 @@ pub struct Tree {
     pub serial: u32,
     /// foldery po numerze rekordu NTFS, posortowane
     pub dirs: Vec<(u32, Id)>,
+    /// (który skan, która zmiana w nim) w tym procesie: po tym `save` poznaje starsze drzewo
+    pub(crate) order: (u64, u64),
+}
+/// Kolejny numer zmiany. Zegar się nie nadaje, bo Windows może go cofnąć.
+fn tick() -> u64 {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 impl Tree {
+    /// Drzewo pokazuje stan dysku z tej chwili: jest nowsze od każdego wcześniejszego skanu, także zmienionego później.
+    pub fn stamp(&mut self) {
+        self.scanned_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        self.order = (tick(), 0);
+    }
     pub fn get(&self, id: Id) -> &Node {
         &self.nodes[id as usize]
     }
@@ -137,6 +151,7 @@ impl Tree {
         }
     }
     fn shift(&mut self, id: Id, del: bool) {
+        self.order.1 = tick();
         self.nodes[id as usize].flags ^= GONE;
         let x = self.nodes[id as usize];
         let mut p = x.parent;

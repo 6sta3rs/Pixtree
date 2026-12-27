@@ -104,3 +104,9 @@ fn protected_places() {
     assert!(r.done == 0 && r.failed.len() == 3 && e.err.is_some(), "{r:?}");
     assert!(there(&t.c("a\\wazne\\x\\1")) && there("C:\\Windows\\notepad.exe"));
 }
+#[test]
+fn wsl_folders() {
+    for (dir, disk) in sys::wsl_disks() {
+        assert!(protected(&dir, &[]).is_some() && protected(&disk, &[]).is_some(), "{dir}")
+    }
+}

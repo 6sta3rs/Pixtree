@@ -47,7 +47,15 @@ pub(super) fn held(e: io::Error, src: &Path) -> Fail {
         trf!("{p} jest używany przez: {}", "{p} is in use by: {}", w.join(", "))
     })
 }
+/// Wolna nazwa tymczasowa obok `base`; długa nazwa jest skracana, bo Windows przyjmuje najwyżej 255 znaków.
 pub(super) fn free_name(base: &str, ext: &str) -> PathBuf {
+    let n = name(base);
+    let mut len = 0;
+    let fit = n.chars().take_while(|c| {
+        len += c.len_utf16();
+        len <= 230
+    });
+    let base = &base[..base.len() - n.len() + fit.map(char::len_utf8).sum::<usize>()];
     (1..)
         .map(|i| format!("{base}.{ext}{}", if i == 1 { String::new() } else { i.to_string() }))
         .find(|p| !exists(p))
@@ -91,6 +99,21 @@ pub(super) fn del_listed(root: &Path, l: &[Ent]) -> Option<String> {
         }
     }
     first
+}
+/// Usuwa wycofaną kopię według jej spisu; tekst, gdy zostało w niej coś, czego nie skopiowaliśmy.
+pub(super) fn unmade(part: &Path, copy: &[Ent]) -> Option<String> {
+    for _ in 0..5 {
+        del_listed(part, copy);
+        if fs::symlink_metadata(part).is_err() {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    Some(trf!(
+        "W wycofanej kopii zostały nowe albo zmienione pliki, sprawdź je: {}",
+        "The withdrawn copy still has new or changed files, check them: {}",
+        show(part)
+    ))
 }
 /// Sprząta naszą własną kopię; tekst, gdy coś zostało.
 fn scrap(part: &Path) -> Option<String> {
