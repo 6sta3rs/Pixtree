@@ -10,6 +10,8 @@ pub struct Job {
     pub mode: Mode,
     pub start: Instant,
     pub load: bool,
+    /// usunięte w trakcie skanu, który mógł je jeszcze zobaczyć
+    pub gone: Vec<String>,
 }
 pub struct Disk {
     pub d: Drive,

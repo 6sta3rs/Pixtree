@@ -1,11 +1,13 @@
 //! Odświeżenie skanu z dziennika zmian NTFS (USN): czytamy tylko foldery, w których coś się zmieniło.
 //! Działa bez administratora. `None` = trzeba zrobić pełny skan (brak dziennika, dziennik się przewinął, za dużo zmian).
 use crate::{
-    stopped, sys, u16_at, u32_at, u64_at,
+    mark, name_hash, rank,
+    root::Root,
+    sys, u16_at, u32_at, u64_at,
     walk::{self, Files, Shared, Task},
     Progress,
 };
-use px_core::{Builder, Id, Tree, CLOUD, DENIED, LINK, ROOT};
+use px_core::{Builder, Id, Node, Tree, CLOUD, DENIED, LINK, ROOT};
 use std::{
     collections::{HashMap, HashSet},
     sync::atomic::Ordering::Relaxed,
@@ -13,8 +15,10 @@ use std::{
 
 /// Powyżej tylu folderów pełny skan jest równie szybki.
 const MAX: usize = 60_000;
-/// rozmiar, strumienie, utworzenie, usunięcie, zmiana nazwy, twardy link, kompresja, reparse point
-const REASONS: u32 = 0x2 | 0x4 | 0x10 | 0x20 | 0x40 | 0x100 | 0x200 | 0x1000 | 0x2000 | 0x1_0000 | 0x2_0000 | 0x10_0000;
+/// nadpisanie w miejscu, rozmiar, strumienie, utworzenie, usunięcie, zmiana nazwy, twardy link, kompresja, reparse point.
+/// Nadpisanie zmienia tylko datę, ale kosztuje mało: na dysku systemowym 0,5% więcej folderów (zmierzone).
+const REASONS: u32 =
+    0x1 | 0x2 | 0x4 | 0x10 | 0x20 | 0x40 | 0x100 | 0x200 | 0x1000 | 0x2000 | 0x1_0000 | 0x2_0000 | 0x10_0000;
 
 fn open(root: &str) -> Option<sys::Handle> {
     sys::open(&sys::volume_of(root), 0x8000_0000, 0x0200_0000)
@@ -30,9 +34,10 @@ pub fn position(root: &str) -> Option<(u64, i64)> {
     Some((q.0, q.2))
 }
 
-/// Rekordy folderów, w których coś się zmieniło od `from`.
-fn changed(h: &sys::Handle, id: u64, from: i64) -> Option<HashSet<u32>> {
-    let (mut out, mut at, mut b) = (HashSet::new(), from, vec![0u8; 1 << 20]);
+/// Od `from`: rekordy folderów, w których coś się zmieniło, i zaznaczone rekordy zmienionych plików
+/// oraz folderów przeniesionych albo usuniętych.
+fn changed(h: &sys::Handle, id: u64, from: i64) -> Option<(HashSet<u32>, Vec<bool>)> {
+    let (mut out, mut files, mut at, mut b) = (HashSet::new(), vec![], from, vec![0u8; 1 << 20]);
     loop {
         let mut q = vec![]; // READ_USN_JOURNAL_DATA_V1, tylko rekordy w wersji 2
         q.extend(at.to_le_bytes());
@@ -50,10 +55,14 @@ fn changed(h: &sys::Handle, id: u64, from: i64) -> Option<HashSet<u32>> {
                 return None;
             }
             out.insert((u64_at(r, 16)? & 0xFFFF_FFFF_FFFF).min(u32::MAX as u64) as u32);
+            // sam folder liczy się tylko usunięty albo pod nową nazwą, inaczej jego pliki są tam, gdzie były
+            if u32_at(r, 52)? & 0x10 == 0 || u32_at(r, 40)? & (0x200 | 0x1000 | 0x2000) != 0 {
+                mark(&mut files, (u64_at(r, 8)? & 0xFFFF_FFFF_FFFF) as usize);
+            }
             o += len;
         }
         if n <= 8 || next <= at {
-            return Some(out);
+            return Some((out, files));
         }
         if out.len() > MAX * 4 {
             return None;
@@ -68,21 +77,31 @@ pub fn update(old: &Tree, p: &Progress) -> Option<Result<Tree, String>> {
     }
     let t0 = std::time::Instant::now();
     let mut lap = t0;
+    // usunięty folder wyglądałby jak pusty
+    if let Err(e) = walk::reach(&old.root) {
+        return Some(Err(e));
+    }
     let h = open(&old.root)?;
     let (id, first, next) = query(&h)?;
     if id != old.journal.0 || old.journal.1 < first {
         return None;
     }
-    let mut dirty: Vec<Id> = changed(&h, id, old.journal.1)?
-        .into_iter()
-        .filter_map(|r| Some(old.dirs[old.dirs.binary_search_by_key(&r, |d| d.0).ok()?].1))
-        .filter(|&i| old.alive(i))
-        .collect();
+    let guard = Root::new(&old.root, true);
+    let rec = old.dirs.iter().find(|d| d.1 == ROOT).map(|d| d.0);
+    if guard.serial != old.serial || guard.rec.is_some() && guard.rec != rec {
+        return None; // pod tą samą ścieżką jest już inny dysk albo folder
+    }
+    let (dirs, files) = changed(&h, id, old.journal.1)?;
+    let mut dirty: Vec<Id> =
+        dirs.into_iter().filter_map(|r| Some(old.dirs[old.dirs.binary_search_by_key(&r, |d| d.0).ok()?].1)).collect();
+    linked(old, &files, &mut dirty);
+    dirty.sort_unstable();
+    dirty.dedup();
+    dirty.retain(|&i| old.alive(i));
     px_core::lap(&mut lap, "usn: dziennik");
     if dirty.len() > MAX {
         return None;
     }
-    dirty.sort_unstable();
     // nic się nie zmieniło (częste na dysku zewnętrznym): bez czytania dysku i bez przebudowy
     let mut t = if dirty.is_empty() {
         old.clone()
@@ -95,9 +114,34 @@ pub fn update(old: &Tree, p: &Progress) -> Option<Result<Tree, String>> {
     p.files.store(t.get(ROOT).files as u64, Relaxed);
     p.bytes.store(t.get(ROOT).alloc, Relaxed);
     px_core::lap(&mut lap, "usn: razem relist");
-    crate::finish(&mut t, p, t0, Some((id, next)));
+    if let Err(e) = guard.check() {
+        return Some(Err(e));
+    }
+    crate::finish(&mut t, p, t0, Some((id, next)), guard.serial);
     t.fast = old.fast;
     Some(Ok(t))
+}
+
+/// Dziennik podaje jedną nazwę zmienionego pliku. Dokładamy foldery wszystkich jego nazw, bo po zmianie jednej
+/// inna może przejąć rozmiar albo go oddać, a własny rozmiar zna tylko spis jej folderu.
+fn linked(old: &Tree, changed: &[bool], dirty: &mut Vec<Id>) {
+    let on = |v: &[bool], rec: u32| rec != 0 && v.get(rec as usize) == Some(&true);
+    // przeniesiony albo usunięty folder: o plikach w środku dziennik milczy, a mógł na nich wisieć rozmiar
+    let mut st: Vec<Id> = (1..old.nodes.len() as Id).filter(|&i| old.get(i).is_gone()).collect();
+    st.extend(old.dirs.iter().filter(|d| on(changed, d.0)).map(|d| d.1));
+    let (mut inside, mut held) = (vec![false; old.nodes.len()], vec![]);
+    while let Some(i) = st.pop() {
+        if std::mem::replace(&mut inside[i as usize], true) {
+            continue;
+        }
+        let x = old.get(i);
+        if x.rec != 0 && (x.size, x.alloc) != (0, 0) {
+            mark(&mut held, x.rec as usize);
+        }
+        st.extend(old.kids(i))
+    }
+    let hit = |n: &&Node| on(changed, n.rec) || !inside[n.parent as usize] && on(&held, n.rec);
+    dirty.extend(old.nodes.iter().filter(hit).map(|n| n.parent))
 }
 
 /// Kopia drzewa z na nowo odczytanymi folderami `dirty` (posortowane).
@@ -120,12 +164,8 @@ fn relist(old: &Tree, dirty: &[Id], p: &Progress) -> Result<Tree, String> {
         // pod tą ścieżką może już leżeć inny folder: wtedy czyta go nowy wpis, a ten zniknie
         let h = hot(o) && sys::record(&format!("\\\\?\\{}", old.path(o))).is_none_or(|r| r == recs[o as usize]);
         if h {
-            let path = old.path(o);
-            let path = match path.strip_prefix("\\\\") {
-                Some(r) => format!("\\??\\UNC\\{r}"),
-                None => format!("\\??\\{path}"),
-            };
-            tasks.push(Task { id: n, top: u32::MAX, rank: 0, rec: 0, path: path.encode_utf16().collect() });
+            let rank = b.node_mut(n).alloc;
+            tasks.push(Task { id: n, top: u32::MAX, rank, rec: 0, path: walk::nt_path(&old.path(o)) });
             b.node_mut(n).flags &= !DENIED;
         }
         for &k in old.kids(o) {
@@ -136,17 +176,14 @@ fn relist(old: &Tree, dirty: &[Id], p: &Progress) -> Result<Tree, String> {
             let walked = x.is_dir() && x.flags & (LINK | CLOUD) == 0;
             let name = old.name(k);
             if h && !walked {
-                files.entry(n).or_default().insert(name.into(), (x.size, x.alloc, x.mtime, x.flags));
+                files.entry(n).or_default().insert(name.into(), (x.size, x.alloc, x.mtime, x.flags, x.rec));
                 continue;
             }
-            let i = b.push(
-                n,
-                name,
-                if x.is_dir() { 0 } else { x.size },
-                if x.is_dir() { 0 } else { x.alloc },
-                x.mtime,
-                x.flags,
-            );
+            // ranga folderu czeka w `alloc` na rozdział twardych linków, jak w pełnym skanie
+            let (size, alloc) =
+                if x.is_dir() { (0, rank(b.node_mut(n).alloc, name_hash(name))) } else { (x.size, x.alloc) };
+            let i = b.push(n, name, size, alloc, x.mtime, x.flags);
+            b.node_mut(i).rec = x.rec;
             map[k as usize] = i;
             if x.is_dir() {
                 st.push((k, i))
@@ -165,91 +202,8 @@ fn relist(old: &Tree, dirty: &[Id], p: &Progress) -> Result<Tree, String> {
     let mut s = Shared { b, stack: tasks, known, files, dirs, denied, ..Default::default() };
     s = walk::run(s, if hdd { 4 } else { 16 }, if d.fs == "NTFS" { d.cluster as u64 } else { 0 }, p)?;
     px_core::lap(&mut lap, "usn: czytanie zmienionych");
-    if p.cancel.load(Relaxed) {
-        return Err(stopped());
-    }
-    let gone: Vec<Id> = s.known.values().flat_map(|m| m.values().map(|x| x.0)).collect();
-    let mut t = walk::tree(s, &old.root, p);
-    if !gone.is_empty() {
-        for i in gone {
-            t.remove(i)
-        }
-        // przeniesiony folder ma już nowy wpis, stary wskazywałby na usunięte miejsce
-        let mut d = std::mem::take(&mut t.dirs);
-        d.retain(|d| t.alive(d.1));
-        t.dirs = d;
-    }
-    Ok(t)
+    walk::tree(s, &old.root, p)
 }
 
 #[cfg(test)]
-mod t {
-    use super::*;
-    use crate::{scan, Mode};
-    use std::fs;
-    fn list(t: &Tree) -> Vec<(String, u64, u64)> {
-        let mut v = vec![];
-        t.walk(ROOT, &mut |i, n| {
-            v.push((t.path(i), n.size, n.alloc));
-            true
-        });
-        v.sort();
-        v
-    }
-    #[test]
-    fn refresh_equals_full_scan() {
-        let dir = std::env::temp_dir().join(format!("pixtree-usn-{}", std::process::id()));
-        for i in 0..5 {
-            fs::create_dir_all(dir.join(format!("a{i}/b"))).unwrap();
-            fs::write(dir.join(format!("a{i}/b/plik")), vec![1; 9000]).unwrap()
-        }
-        fs::hard_link(dir.join("a1/b/plik"), dir.join("a1/b/link")).unwrap();
-        let root = dir.to_str().unwrap();
-        let t = scan(root, Mode::Normal, &Progress::default()).unwrap();
-        if t.journal.0 == 0 {
-            fs::remove_dir_all(&dir).unwrap();
-            return eprintln!("brak dziennika na tym dysku");
-        }
-        let same = update(&t, &Progress::default()).unwrap().unwrap();
-        assert_eq!(list(&same), list(&t));
-        fs::write(dir.join("a0/nowy ą.bin"), vec![1; 50_000]).unwrap();
-        fs::write(dir.join("a1/b/obok"), vec![1; 7000]).unwrap(); // folder z twardym linkiem czytany od nowa
-        fs::remove_file(dir.join("a2/b/plik")).unwrap();
-        fs::rename(dir.join("a3/b"), dir.join("a4/przeniesiony")).unwrap();
-        fs::create_dir_all(dir.join("nowy/gleboko")).unwrap();
-        fs::write(dir.join("nowy/gleboko/x"), vec![1; 20_000]).unwrap();
-        fs::remove_dir_all(dir.join("a2")).unwrap();
-        let u = update(&same, &Progress::default()).unwrap().unwrap();
-        let full = scan(root, Mode::Normal, &Progress::default()).unwrap();
-        assert_eq!(list(&u), list(&full));
-        assert!(
-            u.find(&format!("{root}\\a4\\przeniesiony\\plik")).is_some() && u.find(&format!("{root}\\a2")).is_none()
-        );
-        // drugie odświeżenie na odświeżonym drzewie
-        fs::write(dir.join("a4/przeniesiony/jeszcze"), vec![1; 30_000]).unwrap();
-        let w = update(&u, &Progress::default()).unwrap().unwrap();
-        assert_eq!(list(&w), list(&scan(root, Mode::Normal, &Progress::default()).unwrap()));
-        // ta sama nazwa, inny folder: zamiana dwóch folderów miejscami i nowy w miejscu starego
-        fs::rename(dir.join("a0"), dir.join("t")).unwrap();
-        fs::rename(dir.join("a1"), dir.join("a0")).unwrap();
-        fs::rename(dir.join("t"), dir.join("a1")).unwrap();
-        fs::write(dir.join("nowy/tuz przed"), vec![1; 15_000]).unwrap();
-        fs::rename(dir.join("nowy"), dir.join("nowy_old")).unwrap();
-        fs::create_dir_all(dir.join("nowy/gleboko")).unwrap();
-        fs::write(dir.join("nowy/duzy"), vec![1; 90_000]).unwrap();
-        fs::write(dir.join("nowy/gleboko/x"), vec![1; 70_000]).unwrap();
-        let w = update(&w, &Progress::default()).unwrap().unwrap();
-        assert_eq!(list(&w), list(&scan(root, Mode::Normal, &Progress::default()).unwrap()));
-        // zmiana w głębi przeniesionego folderu
-        fs::write(dir.join("nowy_old/gleboko/y"), vec![1; 40_000]).unwrap();
-        let w = update(&w, &Progress::default()).unwrap().unwrap();
-        assert_eq!(list(&w), list(&scan(root, Mode::Normal, &Progress::default()).unwrap()));
-        // folder dopisany po wykonaniu planu nie ma numeru rekordu: po zmianie obok jest czytany od nowa
-        let g = w.graft(&[], &[(format!("{root}\\przybysz"), &w, w.find(&format!("{root}\\a1")).unwrap())]);
-        fs::create_dir_all(dir.join("przybysz/b")).unwrap();
-        fs::write(dir.join("przybysz/b/inne"), vec![1; 12_000]).unwrap();
-        let w = update(&g, &Progress::default()).unwrap().unwrap();
-        assert_eq!(list(&w), list(&scan(root, Mode::Normal, &Progress::default()).unwrap()));
-        fs::remove_dir_all(&dir).unwrap();
-    }
-}
+mod tests;

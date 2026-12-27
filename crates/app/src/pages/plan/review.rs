@@ -194,6 +194,9 @@ pub(crate) fn review(a: &mut App, ui: &Ui, r: Rect) {
             let re = ui
                 .interact(r4(x, y - 9.0, e - x - w, 32.0), ui.scope_id().with(("iss", y as i32)), Sense::click())
                 .on_hover_text(&i.text);
+            re.widget_info(|| {
+                eframe::egui::WidgetInfo::labeled(eframe::egui::Role::Button, true, format!("{}: {}", i.title, i.text))
+            });
             if re.clicked() {
                 if let Some(o) = i.op {
                     a.cmds.push(a.cx().at(&a.plan.ops[o].src).map_or(Cmd::UnknownOp, Cmd::Reveal))
@@ -238,7 +241,7 @@ pub(crate) fn review(a: &mut App, ui: &Ui, r: Rect) {
         x,
         y + 50.0,
         &if a.s.permanent {
-            trf!("{} zniknie bez możliwości cofnięcia.", "{} will be gone with no way to undo.", fmt_size(del))
+            trf!("Najpierw zniknie {}, nieodwracalnie.", "{} will go first, with no way to undo.", fmt_size(del))
         } else {
             trf!(
                 "W Koszu nadal zajmują {}, do opróżnienia.",

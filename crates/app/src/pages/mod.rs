@@ -56,7 +56,7 @@ pub(crate) fn scroll(a: &mut App, ui: &Ui, r: Rect, name: &'static str, total: f
         let b = ui.interact(
             r4(r.right() - 9.0, r.top(), 9.0, r.height()),
             ui.scope_id().with(("ps", name)),
-            Sense::click_and_drag(),
+            Sense::CLICK | Sense::DRAG,
         );
         if let (true, Some(q)) = (b.dragged() || b.clicked(), b.interact_pointer_pos()) {
             *s = (q.y - r.top() - th / 2.0) / (r.height() - th) * max

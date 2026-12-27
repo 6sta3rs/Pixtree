@@ -17,6 +17,19 @@ pub(crate) fn flags(dir: bool, attr: u32, tag: u32) -> u16 {
     f
 }
 
+/// Zaznacza rekord MFT; true = był już zaznaczony. Rekordy są numerowane po kolei, więc wystarczy tablica,
+/// a limit chroni przed bzdurnym numerem.
+pub(crate) fn mark(v: &mut Vec<bool>, rec: usize) -> bool {
+    if rec >= REC_MAX {
+        return false;
+    }
+    if rec >= v.len() {
+        v.resize((rec + 1).next_power_of_two(), false)
+    }
+    std::mem::replace(&mut v[rec], true)
+}
+pub(crate) const REC_MAX: usize = 1 << 28;
+
 // Plik z kilkoma nazwami (hard link) liczymy raz. Rozmiar dostaje nazwa w folderze o najniższej randze, żeby wynik
 // był taki sam przy każdym skanie i w obu trybach. WinSxS zawsze przegrywa: pokazuje tylko to, co ma na wyłączność.
 const SXS: u64 = 1 << 63;

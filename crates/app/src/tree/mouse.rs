@@ -6,7 +6,7 @@ use eframe::egui::{self, Context, Rect};
 use px_core::ROOT;
 
 pub(super) fn mouse(a: &mut App, ctx: &Context, re: &egui::Response, body: Rect, g: &Geo, v: &mut View) {
-    let Geo { r, c, vid, ro, hits_on, .. } = *g;
+    let Geo { vid, ro, hits_on, .. } = *g;
     let mods = ctx.input(|i| i.modifiers);
     let hitp = re.interact_pointer_pos();
     if let (Some(q), true) = (hitp, re.clicked() || re.double_clicked() || re.secondary_clicked() || re.drag_started())
@@ -22,9 +22,7 @@ pub(super) fn mouse(a: &mut App, ctx: &Context, re: &egui::Response, body: Rect,
                 let k = row.key;
                 let ex = g.exp_x(&row);
                 let on_exp = row.exp && (q.x - ex).abs() < 9.0;
-                let cb = hits_on
-                    && is_hit(a, k)
-                    && c.plan.is_some_and(|p| q.x > r.left() + p - 6.0 && q.x < r.left() + p + 150.0);
+                let cb = hits_on && is_hit(a, k) && g.on_check(q.x);
                 if row.more > 0 {
                     if re.clicked() {
                         v.full.insert(k);

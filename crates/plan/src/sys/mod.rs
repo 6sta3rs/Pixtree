@@ -5,6 +5,7 @@ mod locks;
 mod shell;
 mod to_bin;
 mod volume;
+mod wsl;
 
 pub use bin_room::*;
 pub use files::*;
@@ -12,6 +13,7 @@ pub use locks::*;
 pub use shell::*;
 pub use to_bin::*;
 pub use volume::*;
+pub use wsl::*;
 
 use std::io;
 use std::os::windows::ffi::OsStrExt;

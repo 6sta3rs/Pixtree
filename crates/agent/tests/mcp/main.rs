@@ -1,6 +1,7 @@
 //! Cały serwer przez potoki, na własnym folderze w %TEMP%. Niczego poza nim nie dotyka.
 mod console;
 mod english;
+mod protect;
 mod protocol;
 mod support;
 

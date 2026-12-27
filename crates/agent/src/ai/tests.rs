@@ -54,6 +54,43 @@ fn answers_and_provider_errors() {
     assert_eq!(answer(r#"{"choices":[{"message":{"content":""}}]}"#).unwrap_err(), "pusta odpowiedź modelu");
     assert!(answer("<html>Bad gateway</html>").unwrap_err().contains("Bad gateway"));
     assert_eq!(answer(&format!(r#"{{"error":"{}"}}"#, "x".repeat(900))).unwrap_err().len(), 300);
+    // OpenRouter: błąd dostawcy przy wyborze, obok urwanego tekstu
+    let e = r#"{"choices":[{"finish_reason":"error","error":{"message":"overloaded"},"message":{"content":"Pół"}}]}"#;
+    assert_eq!(answer(e).unwrap_err(), "overloaded");
+}
+#[test]
+fn text_blocks_are_joined_and_cut_answers_fail() {
+    let blocks = r#""content":[{"type":"thinking","thinking":""},{"type":"text","text":"Ala "},{"type":"text","text":"ma kota"}]"#;
+    assert_eq!(answer(&format!(r#"{{{blocks},"stop_reason":"end_turn"}}"#)).unwrap(), "Ala ma kota");
+    for why in ["max_tokens", "model_context_window_exceeded"] {
+        let e = answer(&format!(r#"{{{blocks},"stop_reason":"{why}"}}"#)).unwrap_err();
+        assert!(e.contains("urwała się"), "{why}: {e}");
+    }
+    let open = |why: &str| {
+        answer(&format!(r#"{{"choices":[{{"finish_reason":"{why}","message":{{"content":"delete a"}}}}]}}"#))
+    };
+    assert_eq!(open("stop").unwrap(), "delete a");
+    assert!(open("length").unwrap_err().contains("urwała się"));
+    assert!(open("content_filter").unwrap_err().contains("odmówił"));
+}
+#[test]
+fn only_a_real_openrouter_key_has_data() {
+    assert!(key_known(r#"{"data":{"label":"sk-or-v1-abc","limit":null}}"#));
+    for bad in [r#"{"error":{"message":"User not found.","code":401}}"#, "", "<html>", r#"{"data":[]}"#] {
+        assert!(!key_known(bad), "{bad}");
+    }
+}
+/// Czat nie może dostać narzędzi do plików, poleceń ani sieci.
+#[test]
+fn chat_programs_get_no_builtin_tools() {
+    for cli in [None, Some(Path::new("C:\\Moje programy\\pixtree-cli.exe"))] {
+        let a = claude_args("sonnet", cli);
+        let at = a.iter().position(|x| x == "--tools").unwrap();
+        assert!(a[at + 1].is_empty() && a.contains(&"--strict-mcp-config".into()), "{a:?}");
+        assert_eq!(a.iter().any(|x| x.contains("mcp__pixtree__tree")), cli.is_some());
+        assert!(!a.iter().any(|x| x.contains("propose_changes")));
+    }
+    assert!(GEMINI_NO_TOOLS.contains("toolName = \"*\"") && GEMINI_NO_TOOLS.contains("\"deny\""));
 }
 #[test]
 fn unknown_models_fail_before_any_call() {
@@ -82,6 +119,15 @@ fn programs_get_input_report_errors_and_are_stopped() {
     // program, który nie czyta wejścia i kończy się błędem: liczy się jego stderr, nie zamknięty potok
     let big = "x".repeat(300_000);
     assert_eq!(run::exec("cmd.exe", &a("echo nie zalogowano 1>&2 & exit 3"), &big).unwrap_err(), "nie zalogowano");
+    // skrypt .cmd (tak npm instaluje claude i gemini) w folderze ze spacją, z argumentami jak dla Claude
+    let d = std::env::temp_dir().join(format!("px agent {}", crate::new_id()));
+    std::fs::create_dir(&d).unwrap();
+    let f = d.join("ai.cmd");
+    std::fs::write(&f, "@echo off\r\necho [%~1][%~2][%~3]\r\nfindstr .\r\n").unwrap();
+    let r = run::exec(f.to_str().unwrap(), &["--tools".into(), String::new(), "dwa słowa".into()], "wejście\n");
+    std::fs::remove_dir_all(&d).unwrap();
+    let r = r.unwrap();
+    assert!(r.starts_with("[--tools][][dwa s") && r.ends_with("wejście"), "{r}");
     assert!(run::exec("C:\\nie-ma\\taki.exe", &[], "").unwrap_err().contains("taki.exe"));
     let t = std::time::Instant::now();
     let e = run::exec_for("cmd.exe", &a("ping -n 30 127.0.0.1"), "", 1).unwrap_err();

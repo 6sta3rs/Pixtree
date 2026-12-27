@@ -1,9 +1,11 @@
 //! Plan: format tekstowy, edycja, zależności i sprawdzanie.
+mod after;
 mod check;
 mod edit;
 mod graph;
 mod text;
 
+pub use after::follow;
 pub use check::{standing, vol_of};
 pub use edit::Index;
 pub use graph::{exists, graph};

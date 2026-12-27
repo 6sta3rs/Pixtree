@@ -89,14 +89,14 @@ pub(crate) fn table(a: &mut App, ui: &Ui, r: Rect) {
         }
         if y > b.top() - h {
             let o = a.plan.ops[i].clone();
-            let to = disk_of(&roots, &o.dst).map(|d| d as u8);
-            let from = disk_of(&roots, &o.src).map(|d| d as u8);
+            let to = disk_of(&roots, &a.trees, &o.dst).map(|d| d as u8);
+            let from = disk_of(&roots, &a.trees, &o.src).map(|d| d as u8);
             let col = panes::disk_color(a, to);
             let cy = y + h / 2.0;
             let re = ui.interact(
                 r4(l.left(), y, cx[2] - l.left() - 8.0, h).intersect(b),
                 ui.scope_id().with(("tr", i)),
-                Sense::click(),
+                Sense::CLICK,
             );
             if re.hovered() {
                 fill(&q, r4(l.left(), y, l.width() - 10.0, h), SOFT)
@@ -136,7 +136,7 @@ pub(crate) fn table(a: &mut App, ui: &Ui, r: Rect) {
         ic(&q, Ic::Folder, cx[0] + 6.0, cy, GREY, 1.0);
         t(&q, cx[0] + 22.0, cy, &tail(&short(src), ((cx[1] - cx[0] - 110.0) / (12.0 * CW)) as usize), DIM, 12.0);
         tr(&q, cx[1], cy, &fmt_size(*size), DIM, 12.0);
-        let from = disk_of(&roots, src).map(|d| d as u8);
+        let from = disk_of(&roots, &a.trees, src).map(|d| d as u8);
         for (j, &d) in dd.iter().enumerate() {
             if Some(d) == from {
                 continue;
@@ -224,6 +224,10 @@ pub(crate) fn table(a: &mut App, ui: &Ui, r: Rect) {
         let v = at.map(|i| a.s.rules[i].1.clone());
         let c = r4(x + 130.0, y - 11.0, e - x - 160.0, 22.0);
         let re = ui.interact(c, ui.scope_id().with(("rule", i)), Sense::click());
+        re.widget_info(|| {
+            let to = v.as_deref().unwrap_or(tr!("wybierz folder…", "choose folder…"));
+            egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{name}: {to}"))
+        });
         boxed(&p, c, if re.hovered() { SOFT } else { BG }, EDGE);
         tm(
             &p,
@@ -243,6 +247,8 @@ pub(crate) fn table(a: &mut App, ui: &Ui, r: Rect) {
         if let Some(k) = at {
             let z = r4(e - 24.0, y - 11.0, 24.0, 22.0);
             let re = ui.interact(z, ui.scope_id().with(("rx", i)), Sense::click());
+            let l = trf!("Usuń regułę: {name}", "Remove rule: {name}");
+            re.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &l));
             ic(&p, Ic::Cross, z.center().x, y, if re.hovered() { WH } else { DIM }, 1.0);
             if re.clicked() {
                 a.s.rules.remove(k);

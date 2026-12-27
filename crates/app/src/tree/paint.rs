@@ -1,6 +1,6 @@
 //! Rysowanie widocznych wierszy: tło, linie drzewa i komórki.
 use super::*;
-use super::{row_cells::*, row_plan::*, row_state::*};
+use super::{reader::describe, row_cells::*, row_plan::*, row_state::*};
 use crate::icons::Ic;
 use eframe::egui::{Color32, Painter, Rect, Ui};
 
@@ -62,6 +62,11 @@ pub(super) fn paint(
         }
         row_plan(a, &cx, &p, g, row, &st, cy, sel);
     }
+    let shown = v.rows.iter().enumerate().skip(from).take(n);
+    let rect = |i: usize| r4(r.left(), (body.top() + i as f32 * h - v.scroll).round(), r.width(), h);
+    let name = |row: &Row| if flat { short(&a.cx().path(row.key)) } else { a.cx().name(row.key) };
+    let current = a.focus == vid && a.menu.is_none();
+    describe(ui, body, vid, v, current, shown.map(|(i, row)| (row, rect(i))), name);
     (hover, drop, edit_at)
 }
 /// Linie łączące folder z zawartością i znak rozwinięcia.

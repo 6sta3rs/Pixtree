@@ -31,7 +31,12 @@ impl App {
         }
         let x = &mut self.disks[d as usize];
         match r {
-            Ok(t) => {
+            Ok(mut t) => {
+                let gone: Vec<_> = j.gone.iter().filter(|p| !px_plan::exists(p)).filter_map(|p| t.find(p)).collect();
+                for &i in gone.iter().filter(|i| **i != ROOT) {
+                    Arc::make_mut(&mut t).remove(i)
+                }
+                let fix = !gone.is_empty() && t.journal.0 == 0;
                 (x.stale, x.snap) = (false, true);
                 // rozwinięte foldery wracają po ścieżkach, bo numery węzłów są nowe
                 let old = self.trees[d as usize].take();
@@ -58,6 +63,9 @@ impl App {
                 v.open.insert((d, RKey::Real(ROOT)));
                 if first {
                     v.active = Some((d, RKey::Real(ROOT)))
+                }
+                if fix {
+                    self.save_scan(t)
                 }
                 // zapisany skan od razu dostaje zmiany z dziennika
                 if !new {

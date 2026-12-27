@@ -74,12 +74,15 @@ pub fn draw(a: &mut App, ui: &mut Ui) {
         (
             i.consume_key(egui::Modifiers::NONE, K::ArrowUp),
             i.consume_key(egui::Modifiers::NONE, K::ArrowDown),
-            !m.confirm && i.consume_key(egui::Modifiers::NONE, K::Enter),
+            // bez pozycji wybranej strzałką Enter należy do przycisku wybranego Tabem
+            !m.confirm && m.cur.is_some() && i.consume_key(egui::Modifiers::NONE, K::Enter),
             i.consume_key(egui::Modifiers::NONE, K::Escape),
             i.consume_key(egui::Modifiers::NONE, K::ArrowRight),
         )
     });
     if (up || down) && !acts.is_empty() {
+        // od teraz wybór prowadzą strzałki, a nie przycisk, którym otwarto menu
+        ctx.memory_mut(|m| m.stop_text_input());
         let at = m.cur.and_then(|c| acts.iter().position(|&x| x == c));
         m.cur = Some(
             acts[match at {

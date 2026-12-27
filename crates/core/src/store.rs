@@ -1,14 +1,24 @@
 //! Zapis ostatniego skanu, żeby okno i agenci nie musieli skanować od nowa.
 use crate::tree::*;
 use std::io::{self, BufReader, BufWriter, Read, Write};
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, Once, PoisonError};
 
-const MAGIC: &[u8; 8] = b"PXTREE04";
+const MAGIC: &[u8; 8] = b"PXTREE05";
+/// Bez numerów rekordów plików. Czytamy go dalej, ale odświeżyć się nie da: potrzebny jest pełny skan.
+const OLD: &[u8; 8] = b"PXTREE04";
+
+/// Plik -> kolejność drzewa zapisanego ostatnio przez ten proces. Blokada pozycji = jeden zapis naraz.
+type Slot = Arc<Mutex<(u64, u64)>>;
+static SAVED: Mutex<Vec<(PathBuf, Slot)>> = Mutex::new(vec![]);
 
 /// "C:\\" -> %APPDATA%\pixtree\skany\C.pxt ; folder -> nazwa z oczyszczonych znaków
 pub fn snapshot_path(root: &str) -> PathBuf {
     let d = crate::data_dir().join("skany");
     let _ = std::fs::create_dir_all(&d);
+    static CLEAN: Once = Once::new();
+    CLEAN.call_once(|| clean(&d, 60));
     let n: String = crate::norm(root)
         .to_uppercase()
         .chars()
@@ -16,6 +26,21 @@ pub fn snapshot_path(root: &str) -> PathBuf {
         .map(|c| if c.is_alphanumeric() { c } else { '_' })
         .collect();
     d.join(format!("{}.pxt", n.chars().take(120).collect::<String>()))
+}
+/// Usuwa pliki tymczasowe po zapisach przerwanych razem z programem ("C.1234.tmp").
+/// Trwający zapis jest bezpieczny: otwartego pliku nie da się usunąć, a tuż przed zmianą nazwy jest młodszy niż `secs`.
+fn clean(dir: &Path, secs: u64) {
+    let ours = |n: &str| {
+        n.strip_suffix(".tmp").and_then(|n| n.rsplit_once('.')).is_some_and(|(root, pid)| {
+            root.chars().all(|c| c.is_alphanumeric() || c == '_') && pid.parse::<u32>().is_ok()
+        })
+    };
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let old = || e.metadata().ok()?.modified().ok()?.elapsed().ok().filter(|a| a.as_secs() >= secs);
+        if e.file_name().to_str().is_some_and(ours) && old().is_some() {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
 }
 /// Zapisane skany, najnowszy pierwszy.
 pub fn snapshots() -> Vec<PathBuf> {
@@ -54,11 +79,34 @@ fn get(r: &mut impl Read) -> io::Result<String> {
 }
 
 impl Tree {
-    /// Usunięte po skanie pliki nie są zapisywane.
+    /// Usunięte po skanie pliki nie są zapisywane. Można wołać z wielu wątków: nowsze drzewo nigdy nie ustąpi starszemu,
+    /// a zapis starszego nic wtedy nie robi.
     pub fn save(&self, p: &Path) -> io::Result<()> {
-        let mut lap = std::time::Instant::now();
+        let slot = {
+            let mut all = SAVED.lock().unwrap_or_else(PoisonError::into_inner);
+            let i = all.iter().position(|x| x.0 == p).unwrap_or_else(|| {
+                all.push((p.into(), Slot::default()));
+                all.len() - 1
+            });
+            all[i].1.clone()
+        };
+        let mut last = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        if *last > self.order {
+            return Ok(());
+        }
         let tmp = p.with_extension(format!("{}.tmp", std::process::id()));
-        let mut w = BufWriter::with_capacity(1 << 20, std::fs::File::create(&tmp)?);
+        let r = self.write(&tmp).and_then(|_| std::fs::rename(&tmp, p));
+        match r {
+            Ok(()) => *last = self.order,
+            Err(_) => drop(std::fs::remove_file(&tmp)), // na pełnym dysku zająłby resztę miejsca
+        }
+        r
+    }
+    fn write(&self, tmp: &Path) -> io::Result<()> {
+        let mut lap = std::time::Instant::now();
+        // bez współdzielenia: sprzątanie w drugim procesie nie usunie pliku w trakcie pisania
+        let f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).share_mode(0).open(tmp)?;
+        let mut w = BufWriter::with_capacity(1 << 20, f);
         w.write_all(MAGIC)?;
         put(&mut w, self.root.as_bytes())?;
         w.write_all(&self.scanned_at.to_le_bytes())?;
@@ -83,13 +131,14 @@ impl Tree {
             }
             let (s, a) = if x.is_dir() { (0, 0) } else { (x.size, x.alloc) };
             let name = self.name(i).as_bytes();
-            let mut b = [0u8; 28];
+            let mut b = [0u8; 32];
             b[..2].copy_from_slice(&(name.len() as u16).to_le_bytes());
             b[2..4].copy_from_slice(&x.flags.to_le_bytes());
             b[4..8].copy_from_slice(&new[x.parent as usize].to_le_bytes());
             b[8..12].copy_from_slice(&x.mtime.to_le_bytes());
             b[12..20].copy_from_slice(&s.to_le_bytes());
-            b[20..].copy_from_slice(&a.to_le_bytes());
+            b[20..28].copy_from_slice(&a.to_le_bytes());
+            b[28..].copy_from_slice(&x.rec.to_le_bytes());
             if let Err(e) = w.write_all(&b).and_then(|_| w.write_all(name)) {
                 err = Some(e)
             }
@@ -112,14 +161,15 @@ impl Tree {
         crate::lap(&mut lap, "zapis: układanie i pisanie");
         w.into_inner().map_err(|e| e.into_error())?.sync_all()?;
         crate::lap(&mut lap, "zapis: sync");
-        std::fs::rename(&tmp, p)
+        Ok(())
     }
     pub fn load(p: &Path) -> io::Result<Tree> {
         let mut lap = std::time::Instant::now();
         let mut r = BufReader::with_capacity(1 << 20, std::fs::File::open(p)?);
         let mut m = [0; 8];
         r.read_exact(&mut m)?;
-        if &m != MAGIC {
+        let old = &m == OLD;
+        if &m != MAGIC && !old {
             return Err(io::ErrorKind::InvalidData.into());
         }
         let root = get(&mut r)?;
@@ -130,15 +180,16 @@ impl Tree {
         let denied = (0..u32r(&mut r)?).map(|_| get(&mut r)).collect::<io::Result<Vec<_>>>()?;
         let n = u32r(&mut r)? as usize;
         let mut b = Builder::new(n.min(20_000_000));
-        let (mut h, mut name) = ([0u8; 28], vec![]);
+        let (mut h, mut name) = ([0u8; 32], vec![]);
         for _ in 1..n {
-            r.read_exact(&mut h)?;
+            r.read_exact(&mut h[..if old { 28 } else { 32 }])?;
             name.resize(u16::from_le_bytes([h[0], h[1]]) as usize, 0);
             r.read_exact(&mut name)?;
             let s = std::str::from_utf8(&name).map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
             let u = |i: usize| u32::from_le_bytes(h[i..i + 4].try_into().unwrap());
             let q = |i: usize| u64::from_le_bytes(h[i..i + 8].try_into().unwrap());
-            b.push(u(4), s, q(12), q(20), u(8), u16::from_le_bytes([h[2], h[3]]));
+            let id = b.push(u(4), s, q(12), q(20), u(8), u16::from_le_bytes([h[2], h[3]]));
+            b.node_mut(id).rec = u(28);
         }
         crate::lap(&mut lap, "odczyt: węzły");
         let len = b.len() as u32;
@@ -152,40 +203,11 @@ impl Tree {
             return Err(io::ErrorKind::InvalidData.into());
         }
         let mut t = b.finish(&root);
-        (t.serial, t.journal, t.dirs) = (serial, journal, dirs);
+        (t.serial, t.journal, t.dirs) = (serial, if old { (0, 0) } else { journal }, dirs);
         (t.scanned_at, t.secs, t.fast, t.denied) = (at, secs, fast[0] != 0, denied);
         Ok(t)
     }
 }
 
 #[cfg(test)]
-mod t {
-    use super::*;
-    #[test]
-    fn round_trip() {
-        let mut b = Builder::new(4);
-        let a = b.push(ROOT, "Ąę", 0, 0, 5, DIR);
-        b.push(a, "x", 7, 8, 9, 0);
-        let g = b.push(a, "gone", 70, 80, 9, 0);
-        let mut t = b.finish("C:\\");
-        t.remove(g);
-        (t.journal, t.dirs) = ((9, -5), vec![(5, ROOT), (7, a), (8, g)]);
-        t.denied.push("C:\\z".into());
-        (t.scanned_at, t.serial) = (77, 0xAB);
-        let p = std::env::temp_dir().join(format!("pxt-{}.pxt", std::process::id()));
-        t.save(&p).unwrap();
-        let u = Tree::load(&p).unwrap();
-        assert_eq!(
-            (u.get(ROOT).size, u.get(ROOT).files, u.nodes.len(), u.scanned_at, &u.denied),
-            (7, 1, 3, 77, &t.denied)
-        );
-        assert_eq!(
-            (u.serial, u.journal, u.dirs.len(), u.dirs[1].0, u.path(u.dirs[1].1)),
-            (0xAB, (9, -5), 2, 7, "C:\\Ąę".into())
-        );
-        assert!(u.find("C:\\ąę\\x").is_some());
-        std::fs::write(&p, b"PXTREE04zepsute").unwrap();
-        assert!(Tree::load(&p).is_err());
-        std::fs::remove_file(p).unwrap();
-    }
-}
+mod tests;

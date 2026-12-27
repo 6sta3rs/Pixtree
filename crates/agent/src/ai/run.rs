@@ -33,13 +33,8 @@ fn slurp(mut r: impl Read + Send + 'static) -> std::thread::JoinHandle<String> {
 }
 /// Jak `exec`, ale program, który nie skończy w `secs` sekund, jest zabijany: inaczej czat czekałby bez końca.
 pub fn exec_for(exe: &str, args: &[String], input: &str, secs: u64) -> Result<String, String> {
-    let mut c = if exe.to_lowercase().ends_with(".cmd") {
-        let mut c = Command::new("cmd.exe");
-        c.arg("/C").arg(exe);
-        c
-    } else {
-        Command::new(exe)
-    };
+    // także .cmd z npm: Rust sam woła cmd.exe i cytuje ścieżkę ze spacją, a własne `cmd /C` gubiło cudzysłowy
+    let mut c = Command::new(exe);
     c.args(args).creation_flags(NO_WINDOW).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut ch = c.spawn().map_err(|e| trf!("Nie mogę uruchomić {exe}: {e}", "Cannot run {exe}: {e}"))?;
     // wejście i oba wyjścia w osobnych wątkach: pełny potok po żadnej stronie nie zatrzyma programu.

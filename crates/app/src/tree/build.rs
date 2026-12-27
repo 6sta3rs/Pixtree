@@ -52,6 +52,11 @@ pub(super) fn build_rows(a: &App, v: &mut View, vid: u8, roots: &[Key], after: b
             if v.asc {
                 v.rows.reverse()
             }
+            // Del nie może ruszyć czegoś, czego nie ma na płaskiej liście
+            let seen: std::collections::HashSet<Key> = v.rows.iter().map(|r| r.key).collect();
+            v.sel.retain(|k| seen.contains(k));
+            v.active = v.active.filter(|k| seen.contains(k));
+            v.anchor = v.anchor.filter(|k| seen.contains(k));
         }
     }
 }

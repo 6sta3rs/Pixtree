@@ -113,9 +113,11 @@ fn stop_and_pause() {
     when("bajty", move || e2.stop.store(true, Relaxed));
     let r = execute(&plan(vec![op(Move, &t.c("s"), &t.d("nad\\s")), op(Delete, &t.c("x"), "")]), H, &e);
     HOOK.with(|h| *h.borrow_mut() = None);
-    assert_eq!((r.done, r.failed.len()), (0, 0));
-    assert_eq!(*e.status.lock().unwrap(), [Status::Skipped, Status::Skipped]);
-    assert!(there(&t.c("s\\duży")) && there(&t.c("x")) && !there(&t.d("nad")));
+    // usuwanie idzie pierwsze, więc zatrzymanie kopiowania już go nie cofa
+    assert_eq!((r.done, r.failed.len()), (1, 0));
+    assert_eq!(*e.status.lock().unwrap(), [Status::Skipped, Status::Done]);
+    assert!(there(&t.c("s\\duży")) && !there(&t.c("x")) && !there(&t.d("nad")));
+    put(&t.c("x"), "x");
     let e = Exec::default();
     e.pause.store(true, Relaxed);
     std::thread::scope(|s| {
@@ -151,4 +153,58 @@ fn stop_and_pause() {
             fs::remove_dir_all(t.c("kopia")).unwrap()
         }
     }
+}
+/// Wycofana kopia: znika to, co skopiowaliśmy, a zostaje to, co ktoś w niej zapisał.
+#[test]
+fn withdrawn_copy_keeps_foreign_files() {
+    if !sys::drive_exists('D') {
+        return;
+    }
+    let t = tmp();
+    put(&t.c("s\\a"), "a");
+    let (d, f) = (t.d("s"), t.c("s\\a"));
+    let held = Arc::new(Mutex::new(None));
+    let h = held.clone();
+    when("kopia na miejscu", move || {
+        put(&format!("{d}\\obce"), "obce");
+        *h.lock().unwrap() = Some(fs::File::open(f).unwrap())
+    });
+    let (r, _) = go(vec![op(Move, &t.c("s"), &t.d("s"))]);
+    HOOK.with(|h| *h.borrow_mut() = None);
+    held.lock().unwrap().take();
+    assert!(fails(&r).contains("nowe albo zmienione pliki"), "{r:?}");
+    assert_eq!(get(&t.d("s.pixtree-part\\obce")), "obce");
+    assert!(there(&t.c("s\\a")) && !there(&t.d("s.pixtree-part\\a")) && !there(&t.d("s")));
+}
+#[test]
+fn long_names() {
+    let t = tmp();
+    let n = format!("{}ż", "ą".repeat(249));
+    for x in ["del", "mv"] {
+        put(&t.c(&format!("{x}\\{n}")), x)
+    }
+    delete_forever(&[t.c(&format!("del\\{n}"))], "Ty").ok();
+    let (r, _) = go(vec![op(Move, &t.c(&format!("mv\\{n}")), &t.d(&n))]);
+    assert!(r.done == 1 && get(&t.d(&n)) == "mv" && !there(&t.c(&format!("mv\\{n}"))), "{r:?}");
+}
+/// Reszta planu idzie za przeniesionym folderem, a nowy folder powstaje dokładnie tam, gdzie zapisano.
+#[test]
+fn rest_follows_moved_folder() {
+    let t = tmp();
+    for f in ["app\\cfg\\1", "nowa\\cfg\\1"] {
+        put(&t.c(f), f)
+    }
+    let p = plan(vec![
+        op(Rename, &t.c("app"), &t.c("app_old")),
+        op(Rename, &t.c("nowa"), &t.c("app")),
+        op(Move, &t.c("app\\cfg"), &t.d("cfg")),
+        op(NewDir, &t.c("nowa"), ""),
+    ]);
+    put(&t.d("cfg"), "zajęte");
+    let e = Exec::default();
+    let r = execute(&p, H, &e);
+    assert_eq!((r.done, r.failed.len()), (3, 1), "{:?}", r.failed);
+    assert!(there(&t.c("nowa")) && get(&t.c("app\\cfg\\1")) == "nowa\\cfg\\1");
+    let left = p.left(&e.status.lock().unwrap(), &e.went.lock().unwrap());
+    assert_eq!(left.ops, [op(Move, &t.c("app_old\\cfg"), &t.d("cfg"))]);
 }

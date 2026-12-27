@@ -71,6 +71,7 @@ impl App {
             );
         }
         toast(a, &ctx, r);
+        focus_ring(&ctx);
         if !ctx.input(|i| i.viewport().maximized.unwrap_or(false)) {
             edges(ui, r);
             if a.script.is_none() {

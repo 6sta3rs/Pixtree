@@ -9,9 +9,9 @@ mod text;
 mod validate;
 
 use crate::{
-    hist::in_bin,
     path::*,
     run::{self, HOOK},
+    undo::in_bin,
     *,
 };
 use px_core::{Builder, DIR};
@@ -91,6 +91,10 @@ fn plan(ops: Vec<Op>) -> Plan {
     Plan { ops, tasks: vec![] }
 }
 const H: Opts = Opts { hash: true, permanent: true };
+/// Czy wpis cofa przeniesienie, które zaczęło się w `from`.
+fn back(e: &Entry, from: &str) -> bool {
+    matches!(&e.undo, Undo::Steps(v) if v.iter().any(|s| matches!(s, Step::Back(_, f) if f == from)))
+}
 fn go(ops: Vec<Op>) -> (Report, Exec) {
     let e = Exec::default();
     let r = execute(&plan(ops), H, &e);

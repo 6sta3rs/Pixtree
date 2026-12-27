@@ -69,9 +69,22 @@ impl Library {
     }
     /// Plan na start programu. plan.filemap jest ważniejszy (po przerwanym wykonaniu ma już tylko resztę planu);
     /// gdy go brak albo jest uszkodzony, wraca kopia otwartego planu z listy.
-    pub fn startup(&self, main: &Path) -> Plan {
-        let copy = || Plan::load(&file(&self.current()?.id)).ok();
-        Plan::load(main).ok().or_else(copy).unwrap_or_default()
+    /// Uszkodzony plik zostaje obok jako `.bad`, bo następny zapis go nadpisze; drugi wynik to błąd do pokazania.
+    pub fn startup(&self, main: &Path) -> (Plan, Option<String>) {
+        let mut bad = None;
+        for p in std::iter::once(main.to_path_buf()).chain(self.current().map(|e| file(&e.id))) {
+            if !p.exists() {
+                continue;
+            }
+            match Plan::load(&p) {
+                Ok(x) => return (x, bad),
+                Err(e) => {
+                    let _ = std::fs::copy(&p, p.with_extension("filemap.bad"));
+                    bad.get_or_insert(e);
+                }
+            }
+        }
+        (Plan::default(), bad)
     }
     /// Czy plan.filemap i kopia otwartego planu na liście mają to samo co `plan`.
     pub fn in_sync(&self, plan: &Plan, main: &Path) -> bool {

@@ -108,6 +108,7 @@ pub(super) fn section(a: &mut App, ui: &Ui, p: &Painter, x: f32, e: f32, mut y: 
     tb(p, x, y, tr!("Model w czacie", "Chat model"), WH, 15.0);
     let mb = r4(x, y + 18.0, 420.0, 28.0);
     let re = ui.interact(mb, ui.scope_id().with("aim"), Sense::click());
+    re.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, tr!("Model w czacie", "Chat model")));
     boxed(p, mb, BG, if re.hovered() { WH } else { EDGE2 });
     if let Some(m) = a.chat_model() {
         logo(p, m.logo, mb.left() + 5.0, mb.top() + 4.0, 20.0);
@@ -145,7 +146,9 @@ fn key_dialog(a: &mut App, ui: &Ui) {
         ui.ctx(),
         |ui| {
             ui.allocate_space(full.size());
-            ui.interact(full, ui.scope_id().with("dim"), Sense::click());
+            // Tab i mysz nie wychodzą poza okno, Esc obsługuje `window::keys`
+            ui.ctx().memory_mut(|m| m.set_modal_layer(ui.layer_id()));
+            ui.interact(full, ui.scope_id().with("dim"), Sense::CLICK);
             let p = ui.painter().clone();
             p.rect_filled(full, 0.0, Color32::from_black_alpha(140));
             p.rect(r, 4.0, CARD, egui::Stroke::new(1.0, WH), egui::StrokeKind::Inside);
@@ -169,7 +172,8 @@ fn key_dialog(a: &mut App, ui: &Ui) {
                     .margin(Margin::ZERO)
                     .font(egui::FontId::monospace(12.0))
                     .text_color(WH),
-            );
+            )
+            .accessible_name(tr!("Klucz API", "API key"));
             ic(&p, Ic::Lock, r.left() + 22.0, r.top() + 172.0, DIM, 1.0);
             t(
                 &p,
@@ -195,9 +199,7 @@ fn key_dialog(a: &mut App, ui: &Ui) {
             {
                 cmd = Some(AiCmd::KeyTest)
             }
-            if button(ui, r4(r.right() - 236.0, by, 100.0, 30.0), tr!("Anuluj", "Cancel"), None, St::Plain)
-                || ui.input(|i| i.key_pressed(egui::Key::Escape))
-            {
+            if button(ui, r4(r.right() - 236.0, by, 100.0, 30.0), tr!("Anuluj", "Cancel"), None, St::Plain) {
                 cmd = Some(AiCmd::KeyClose)
             }
             if button(ui, r4(r.right() - 128.0, by, 112.0, 30.0), tr!("Zapisz", "Save"), Some(Ic::Check), St::Primary)

@@ -40,7 +40,7 @@ pub(super) fn tab(a: &mut App, ui: &Ui, p: &Painter, x: f32, e: f32, mut y: f32)
     }
     for f in a.s.folders.clone() {
         t(p, x + 24.0, y, &f, TX, 12.0);
-        if cross(ui, x + 6.0, y, &f) {
+        if cross(ui, x + 6.0, y, &f, &trf!("Usuń z listy: {f}", "Remove from list: {f}")) {
             a.s.folders.retain(|q| *q != f)
         }
         y += 22.0

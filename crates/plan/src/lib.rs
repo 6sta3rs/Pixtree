@@ -7,6 +7,7 @@ mod run;
 mod sys;
 #[cfg(test)]
 mod tests;
+mod undo;
 mod verbs;
 
 use serde::{Deserialize, Serialize};
@@ -15,11 +16,12 @@ use std::sync::{
     Mutex,
 };
 
-pub use hist::{history, undo};
+pub use hist::history;
 pub use path::{protected, set_protected};
-pub use plan::Index;
+pub use plan::{exists, follow, Index};
 pub use run::{delete_forever, execute, recycle};
-pub use verbs::{open, open_terminal, properties, show_in_explorer};
+pub use undo::undo;
+pub use verbs::{open, open_recycle_bin, open_terminal, properties, show_in_explorer};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Kind {
@@ -94,6 +96,8 @@ pub struct Exec {
     /// trwające kopiowanie jest przerywane i sprzątane
     pub stop: AtomicBool,
     pub current: Mutex<String>,
+    /// wykonane przeniesienia po kolei: (operacja, skąd, dokąd); wpis pojawia się przed `Status::Done`
+    pub went: Mutex<Vec<(usize, String, String)>>,
     pub status: Mutex<Vec<Status>>,
     /// (godzina HH:MM:SS, tekst, czy błąd)
     pub log: Mutex<Vec<(String, String, bool)>>,
@@ -132,8 +136,17 @@ pub enum Undo {
     Nothing,
     Impossible,
     Undone,
-    /// (gdzie jest teraz, skąd przyszło), w kolejności wykonania
+    /// kroki w kolejności wykonania; cofane od ostatniego
+    Steps(Vec<Step>),
+    /// starsze wpisy: (gdzie jest teraz, skąd przyszło), w kolejności wykonania
     MoveBack(Vec<(String, String)>),
-    /// oryginalne ścieżki w Koszu
+    /// starsze wpisy: oryginalne ścieżki w Koszu
     Restore(Vec<String>),
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Step {
+    /// (gdzie jest teraz, skąd przyszło)
+    Back(String, String),
+    /// (oryginalna ścieżka, początek i koniec usuwania w sekundach od 1970)
+    Bin(String, u64, u64),
 }

@@ -1,6 +1,6 @@
 //! Składanie drzewa z rekordów w dowolnej kolejności.
 use super::{merge, Rec, META, NONE, REF, ROOT_REC};
-use crate::{flags, name_hash, rank, Progress};
+use crate::{flags, name_hash, rank, Progress, REC_MAX};
 use px_core::{Builder, Id, Tree, DIR, ROOT};
 use std::{collections::HashMap, sync::atomic::Ordering::Relaxed};
 
@@ -73,7 +73,10 @@ impl Acc {
         for (p, _, name) in &r.names {
             let parent = if no < 16 { META } else { (p & REF).min(NONE as u64) as u32 };
             // skrót nazwy folderu czeka w `size` na liczenie rang, potem jest zerowany
-            self.b.push(parent, name, if r.dir { name_hash(name) } else { size }, alloc, r.mtime, f);
+            let id = self.b.push(parent, name, if r.dir { name_hash(name) } else { size }, alloc, r.mtime, f);
+            if !r.dir && no < REC_MAX {
+                self.b.node_mut(id).rec = no as u32
+            }
             self.pseq.push((p >> 48) as u16);
             (size, alloc) = (0, 0);
         }

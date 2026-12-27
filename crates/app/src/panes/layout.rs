@@ -106,9 +106,11 @@ impl Lay {
             Rect::from_min_max(pos2(r.left(), x.bottom()), pos2(r.right(), y.top()))
         };
         let grab = line.expand2(if *row { vec2(3.0, 0.0) } else { vec2(0.0, 3.0) });
-        let re = ui
-            .interact(grab, ui.scope_id().with(("lay", path)), Sense::drag())
-            .on_hover_and_drag_cursor(if *row { CursorIcon::ResizeHorizontal } else { CursorIcon::ResizeVertical });
+        let re = ui.interact(grab, ui.scope_id().with(("lay", path)), Sense::DRAG).on_hover_and_drag_cursor(if *row {
+            CursorIcon::ResizeHorizontal
+        } else {
+            CursorIcon::ResizeVertical
+        });
         fill(ui.painter(), line, if re.hovered() || re.dragged() { DIM } else { EDGE });
         if let (true, Some(p)) = (re.dragged(), re.interact_pointer_pos()) {
             *f = (if *row { (p.x - r.left()) / r.width() } else { (p.y - r.top()) / r.height() }).clamp(0.12, 0.88)

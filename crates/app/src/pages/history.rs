@@ -75,11 +75,14 @@ pub(crate) fn history(a: &mut App, ui: &Ui, r: Rect) {
         );
         tr(&p, c[3], cy, &if e.freed > 0 { fmt_size(e.freed) } else { "–".into() }, TX, 12.0);
         match &e.undo {
-            px_plan::Undo::MoveBack(_) | px_plan::Undo::Restore(_) => {
+            px_plan::Undo::Steps(_) | px_plan::Undo::MoveBack(_) | px_plan::Undo::Restore(_) => {
                 if button(
                     ui,
                     r4(c[4], y + 5.0, 106.0, 24.0),
-                    if matches!(e.undo, px_plan::Undo::Restore(_)) {
+                    if match &e.undo {
+                        px_plan::Undo::Steps(v) => v.iter().all(|s| matches!(s, px_plan::Step::Bin(..))),
+                        u => matches!(u, px_plan::Undo::Restore(_)),
+                    } {
                         tr!("Przywróć", "Restore")
                     } else {
                         tr!("Cofnij", "Undo")

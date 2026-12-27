@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 pub fn draw(a: &mut App, ui: &Ui, r: Rect, d: u8) {
     let p = ui.painter().with_clip_rect(r);
-    let Some(tr) = a.trees[d as usize].clone() else {
+    let Some(tr) = a.trees.get(d as usize).cloned().flatten() else {
         t(&p, r.left() + 16.0, r.top() + 24.0, tr!("Brak skanu tego dysku.", "This drive has no scan."), DIM, 12.0);
         return;
     };
@@ -106,7 +106,7 @@ pub fn draw(a: &mut App, ui: &Ui, r: Rect, d: u8) {
         }
     }
     // ---- mysz ----
-    let re = ui.interact(r, ui.scope_id().with(("map", d)), Sense::click_and_drag());
+    let re = ui.interact(r, ui.scope_id().with(("map", d)), Sense::CLICK | Sense::DRAG);
     let ctx = ui.ctx().clone();
     let free = |q: Pos2| {
         ctx.layer_id_at(q).is_none_or(|l| l.order == egui::Order::Background || l.order == egui::Order::Tooltip)
@@ -221,26 +221,14 @@ pub fn draw(a: &mut App, ui: &Ui, r: Rect, d: u8) {
     }
     let hov = ctx.pointer_hover_pos().filter(|q| r.contains(*q) && free(*q) && a.menu.is_none() && m.lasso.is_none());
     let tile = hov.and_then(at);
-    // kółko: przybliż do folderu pod kursorem, oddal do rodzica
-    if hov.is_some() {
-        let dy = ctx.input(|i| {
-            i.events
-                .iter()
-                .filter_map(|e| if let egui::Event::MouseWheel { delta, .. } = e { Some(delta.y) } else { None })
-                .sum::<f32>()
-        });
-        if dy < 0.0 && m.root != ROOT {
-            m.root = tr.get(m.root).parent
-        }
-        if dy > 0.0 {
-            if let Some(x) = tile {
-                let mut i = x.id;
-                while i != ROOT && tr.get(i).parent != m.root {
-                    i = tr.get(i).parent
-                }
-                if i != m.root && tr.get(i).is_dir() {
-                    m.root = i
-                }
+    // kółko: przybliż do folderu, w który celuje kursor, oddal do rodzica
+    if let Some(q) = hov {
+        let n = ctx.input(|i| i.events.iter().filter_map(notches).sum::<f32>());
+        m.wheel(&tr, tile.map(|x| x.id), q, n);
+        // po przybliżeniu pod kursorem leży już co innego: ramka pokazuje, dokąd wejdzie następny krok
+        if let Some(i) = m.next(&tr, q) {
+            for x in tiles.iter().filter(|x| !x.rest && x.id == i) {
+                p.rect_stroke(rect(x), 0.0, Stroke::new(2.0, HIT), StrokeKind::Inside);
             }
         }
     }

@@ -1,4 +1,4 @@
-use crate::{scan, stopped, Mode, Progress};
+use crate::{scan, stopped, sys, Mode, Progress};
 use px_core::{tr, DIR, LINK, ROOT};
 use std::sync::atomic::Ordering::Relaxed;
 use std::{fs, os::windows::fs::OpenOptionsExt, path::PathBuf, process::Command};
@@ -67,4 +67,36 @@ fn real_folder() {
     assert!(scan(root, Mode::Fast, &p).is_err());
     p.cancel.store(true, Relaxed);
     assert_eq!(scan(root, Mode::Normal, &p).err().unwrap(), stopped());
+}
+
+#[test]
+fn folder_gone_during_scan_is_an_error() {
+    let dir = std::env::temp_dir().join(format!("pixtree-znika-{}", std::process::id()));
+    let root = dir.join("root");
+    // skan stoi na zajętym `current` już po przeczytaniu plików, a przed złożeniem drzewa
+    let scan_while = |change: &dyn Fn() -> std::io::Result<()>| {
+        fs::create_dir_all(root.join("a")).unwrap();
+        fs::write(root.join("a/f"), "x").unwrap();
+        let p = Progress::default();
+        std::thread::scope(|s| {
+            let hold = p.current.lock().unwrap();
+            let h = s.spawn(|| scan(root.to_str().unwrap(), Mode::Normal, &p));
+            // wątek skanu zamyka folder chwilę po policzeniu plików, do tego czasu Windows odmawia zmiany
+            let ok = (0..400).any(|_| {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                p.files.load(Relaxed) > 0 && change().is_ok()
+            });
+            drop(hold);
+            assert!(ok);
+            h.join().unwrap()
+        })
+    };
+    // zwykłe usunięcie w środku nie jest błędem
+    assert!(scan_while(&|| fs::remove_dir_all(root.join("a"))).is_ok());
+    assert!(scan_while(&|| fs::rename(&root, dir.join("przeniesiony"))).is_err());
+    let ntfs = sys::probe(&sys::volume_of(dir.to_str().unwrap())).unwrap().fs == "NTFS";
+    let swapped = scan_while(&|| fs::rename(&root, dir.join("drugi")).and_then(|_| fs::create_dir(&root)));
+    assert!(swapped.is_err() || !ntfs);
+    assert!(sys::open_dir(root.to_str().unwrap()).is_some_and(|h| sys::mounted(&h)) || !ntfs);
+    fs::remove_dir_all(&dir).unwrap();
 }

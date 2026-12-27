@@ -23,10 +23,16 @@ fn set_language() {
     lang::set(choice.and_then(|n| n.try_into().ok()).unwrap_or(lang::SYSTEM));
 }
 
+/// Samo słowo `help` albo `pomoc` to polecenie tylko na początku: dalej może być szukaną nazwą.
+fn wants_help(v: &[String]) -> bool {
+    v.first().is_none_or(|a| matches!(a.as_str(), "pomoc" | "help"))
+        || v.iter().any(|a| matches!(a.as_str(), "--help" | "-h" | "/?"))
+}
+
 fn main() {
     set_language();
     let mut v: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
-    if v.is_empty() || v.iter().any(|a| matches!(a.as_str(), "--help" | "-h" | "/?" | "pomoc" | "help")) {
+    if wants_help(&v) {
         out!("{}", help::help());
         std::process::exit(if v.is_empty() { 2 } else { 0 });
     }

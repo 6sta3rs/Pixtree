@@ -85,8 +85,20 @@ impl Settings {
     fn path() -> std::path::PathBuf {
         px_core::data_dir().join("okno.json")
     }
-    pub fn load() -> Self {
-        std::fs::read(Self::path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    /// Ustawienia i błąd, gdy plik jest, ale nie da się go wczytać; jego kopia zostaje obok jako `.bad`.
+    pub fn load() -> (Self, Option<String>) {
+        let r = match std::fs::read(Self::path()) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Default::default(),
+            Err(e) => Err(e.to_string()),
+            Ok(b) => serde_json::from_slice(&b).map_err(|e| e.to_string()),
+        };
+        match r {
+            Ok(s) => (s, None),
+            Err(e) => {
+                let _ = std::fs::copy(Self::path(), Self::path().with_extension("json.bad"));
+                (Self::default(), Some(e))
+            }
+        }
     }
     pub fn save(&self) {
         let t = Self::path().with_extension("tmp");

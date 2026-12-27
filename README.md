@@ -33,9 +33,9 @@ Skan jest zapisywany w `%APPDATA%\pixtree`, więc przy następnym uruchomieniu d
 Szerokość kolumn zmienisz, przeciągając kreskę w nagłówku listy. Każdy dysk ma własne szerokości. Dwuklik na kresce przywraca domyślną.
 
 ## Aktualizacje
-Program przy starcie sprawdza, czy na GitHubie jest nowsza wersja. Instaluje ją dopiero po kliknięciu: Narzędzia, potem Sprawdź aktualizacje. Repozytorium jest prywatne, więc program korzysta z logowania Gita na tym komputerze.
+Program przy starcie sprawdza, czy na GitHubie jest nowsza wersja. Instaluje ją dopiero po kliknięciu: Narzędzia, potem Sprawdź aktualizacje. Nie trzeba się nigdzie logować.
 
-Nowa wersja powstaje sama po `git push` na `main` (`.github/workflows/release.yml`). Numer to liczba commitów.
+Nowa wersja powstaje sama po `git push` na `main`, jeśli przejdą wszystkie testy (`.github/workflows/release.yml`). Numer to liczba commitów.
 
 ## Klawisze
 

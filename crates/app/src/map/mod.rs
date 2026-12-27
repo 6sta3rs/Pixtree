@@ -1,9 +1,12 @@
 //! Treemapa: kafelki, powiększanie, zaznaczanie (także ramką), menu i dymek.
 mod head;
 mod view;
+mod zoom;
 
 pub use head::head;
 pub use view::draw;
+
+use zoom::{notches, Aim};
 
 use crate::panes;
 use crate::{model::*, state::*, widgets::*};
@@ -24,6 +27,9 @@ pub struct MapState {
     pub hold: bool,
     /// początek ramki zaznaczania
     lasso: Option<Pos2>,
+    aim: Option<Aim>,
+    /// niepełny ząbek kółka (touchpad wysyła ułamki)
+    turn: f32,
 }
 pub(crate) const HEADBG: Color32 = Color32::from_rgb(0x24, 0x24, 0x24);
 pub(crate) fn quad(m: &mut Mesh, r: Rect, c: Color32) {

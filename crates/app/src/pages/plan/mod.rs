@@ -22,7 +22,7 @@ pub(crate) fn op_color(a: &App, o: &Op) -> Color32 {
         Kind::Delete => RM,
         Kind::Rename => RN,
         Kind::NewDir => AD,
-        _ => panes::disk_color(a, disk_of(&a.roots(), &o.dst).map(|d| d as u8)),
+        _ => panes::disk_color(a, disk_of(&a.roots(), &a.trees, &o.dst).map(|d| d as u8)),
     }
 }
 pub(crate) fn op_rows(
@@ -51,6 +51,9 @@ pub(crate) fn op_rows(
         let y = b.top() + 2.0 + i as f32 * 19.0 - s;
         let rr = r4(x, y, w0 - 10.0, 19.0);
         let re = ui.interact(rr.intersect(b), ui.scope_id().with((name, i)), Sense::click());
+        re.widget_info(|| {
+            eframe::egui::WidgetInfo::labeled(eframe::egui::Role::Button, true, format!("{}: {st}", o.src))
+        });
         if re.hovered() {
             fill(&p, rr, SOFT)
         }

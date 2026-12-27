@@ -52,7 +52,8 @@ pub(crate) fn structure(a: &mut App, ui: &Ui, r: Rect) {
     let body = cut(r, 34.0);
     let m = (body.left() + body.width() * 0.4).round();
     let src = a.shown().first().copied().unwrap_or(0);
-    if a.trees[src as usize].is_none() {
+    // lista dysków może być jeszcze pusta
+    if a.trees.get(src as usize).is_none_or(|t| t.is_none()) {
         t(
             &p,
             body.left() + 34.0,

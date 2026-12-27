@@ -51,7 +51,7 @@ impl Overlay {
             if op.kind == Kind::NewDir {
                 continue;
             }
-            if let Some(d) = disk_of(roots, &op.src) {
+            if let Some(d) = disk_of(roots, trees, &op.src) {
                 if let Some(id) = trees[d].as_ref().and_then(|t| t.find(&op.src)).filter(|&id| id != ROOT) {
                     o.mark.insert((d as u8, id), i);
                 }
@@ -92,12 +92,13 @@ impl Overlay {
         for (i, op) in plan.ops.iter().enumerate() {
             let (path, src) = match op.kind {
                 Kind::NewDir => (&op.src, None),
-                Kind::Move | Kind::Copy => {
-                    (&op.dst, disk_of(roots, &op.src).and_then(|d| Some((d as u8, trees[d].as_ref()?.find(&op.src)?))))
-                }
+                Kind::Move | Kind::Copy => (
+                    &op.dst,
+                    disk_of(roots, trees, &op.src).and_then(|d| Some((d as u8, trees[d].as_ref()?.find(&op.src)?))),
+                ),
                 _ => continue,
             };
-            let Some(d) = disk_of(roots, path) else { continue };
+            let Some(d) = disk_of(roots, trees, path) else { continue };
             if op.kind != Kind::NewDir {
                 o.dst.insert(i, d as u8);
                 if !o.targets.contains(&(d as u8)) {

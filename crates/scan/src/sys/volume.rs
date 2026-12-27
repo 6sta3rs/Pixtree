@@ -67,9 +67,17 @@ pub fn full_path(p: &str) -> Result<String, String> {
     Ok(if s.ends_with(':') { format!("{}\\", s.to_uppercase()) } else { s.into() })
 }
 
+/// Folder otwarty bez żadnych praw: nikomu nie przeszkadza i nie wymaga dostępu do środka.
+pub fn open_dir(path: &str) -> Option<Handle> {
+    open(path, 0, FILE_FLAG_BACKUP_SEMANTICS)
+}
+/// Czy wolumin, na którym otwarto `h`, jest nadal zamontowany. System plików bez tej funkcji daje zawsze false.
+pub fn mounted(h: &Handle) -> bool {
+    ioctl(h, 0x90028, &[], &mut []).is_some() // FSCTL_IS_VOLUME_MOUNTED
+}
 /// Numer rekordu NTFS folderu.
 pub fn record(path: &str) -> Option<u32> {
-    let h = open(path, 0, FILE_FLAG_BACKUP_SEMANTICS)?;
+    let h = open_dir(path)?;
     let mut i: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
     (unsafe { GetFileInformationByHandle(h.0, &mut i) } != 0 && i.nFileIndexHigh & 0xFFFF == 0)
         .then_some(i.nFileIndexLow)

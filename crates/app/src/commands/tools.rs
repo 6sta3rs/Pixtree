@@ -51,7 +51,7 @@ impl App {
     }
     pub(crate) fn scan_duplicates(&mut self) {
         let d = self.cur();
-        let Some(t) = self.trees[d as usize].clone() else { return };
+        let Some(t) = self.trees.get(d as usize).cloned().flatten() else { return };
         let p = Arc::new(DupProgress::default());
         (self.dupjob, self.dups) = (Some((d, p.clone())), None);
         self.dupsel.clear();

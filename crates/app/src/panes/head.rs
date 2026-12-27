@@ -13,7 +13,7 @@ pub(crate) fn pane_head(a: &mut App, ui: &Ui, r: Rect, d: u8, whole: Rect) {
     fill(&p, r4(r.left(), r.top(), r.width(), 2.0), if foc { WH } else { LN });
     line(&p, r.left(), r.bottom() - 1.0, r.width());
     let cy = r.center().y + 1.0;
-    let re = ui.interact(r, ui.scope_id().with(("ph", d)), Sense::click_and_drag());
+    let re = ui.interact(r, ui.scope_id().with(("ph", d)), Sense::CLICK | Sense::DRAG);
     if re.hovered() {
         ui.ctx().set_cursor_icon(CursorIcon::Grab)
     }

@@ -1,5 +1,5 @@
 //! Drzewo po wykonaniu planu: bez usuniętych, z dołożonymi folderami i poddrzewami.
-use super::{Builder, Id, Tree, DIR, GONE, ROOT};
+use super::{tick, Builder, Id, Tree, DIR, GONE, ROOT};
 
 impl Tree {
     /// Nowe drzewo bez usuniętych węzłów, z dołożonymi folderami `dirs` i poddrzewami `add` (cel, skąd, węzeł).
@@ -50,7 +50,7 @@ impl Tree {
             .map(|&(r, i)| (r, map[i as usize]))
             .filter(|x| x.1 != ROOT || x.0 == self.root_rec())
             .collect();
-        (t.journal, t.serial) = (self.journal, self.serial);
+        (t.journal, t.serial, t.order) = (self.journal, self.serial, (self.order.0, tick()));
         (t.denied, t.secs, t.fast, t.scanned_at) = (self.denied.clone(), self.secs, self.fast, self.scanned_at);
         t
     }
@@ -71,6 +71,7 @@ fn copy(b: &mut Builder, t: &Tree, from: Id, to: Id) {
             let d = x.is_dir();
             let id = b.push(n, t.name(k), if d { 0 } else { x.size }, if d { 0 } else { x.alloc }, x.mtime, x.flags);
             if first {
+                b.node_mut(id).rec = x.rec; // drzewo z innego dysku ma inne numery
                 b.map[k as usize] = id
             }
             if d {

@@ -12,7 +12,8 @@ impl App {
         (self.s.map_open, self.map_full, self.page) = (true, !self.map_full || !self.s.map_open, Page::Tree)
     }
     pub(crate) fn zoom_map(&mut self, d: u8, i: Id) {
-        if self.trees[d as usize].is_none() {
+        let Some(x) = self.trees.get(d as usize) else { return };
+        if x.is_none() {
             self.need(d);
             return self.note(tr!("Najpierw przeskanuj ten dysk", "Scan this drive first"), "", true);
         }
@@ -30,7 +31,7 @@ impl App {
     }
     pub(crate) fn map_up(&mut self) {
         let d = self.cur() as usize;
-        if let Some(t) = &self.trees[d] {
+        if let Some(Some(t)) = self.trees.get(d) {
             let r = self.disks[d].map.root;
             self.disks[d].map.root = t.get(r).parent
         }

@@ -63,6 +63,7 @@ pub(crate) fn plans_popup(a: &mut App, ui: &Ui, btn: Rect) {
                 let c = r4(r.left() + 8.0, y, PW - 16.0, CH);
                 let re = ui.interact(c, ui.scope_id().with(("plan", &e.id)), Sense::click());
                 let on = a.lib.active.as_deref() == Some(e.id.as_str());
+                re.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, &e.name));
                 let col = FLAGS[e.color as usize % 8];
                 boxed(&p, c, if on || re.hovered() { SELB } else { CARD }, if on { WH } else { LN });
                 fill(&p, r4(c.left(), c.top(), 3.0, CH), col);
@@ -107,6 +108,10 @@ pub(crate) fn plans_popup(a: &mut App, ui: &Ui, btn: Rect) {
                     for (i, fc) in FLAGS.iter().enumerate() {
                         let s = r4(c.left() + 10.0 + i as f32 * 24.0, y, 18.0, 18.0);
                         let h = ui.interact(s, ui.scope_id().with(("fc", i)), Sense::click());
+                        h.widget_info(|| {
+                            let l = trf!("Kolor {}", "Color {}", i + 1);
+                            egui::WidgetInfo::selected(egui::Role::RadioButton, true, i as u8 == e.color, l)
+                        });
                         p.rect(
                             s,
                             3.0,

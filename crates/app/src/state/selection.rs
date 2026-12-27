@@ -129,6 +129,12 @@ impl App {
         }
         false
     }
+    /// Po każdej zmianie listy chronionych: zapamiętane powody i trafienia szukania są już nieaktualne.
+    pub(crate) fn protect_changed(&mut self) {
+        px_plan::set_protected(self.s.protect.clone());
+        self.cache.borrow_mut().prot.clear();
+        self.search_again()
+    }
     pub fn prot(&self, k: Key) -> Option<String> {
         let (d, i) = self.cx().real(k)?;
         if i == ROOT {

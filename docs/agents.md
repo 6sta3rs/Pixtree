@@ -46,15 +46,15 @@ Uruchom agenta ponownie. Potem zapytaj na przykład: „Co zajmuje najwięcej mi
 
 Skan dużego dysku może trwać dłużej niż limit czasu agenta. Wtedy `scan` po 45 s odpowiada `running`, a skan idzie dalej. Następne wywołanie odbiera wynik.
 
-`propose_changes` odrzuca całą listę, jeśli choć jedna pozycja ma błąd: plik nie istnieje, ścieżka jest chroniona (system, programy, cały dysk, pliki pixtree) albo cel jest już zajęty.
+`propose_changes` odrzuca całą listę, jeśli choć jedna pozycja ma błąd: plik nie istnieje, ścieżka jest chroniona (system, programy, cały dysk, pliki pixtree, foldery z „Chroń przed usunięciem”) albo cel jest już zajęty.
 
 ## Dostęp
 
 W ustawieniach okna wybierasz: szukanie i plan, samo szukanie albo brak dostępu. Możesz też wstrzymać wszystkich agentów lub zablokować jednego. Zmiana działa od razu. Agent sam podaje swoją nazwę, więc blokada nazwy nie zatrzyma programu, który przedstawi się inaczej. Do tego służy brak dostępu.
 
-Te ustawienia dotyczą tylko pixtree. Agent, który ma własny terminal, może zmieniać pliki z jego pomocą.
+Te ustawienia i dziennik dotyczą tylko połączenia przez MCP. `pixtree-cli` nie odróżnia Ciebie od agenta, więc działa zawsze i niczego nie zapisuje w dzienniku. Agent, który ma własny terminal, może go uruchomić, a także zmieniać pliki bez pixtree.
 
-Agent widzi nazwy i rozmiary plików, ale nie ich zawartość. Wszystko, o co pytał, jest w dzienniku.
+Agent widzi nazwy i rozmiary plików, ale nie ich zawartość. Wszystko, o co pytał przez MCP, jest w dzienniku.
 
 ## Format planu
 
@@ -87,4 +87,4 @@ Kody wyjścia: 0 dobrze, 1 błąd albo plan z błędami, 2 złe polecenie.
 
 ## Pliki
 
-W `%APPDATA%\pixtree`: `config.json` (dostęp), `propozycje\` (czekające), `propozycje\zamkniete\` (decyzje), `dziennik.jsonl` (co robili agenci), `skany\` (zapisane skany). Uszkodzony `config.json` wyłącza dostęp agentom.
+W `%APPDATA%\pixtree`: `config.json` (dostęp), `propozycje\` (czekające), `propozycje\zamkniete\` (decyzje), `dziennik.jsonl` (co robili agenci przez MCP), `skany\` (zapisane skany). Uszkodzony `config.json` wyłącza dostęp agentom.

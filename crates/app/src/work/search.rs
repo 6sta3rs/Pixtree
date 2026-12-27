@@ -1,8 +1,15 @@
 //! Szukanie po nazwie w pokazanych dyskach.
 use crate::{model::*, state::*, work::*};
 use px_core::ROOT;
+use std::time::Instant;
 
 impl App {
+    /// Doszedł albo zniknął pokazany dysk, albo zmieniła się ochrona: trafienia trzeba policzyć od nowa.
+    pub(crate) fn search_again(&mut self) {
+        if !self.query.is_empty() {
+            self.qwhen = Some(Instant::now())
+        }
+    }
     pub(crate) fn run_search(&mut self) {
         self.qseq += 1;
         let q = self.query.trim().to_string();

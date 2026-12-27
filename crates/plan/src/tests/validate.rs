@@ -77,3 +77,10 @@ fn validate_space_git_and_slow_disk() {
         "{v:?}"
     );
 }
+#[test]
+fn unreadable_paths_are_caught() {
+    let mut p = plan(vec![op(Move, "C:\\a", "D:\\a"), op(Delete, "C:\\b", "")]);
+    assert_eq!(p.check_paths(), Ok(()));
+    p.ops[0].dst = "D:\\aux".into();
+    assert!(p.check_paths().is_err() && Plan::parse(&p.to_text(), Path::new("C:\\")).is_err());
+}

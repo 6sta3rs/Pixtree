@@ -1,5 +1,5 @@
 //! Składanie drzewa z węzłów.
-use super::{Id, Node, Tree, DIR, ROOT};
+use super::{tick, Id, Node, Tree, DIR, ROOT};
 
 #[derive(Default)]
 /// Składanie drzewa w dowolnej kolejności (rodzic może przyjść po dziecku), na końcu `finish`.
@@ -122,6 +122,7 @@ impl Builder {
             journal: (0, 0),
             serial: 0,
             dirs: vec![],
+            order: (tick(), 0),
         };
         for i in 0..n as Id {
             t.sort_kids(i)

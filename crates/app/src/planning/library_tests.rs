@@ -112,16 +112,25 @@ fn open_plan_and_its_copy_stay_in_sync() {
     // przerwane wykonanie zostawia w plan.filemap resztę planu: ona jest ważniejsza niż kopia
     let rest = plan(b.ops[1..].to_vec());
     rest.save(&main).unwrap();
-    assert_eq!(l.startup(&main), rest);
+    assert_eq!(l.startup(&main).0, rest);
     assert!(!l.in_sync(&rest, &main));
     l.store(&rest, &main, "Mój plan", 30).unwrap();
     assert!(l.in_sync(&rest, &main) && Plan::load(&file(&ib)).unwrap() == rest);
     // brak albo uszkodzony plan.filemap: wraca kopia otwartego planu, a nie pusty plan
     std::fs::write(&main, [0xff, 0xff, 0xff]).unwrap();
-    assert_eq!(l.startup(&main), rest);
+    assert_eq!(l.startup(&main).0, rest);
     std::fs::remove_file(&main).unwrap();
-    assert_eq!(l.startup(&main), rest);
+    assert_eq!(l.startup(&main).0, rest);
     assert!(!l.in_sync(&rest, &main));
+
+    // oba pliki uszkodzone: start jest pusty, ale z błędem, a ich treść zostaje w `.bad`
+    std::fs::write(&main, "move \"C:\\a\" -> \"D:\\aux\"").unwrap();
+    std::fs::write(file(&ib), "zepsute").unwrap();
+    let (p, e) = l.startup(&main);
+    assert!(p.ops.is_empty() && e.is_some());
+    assert!(text(&main.with_extension("filemap.bad")).contains("aux"));
+    assert_eq!(text(&file(&ib).with_extension("filemap.bad")), "zepsute");
+    l.store(&rest, &main, "Mój plan", 35).unwrap();
 
     // otwartego planu nie da się usunąć spod siebie; po zamknięciu znika razem z plikiem, drugi zostaje
     l.remove(&ib);
@@ -135,7 +144,7 @@ fn open_plan_and_its_copy_stay_in_sync() {
     assert!(!file(&ib).exists() && file(&ia).exists() && main.exists());
     let l = Library::load();
     assert_eq!((l.list.len(), l.list[0].id.as_str(), Plan::load(&file(&ia)).unwrap()), (1, ia.as_str(), a.clone()));
-    assert_eq!(l.startup(&main), Plan::default(), "bez otwartego planu start jest pusty");
+    assert_eq!(l.startup(&main).0, Plan::default(), "bez otwartego planu start jest pusty");
 
     // wskazanie na plan, którego nie ma na liście, nie robi pliku-sieroty
     let mut l = Library { active: Some("p-nie-ma".into()), ..l };

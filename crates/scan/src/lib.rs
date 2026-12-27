@@ -1,13 +1,14 @@
 //! Skan dysku: szybki (tabela MFT, wymaga administratora) i zwykły (wielowątkowy).
 mod common;
 mod mft;
+mod root;
 mod sys;
 mod usn;
 mod walk;
 pub use sys::{drives, is_admin, relaunch_as_admin};
 pub use usn::update;
 
-pub(crate) use common::{flags, name_hash, rank, u16_at, u32_at, u64_at, unix, utf8};
+pub(crate) use common::{flags, mark, name_hash, rank, u16_at, u32_at, u64_at, unix, utf8, REC_MAX};
 
 use px_core::{Tree, ROOT};
 use std::sync::{
@@ -64,11 +65,13 @@ pub fn scan(root: &str, mode: Mode, p: &Progress) -> Result<Tree, String> {
     p.bytes.store(0, Relaxed);
     p.top.lock().unwrap().clear();
     let journal = usn::position(&root); // przed skanem, żeby zmiany w trakcie trafiły do następnego odświeżenia
+    let guard = root::Root::new(&root, journal.is_some());
     let mut t = if mode == Mode::Fast { mft::scan(&root, p)? } else { walk::scan(&root, p)? };
     if p.cancel.load(Relaxed) {
         return Err(stopped());
     }
-    finish(&mut t, p, t0, journal);
+    guard.check()?;
+    finish(&mut t, p, t0, journal, guard.serial);
     t.fast = mode == Mode::Fast;
     Ok(t)
 }
@@ -85,13 +88,13 @@ pub fn load(root: &str) -> Result<Tree, String> {
     }
     Ok(t)
 }
-fn finish(t: &mut Tree, p: &Progress, t0: std::time::Instant, journal: Option<(u64, i64)>) {
+fn finish(t: &mut Tree, p: &Progress, t0: std::time::Instant, journal: Option<(u64, i64)>, serial: u32) {
     if let Some(j) = journal {
         t.journal = j
     } else {
         t.dirs.clear()
     }
-    t.serial = sys::serial(&t.root);
+    t.serial = serial;
     *p.top.lock().unwrap() = t
         .kids(ROOT)
         .iter()
@@ -99,5 +102,5 @@ fn finish(t: &mut Tree, p: &Progress, t0: std::time::Instant, journal: Option<(u
         .map(|&k| (t.name(k).to_string(), t.get(k).alloc, t.get(k).files as u64))
         .collect();
     t.secs = t0.elapsed().as_secs_f32();
-    t.scanned_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    t.stamp();
 }

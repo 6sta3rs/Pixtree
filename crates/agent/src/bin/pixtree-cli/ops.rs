@@ -61,6 +61,7 @@ pub fn trees(ops: &[Op], store: &mut Store) -> Vec<Arc<Tree>> {
 
 /// `v` przeszło już sprawdzenie według schematu z tools/list.
 pub fn parse(v: &Value, store: &mut Store) -> Result<Checked, String> {
+    px_agent::load_protected()?;
     let mut c = Checked::default();
     for (i, x) in v.as_array().into_iter().flatten().enumerate() {
         let s = |k: &str| x[k].as_str().unwrap_or("").trim();
@@ -156,7 +157,8 @@ pub fn parse(v: &Value, store: &mut Store) -> Result<Checked, String> {
     Ok(c)
 }
 
-pub fn plan_json(p: &Plan, store: &mut Store, limit: usize) -> Value {
+pub fn plan_json(p: &Plan, store: &mut Store, limit: usize) -> Result<Value, String> {
+    px_agent::load_protected()?;
     let t = trees(&p.ops, store);
     let r: Vec<&Tree> = t.iter().map(|t| &**t).collect();
     let issues = p.validate(&r);
@@ -165,7 +167,7 @@ pub fn plan_json(p: &Plan, store: &mut Store, limit: usize) -> Value {
         let b: u64 = p.ops.iter().filter(|o| o.kind == k).filter_map(size).sum();
         json!({ "operations": p.ops.iter().filter(|o| o.kind == k).count(), "bytes": b, "size": fmt_size(b) })
     };
-    json!({
+    Ok(json!({
         "operations": p.ops.len(),
         "summary": { "move": sum(Kind::Move), "copy": sum(Kind::Copy), "rename": sum(Kind::Rename), "delete": sum(Kind::Delete), "new_folder": sum(Kind::NewDir) },
         "tasks": p.tasks.iter().map(|(i, t)| json!({ "id": i, "title": t })).collect::<Vec<_>>(),
@@ -179,7 +181,7 @@ pub fn plan_json(p: &Plan, store: &mut Store, limit: usize) -> Value {
             if let Some(b) = size(o) { v["bytes"] = b.into(); v["size"] = fmt_size(b).into() }
             v
         }).collect::<Vec<_>>(),
-    })
+    }))
 }
 
 #[cfg(test)]

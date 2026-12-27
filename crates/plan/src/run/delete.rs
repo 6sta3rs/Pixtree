@@ -9,7 +9,9 @@ use crate::{
     hist::{Book, BUSY},
     path::*,
     plan::{exists, vol_of},
-    sys, Exec, Removed, Undo,
+    sys,
+    undo::binned,
+    Exec, Removed, Undo,
 };
 use px_core::{fmt_size, norm, tr, trf};
 use std::collections::{BTreeMap, HashSet};
@@ -147,14 +149,13 @@ fn each_in(paths: &[String], b: &mut Book, forever: bool) -> Result<(), String> 
     v.retain(|p| !ups(&norm(p)).any(|u| keys.contains(u)));
     let (p, mut errs) = (Exec::default(), vec![]);
     for x in &v {
-        match if forever { destroy(x, &p) } else { bin(x, &p) } {
-            Ok((n, _)) => b.add(
-                x,
-                "",
-                n,
-                if forever { Undo::Impossible } else { Undo::Restore(vec![x.clone()]) },
-                if forever { n } else { 0 },
-            ),
+        let r = if forever {
+            destroy(x, &p).map(|(n, _)| (n, Undo::Impossible, n))
+        } else {
+            binned(x, || bin(x, &p)).map(|((n, _), s)| (n, Undo::Steps(vec![s]), 0))
+        };
+        match r {
+            Ok((n, undo, freed)) => b.add(x, "", n, undo, freed),
             Err(Fail::Msg(m)) => errs.push(m),
             Err(Fail::Stopped) => {}
         }
