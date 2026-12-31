@@ -17,13 +17,13 @@ fn validate_finds_problems() {
     assert_eq!(e(vec![op(Move, &t.c("a"), &t.c("a"))]), "");
     assert_eq!(
         e(vec![op(Delete, &t.c("a"), ""), op(Move, &t.c("A"), &t.c("z"))]),
-        "Dwie operacje na tym samym elemencie,Dwie operacje na tym samym elemencie"
+        "Dwie zmiany tego samego elementu,Dwie zmiany tego samego elementu"
     );
     let both = "Cel leży w usuwanym folderze,Cel leży w usuwanym folderze";
     assert_eq!(e(vec![op(Move, &t.c("a"), &t.c("b\\a")), op(Delete, &t.c("b"), "")]), both);
     assert_eq!(
         e(vec![op(Move, &t.c("a"), &t.c("b")), op(Move, &t.c("b"), &t.c("a"))]),
-        "Operacje zależą od siebie nawzajem,Operacje zależą od siebie nawzajem"
+        "Zmiany zależą od siebie nawzajem,Zmiany zależą od siebie nawzajem"
     );
     assert_eq!(e(vec![op(Move, &t.c("e"), &t.c("f")), op(Move, &t.c("a"), &t.c("f\\y"))]), "Cel już istnieje");
     assert_eq!(e(vec![op(Move, &t.c("a"), &t.c("x|y"))]), "Nieprawidłowa ścieżka");

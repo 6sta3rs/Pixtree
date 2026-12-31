@@ -35,7 +35,7 @@ pub(crate) fn structure(a: &mut App, ui: &Ui, r: Rect) {
     }
     let s = format!(
         "{er} {}, {wa} {}",
-        trn!(er, "błąd", "błędy", "błędów"; "error", "errors"),
+        trn!(er, "problem", "problemy", "problemów"; "problem", "problems"),
         trn!(wa, "uwaga", "uwagi", "uwag"; "warning", "warnings")
     );
     x = tr(

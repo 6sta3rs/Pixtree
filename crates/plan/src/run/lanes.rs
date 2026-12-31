@@ -103,8 +103,8 @@ impl<'a> Work<'a> {
                 let i = x.1;
                 if let Some(&j) = self.g.hard[i].iter().find(|j| !r.ok.contains(j)) {
                     let m = trf!(
-                        "pominięto {}, bo nie udała się wcześniejsza operacja na {}",
-                        "skipped {}, because an earlier operation on {} failed",
+                        "pominięto {}, bo nie udała się wcześniejsza zmiana: {}",
+                        "skipped {}, because an earlier change failed: {}",
                         self.ops[i].src,
                         self.ops[j].src
                     );

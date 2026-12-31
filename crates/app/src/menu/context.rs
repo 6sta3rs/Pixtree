@@ -202,7 +202,7 @@ pub fn row_menu(a: &App, k: Key, at: Pos2, map: bool) -> Menu {
         } else {
             act(Ic::Archive, tr!("Kompresuj", "Compress"), "", Archive(false))
         });
-        v.push(act(Ic::Trash, tr!("Do Kosza", "Move to Recycle Bin"), "Del", Recycle));
+        v.push(act(Ic::Trash, tr!("Do Kosza", "To Recycle Bin"), "Del", Recycle));
         v.push(forever());
         if n == 1 {
             v.push(Item::Sep);

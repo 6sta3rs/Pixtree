@@ -62,7 +62,7 @@ pub fn graph(ops: &[Op]) -> Graph {
                     issues.push(err(
                         k,
                         Why::Twice,
-                        tr!("Dwie operacje na tym samym elemencie", "Two operations on the same item"),
+                        tr!("Dwie zmiany tego samego elementu", "Two changes to the same item"),
                         trf!("{} występuje w planie dwa razy", "{} appears in the plan twice", o.src),
                     ))
                 }
@@ -80,8 +80,8 @@ pub fn graph(ops: &[Op]) -> Graph {
                         Why::SameTarget,
                         tr!("Ten sam cel dwa razy", "Same target twice"),
                         trf!(
-                            "Dwie operacje mają trafić w to samo miejsce: {t2}",
-                            "Two operations go to the same place: {t2}"
+                            "Dwie zmiany mają trafić w to samo miejsce: {t2}",
+                            "Two changes go to the same place: {t2}"
                         ),
                     ))
                 }
@@ -259,7 +259,7 @@ fn order(ops: &[Op], after: &[Vec<usize>], issues: &mut Vec<Issue>) -> Vec<u8> {
         issues.push(err(
             i,
             Why::Loop,
-            tr!("Operacje zależą od siebie nawzajem", "Operations depend on each other"),
+            tr!("Zmiany zależą od siebie nawzajem", "Changes depend on each other"),
             trf!(
                 "Nie da się ustalić kolejności dla {}. Przenieś najpierw jedną z nich w inne miejsce",
                 "No order works for {}. Move one of them somewhere else first",

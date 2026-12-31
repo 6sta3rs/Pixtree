@@ -99,7 +99,7 @@ pub(crate) fn bulk(a: &mut App, ui: &Ui, r: Rect) {
     let (s, f) = if sel > 0 { a.target_sum() } else { (0, 0) };
     let n = v.len() as u64;
     let small = r.width() < 820.0; // obok czatu
-    let room = r.width() - if small { 450.0 } else { 570.0 };
+    let room = r.width() - if small { 480.0 } else { 600.0 };
     let l = if n == 0 {
         tr!("Nic nie zaznaczono", "Nothing selected").into()
     } else {
@@ -137,7 +137,8 @@ pub(crate) fn bulk(a: &mut App, ui: &Ui, r: Rect) {
     let y = r.top() + 9.0;
     let o = |s: St| if on { s } else { St::Off };
     let z = r.right() - 12.0;
-    if button(ui, r4(z - 140.0, y, 140.0, 26.0), tr!("Usuń na stałe…", "Delete forever…"), None, o(St::Danger)) {
+    if button(ui, r4(z - 156.0, y, 156.0, 26.0), tr!("Usuń na stałe…", "Delete permanently…"), None, o(St::Danger))
+    {
         if let Some(&k) = v.first() {
             let mut m = menu::row_menu(a, k, pos2(z - 250.0, y - 170.0), false);
             m.items.retain(|i| matches!(i, menu::Item::Act(a) if a.danger));
@@ -145,14 +146,15 @@ pub(crate) fn bulk(a: &mut App, ui: &Ui, r: Rect) {
             a.menu = Some(m)
         }
     }
-    if button(ui, r4(z - 268.0, y, 120.0, 26.0), tr!("Do Kosza", "Recycle"), Some(Ic::Trash), o(St::Plain)) {
+    let l = tr!("Do Kosza", "To Recycle Bin");
+    if button(ui, r4(z - 298.0, y, 134.0, 26.0), l, Some(Ic::Trash), o(St::Plain)) {
         a.cmds.push(Cmd::Recycle)
     }
-    if button(ui, r4(z - 416.0, y, 140.0, 26.0), tr!("Dodaj do planu", "Add to plan"), Some(Ic::Plus), o(St::Primary)) {
+    if button(ui, r4(z - 446.0, y, 140.0, 26.0), tr!("Dodaj do planu", "Add to plan"), Some(Ic::Plus), o(St::Primary)) {
         a.cmds.push(Cmd::PlanDel)
     }
     // w wąskim pasku zostają działania; odznacza też Esc
-    if !small && button(ui, r4(z - 544.0, y, 120.0, 26.0), tr!("Odznacz", "Deselect"), Some(Ic::Cross), o(St::Plain)) {
+    if !small && button(ui, r4(z - 574.0, y, 120.0, 26.0), tr!("Odznacz", "Deselect"), Some(Ic::Cross), o(St::Plain)) {
         a.cmds.push(Cmd::ClearSel)
     }
 }

@@ -60,11 +60,8 @@ fn parse_line(line: &str, base: &str, plan: &mut Plan) -> Result<(), String> {
         plan.tasks.push((id.into(), title));
         return Ok(());
     }
-    let kind = KINDS
-        .iter()
-        .find(|k| k.0 == act)
-        .ok_or_else(|| trf!("nieznana operacja „{act}”", "unknown operation “{act}”"))?
-        .1;
+    let kind =
+        KINDS.iter().find(|k| k.0 == act).ok_or_else(|| trf!("nieznana zmiana „{act}”", "unknown change “{act}”"))?.1;
     let mut w = tokens(rest)?;
     let task = if w.len() > 1 && w.last().is_some_and(|t| t.0.starts_with('@')) {
         w.pop().unwrap().0[1..].to_string()

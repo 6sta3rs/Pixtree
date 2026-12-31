@@ -4,7 +4,7 @@ use crate::{commands::*, icons::Ic, state::*, widgets::*};
 use eframe::egui::{self, Color32, Id, Order, Sense};
 use px_plan::Kind;
 
-/// tyle brakujących pozycji na liście, reszta jako „i jeszcze N”
+/// tyle brakujących zmian na liście, reszta jako „i jeszcze N”
 const ROWS: usize = 6;
 
 pub(crate) fn import_box(a: &mut App, ui: &egui::Ui) {
@@ -43,7 +43,7 @@ pub(crate) fn import_box(a: &mut App, ui: &egui::Ui) {
                 &p,
                 r.left() + 14.0,
                 r.top() + 50.0,
-                &trf!("„{}”: {} z {} pozycji nie da się wykonać.", "“{}”: {} of {} items cannot run.", i.name, k, all),
+                &trf!("„{}”: {} z {} zmian nie da się wykonać.", "“{}”: {} of {} changes cannot run.", i.name, k, all),
                 TX,
                 12.0,
             );
@@ -58,8 +58,8 @@ pub(crate) fn import_box(a: &mut App, ui: &egui::Ui) {
                 let what = match o.kind {
                     Kind::Delete if i.missing.iter().any(from) => {
                         tr!(
-                            "miało być usunięte dopiero po brakującej pozycji",
-                            "was to be deleted only after a missing item"
+                            "miało być usunięte dopiero po brakującej zmianie",
+                            "was to be deleted only after a missing change"
                         )
                     }
                     Kind::Move => tr!("miało być przeniesione", "was to be moved"),
@@ -83,7 +83,7 @@ pub(crate) fn import_box(a: &mut App, ui: &egui::Ui) {
                 &p,
                 r.left() + 14.0,
                 y + 22.0,
-                &trf!("{} pozycji jest bez zmian i można je wykonać.", "{} items are unchanged and can run.", ok),
+                &trf!("Pozostałe zmiany można wykonać: {}.", "The other changes can run: {}.", ok),
                 TX,
                 12.0,
             );

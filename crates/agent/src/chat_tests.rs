@@ -97,7 +97,7 @@ pub(crate) fn with_home() {
         (format!("move \"{root}\\a.txt\" -> \"\\\\serwer\\udzial\\a.txt\""), "adres sieciowy"),
         (format!("rename \"{root}\\a.txt\" -> \"D:\\b.txt\""), "zmiana nazwy poza folder"),
         (format!("delete \"{root}\\a.txt\" -> \"x\""), "zła składnia"),
-        (format!("zniszcz \"{root}\\a.txt\""), "nieznana operacja"),
+        (format!("zniszcz \"{root}\\a.txt\""), "nieznana zmiana"),
         (format!("delete \"{root}\\a.txt"), "brak cudzysłowu"),
         ("# tylko komentarz".to_string(), "pusta propozycja"),
     ] {
