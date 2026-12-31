@@ -1,6 +1,7 @@
 use super::*;
 
 #[test]
+#[cfg_attr(not(far), ignore = "needs PIXTREE_TEST_FAR")]
 fn cross_move_keeps_everything() {
     let t = tmp();
     let (s, d) = (t.c("źródło 日本 🙂"), t.d("nowy\\cel 日本 🙂"));
@@ -47,9 +48,7 @@ fn cross_move_keeps_everything() {
     }
     assert_eq!(e.done.load(Relaxed), e.total.load(Relaxed));
     assert_eq!(e.files.load(Relaxed), 4);
-    if far().is_some() {
-        assert_eq!(r.freed, e.total.load(Relaxed))
-    }
+    assert_eq!(r.freed, e.total.load(Relaxed));
     assert!(there(&t.c("poza\\straznik")));
     no_junk(&t.0);
     no_junk(&t.d("nowy"));
@@ -224,16 +223,13 @@ fn rescue_before_delete_in_any_order() {
 }
 /// Strumienie folderu jadą z nim; gdy dysk docelowy ich nie zna, oryginał zostaje.
 #[test]
+#[cfg_attr(not(far), ignore = "needs PIXTREE_TEST_FAR")]
 fn alternate_streams() {
     let t = tmp();
     put(&t.c("f\\1"), "x");
     put(&t.c("p"), "x");
     fs::write(t.c("f:dane"), "folder").unwrap();
     fs::write(t.c("p:dane"), "plik").unwrap();
-    assert_eq!(sys::streams(&vp(&t.c("f"))).unwrap(), [(":dane:$DATA".into(), 6)]);
-    if far().is_none() {
-        return;
-    }
     run::FAT.store(true, Relaxed);
     for p in ["f", "p"] {
         let (r, _) = go(vec![op(Move, &t.c(p), &t.d(p))]);
@@ -250,6 +246,13 @@ fn alternate_streams() {
         "{:?}",
         r.failed
     );
+}
+#[test]
+fn streams_of_a_folder_are_seen() {
+    let t = tmp();
+    fs::create_dir(t.c("f")).unwrap();
+    fs::write(t.c("f:dane"), "folder").unwrap();
+    assert_eq!(sys::streams(&vp(&t.c("f"))).unwrap(), [(":dane:$DATA".into(), 6)]);
 }
 #[test]
 fn flush_keeps_attributes() {

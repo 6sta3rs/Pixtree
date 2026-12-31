@@ -62,4 +62,4 @@ Nowa wersja powstaje sama po `git push` na `main`, jeśli przejdą wszystkie tes
 cargo test --workspace
 ```
 
-Testy piszą tylko w `%TEMP%`. Przeniesienia między dyskami sprawdzają dopiero, gdy wskażesz pusty folder na drugim dysku: `$env:PIXTREE_TEST_FAR = 'D:\test'`.
+Testy piszą tylko w `%TEMP%`. Przeniesienia między dyskami sprawdzają dopiero, gdy wskażesz pusty folder na drugim dysku: `$env:PIXTREE_TEST_FAR = 'D:\test'`; bez niego te testy widać jako `ignored`. Test losowych planów trwa około 20 s, a dłuższy uruchomisz tak: `$env:PIXTREE_FUZZ = 5000; $env:PIXTREE_FUZZ_SEED = 1000; cargo test -p px-plan fuzz -- --nocapture`.

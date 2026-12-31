@@ -108,10 +108,8 @@ fn old_entries_still_undo() {
 }
 /// Awaria w chwili usuwania oryginału: droga powrotna jest już zapisana.
 #[test]
+#[cfg_attr(not(far), ignore = "needs PIXTREE_TEST_FAR")]
 fn move_saved_before_original_goes() {
-    if far().is_none() {
-        return;
-    }
     let t = tmp();
     put(&t.c("s\\1"), "x");
     let (seen, s) = (Arc::new(Mutex::new(false)), t.c("s"));

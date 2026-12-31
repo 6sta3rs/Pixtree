@@ -30,6 +30,7 @@ fn failed_inner_delete_does_not_break_move() {
     );
 }
 #[test]
+#[cfg_attr(not(far), ignore = "needs PIXTREE_TEST_FAR")]
 fn injected_failures_leave_original() {
     let t = tmp();
     one_try();
@@ -104,6 +105,7 @@ fn injected_failures_leave_original() {
     assert_eq!(get(&t.d("nad\\s.pixtree-part\\stare")), "stare");
 }
 #[test]
+#[cfg_attr(not(far), ignore = "needs PIXTREE_TEST_FAR")]
 fn stop_and_pause() {
     let t = tmp();
     put(&t.c("s\\duży"), vec![1u8; 40 << 20]);
@@ -156,10 +158,8 @@ fn stop_and_pause() {
 }
 /// Wycofana kopia: znika to, co skopiowaliśmy, a zostaje to, co ktoś w niej zapisał.
 #[test]
+#[cfg_attr(not(far), ignore = "needs PIXTREE_TEST_FAR")]
 fn withdrawn_copy_keeps_foreign_files() {
-    if far().is_none() {
-        return;
-    }
     let t = tmp();
     one_try();
     put(&t.c("s\\a"), "a");

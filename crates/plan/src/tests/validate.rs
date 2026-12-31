@@ -68,32 +68,35 @@ fn unclear_pairs_run_neither() {
     }
 }
 #[test]
-fn validate_space_git_and_slow_disk() {
+fn repository_without_a_remote_is_reported() {
     let t = tmp();
     put(&t.c("r\\.git\\config"), "[core]\n");
     put(&t.c("ok\\.git\\config"), "[remote \"origin\"]\n");
     put(&t.c("wt\\.git"), "gitdir: ../r/.git/worktrees/wt\n");
     put(&t.c("r\\.git\\worktrees\\wt\\commondir"), "../..\n");
-    // drzewo udaje ogromny folder
-    let mut b = Builder::new(4);
-    let r = b.push(0, "r", 0, 0, 0, DIR);
-    b.push(r, "dane", 1 << 50, 1 << 50, 0, 0);
-    let g = b.push(r, ".git", 0, 0, 0, DIR);
-    b.push(g, "config", 1, 1, 0, 0);
-    let tree = b.finish(&t.0);
-    let all = plan(vec![op(Move, &t.c("r"), &t.d("r")), op(Move, &t.c("ok"), &t.d("ok"))]).validate(&[&tree]);
-    let has = |s: &str| all.iter().any(|i| i.title.contains(s));
-    if let Some(f) = far() {
-        assert!(has(&format!("Za mało miejsca na {}", &f[..2])), "{all:?}");
-        // te dwa zależą od tego, jaki dysk wskazano
-        assert!(!sys::disk_kind(&f[..3]).0 || has("dysku zewnętrznym") && has("wolniejszy dysk"), "{all:?}")
-    }
     let v = plan(["r", "ok", "wt"].iter().map(|p| op(Delete, &t.c(p), "")).collect()).validate(&[]);
     assert_eq!(
         v.iter().filter(|i| i.title == "Repozytorium bez kopii w sieci").map(|i| i.op.unwrap()).collect::<Vec<_>>(),
         [0, 2],
         "{v:?}"
     );
+}
+#[test]
+#[cfg_attr(not(far), ignore = "needs PIXTREE_TEST_FAR")]
+fn space_and_slow_disk_are_reported() {
+    let (t, f) = (tmp(), far().unwrap());
+    put(&t.c("r\\dane"), "x");
+    // drzewo udaje ogromny folder
+    let mut b = Builder::new(4);
+    let r = b.push(0, "r", 0, 0, 0, DIR);
+    b.push(r, "dane", 1 << 50, 1 << 50, 0, 0);
+    b.push(r, ".git", 0, 0, 0, DIR);
+    let tree = b.finish(&t.0);
+    let all = plan(vec![op(Move, &t.c("r"), &t.d("r"))]).validate(&[&tree]);
+    let has = |s: &str| all.iter().any(|i| i.title.contains(s));
+    assert!(has(&format!("Za mało miejsca na {}", &f[..2])), "{all:?}");
+    // te dwa zależą od tego, jaki dysk wskazano
+    assert!(!sys::disk_kind(&f[..3]).0 || has("dysku zewnętrznym") && has("wolniejszy dysk"), "{all:?}")
 }
 #[test]
 fn unreadable_paths_are_caught() {
