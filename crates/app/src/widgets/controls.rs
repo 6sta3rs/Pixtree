@@ -35,7 +35,18 @@ pub fn button_id(ui: &Ui, id: Id, r: Rect, label: &str, icon: Option<Ic>, st: St
         ic(p, i, x + 7.0, r.center().y, f, 1.0)
     }
     t(p, x + if icon.is_some() { 20.0 } else { 0.0 }, r.center().y, label, f, size);
-    re.clicked()
+    re.clicked() && !repeated(ui)
+}
+/// Przytrzymany Enter albo Spacja to jedno kliknięcie. Powtórzenia nie potwierdzają pytania ani nie klikają przycisku, na który przeszedł fokus.
+fn repeated(ui: &Ui) -> bool {
+    let again = |e: &Event| match e {
+        Event::Key { key: Key::Enter | Key::Space, pressed: true, repeat, .. } => Some(*repeat),
+        _ => None,
+    };
+    ui.input(|i| {
+        let mut keys = i.events.iter().filter_map(again).peekable();
+        keys.peek().is_some() && keys.all(|r| r) && !i.pointer.any_click()
+    })
 }
 pub fn check(p: &Painter, x: f32, cy: f32, on: bool) {
     let r = r4(x, (cy - 6.0).round(), 12.0, 12.0);

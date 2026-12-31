@@ -28,6 +28,12 @@ fn also(c: &Cmd) -> &'static str {
         Cmd::Page(Page::Bench) => " predkosc szybkosc speed",
         Cmd::Page(Page::History) => " cofnij undo",
         Cmd::Settings(4) => " usun delete",
+        Cmd::Settings(7) => {
+            " kompresuj wypakuj spakuj rozpakuj zip archiwum kontekstowe compress extract archive context"
+        }
+        Cmd::Archive(_) => " spakuj zip archiwum archive",
+        Cmd::PlanCheck => " wykonaj uruchom run execute",
+        Cmd::Ai(_) => " czat rozmowa chat",
         _ => "",
     }
 }
@@ -41,7 +47,13 @@ pub(crate) fn find(a: &App, q: &str) -> Vec<Act> {
     let all = || {
         let tab = |(i, (ic, n))| act(ic, &trf!("Ustawienia: {n}", "Settings: {n}"), "", Cmd::Settings(i as u8));
         let items = (0..=4).flat_map(|i| top_items(a, i)).chain(tabs().into_iter().enumerate().map(tab));
-        items.collect::<Vec<Item>>()
+        // z menu wiersza i ze stopki: tylko te, których ktoś szuka po nazwie
+        let mut more = vec![act(Ic::Agent, tr!("Zapytaj AI", "Ask AI"), "Ctrl+J", Cmd::Ai(AiCmd::Chat(None)))];
+        if a.chosen() && !a.reals().is_empty() {
+            let l = tr!("Kompresuj zaznaczone", "Compress selected");
+            more.push(act(Ic::Archive, l, "", Cmd::Archive(false)))
+        }
+        more.into_iter().chain(items).collect::<Vec<Item>>()
     };
     // angielska nazwa działa też w polskim programie
     let en = px_core::lang::in_english(all);
@@ -52,7 +64,10 @@ pub(crate) fn find(a: &App, q: &str) -> Vec<Act> {
     };
     let all = all().into_iter().zip(en).filter_map(|i| match i {
         // „Usuń z przenoszonych node_modules…” nie mieści się w pasku, zostaje w menu
-        (Item::Act(x), Item::Act(en)) if !x.off && x.cmd != Cmd::Junk => Some((x, en.label)),
+        // pusty plan też da się otworzyć: strona mówi, jak zacząć
+        (Item::Act(x), Item::Act(en)) if (!x.off || x.cmd == Cmd::PlanCheck) && x.cmd != Cmd::Junk => {
+            Some((Act { off: false, ..x }, en.label))
+        }
         _ => None,
     });
     all.filter(fits).map(|x| x.0).take(MAX).collect()
@@ -77,5 +92,6 @@ pub(crate) fn by_enter(c: &Cmd) -> bool {
             | ScanShown(_)
             | LoadSnap(_)
             | RecycleBin
+            | Ai(AiCmd::Chat(None))
     )
 }

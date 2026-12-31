@@ -154,9 +154,17 @@ pub fn plan_panel(a: &mut App, ui: &Ui, area: Rect) -> Rect {
                 }
                 y += 19.0
             }
-            let l = tr!("pliki bez zmian, dopóki nie wykonasz", "files stay as they are until you run it");
-            t(&p, x, y, l, AD, 11.0);
+            let wait = a.waiting.as_ref().and_then(|_| a.held_up());
+            let rest = tr!("pliki bez zmian, dopóki nie wykonasz", "files stay as they are until you run it");
+            tm(&p, x, y, wait.unwrap_or(rest), if wait.is_some() { WH } else { AD }, 11.0, e - x);
             let by = if pin { y + 16.0 } else { r.bottom() - 36.0 };
+            if a.waiting.is_some() {
+                let l = tr!("Nie czekaj, odwołaj start", "Cancel the start");
+                if button(ui, r4(x, by, e - x, 26.0), l, Some(Ic::Cross), St::Plain) {
+                    a.cmds.push(Cmd::NoWait)
+                }
+                return;
+            }
             let l = format!("{}  Ctrl+P", tr!("Sprawdź plan", "Check plan"));
             if button(ui, r4(x, by, e - x, 26.0), &l, Some(Ic::Check), St::Primary) {
                 a.cmds.push(Cmd::PlanCheck)

@@ -182,7 +182,7 @@ impl App {
         }
     }
     pub(crate) fn undo_entry(&mut self, id: u64) {
-        if self.working() {
+        if self.working() || self.archiving() && self.archive_needs(&px_plan::undo_paths(id)) {
             return;
         }
         // wpis zostaje na liście, aż cofnięcie się uda

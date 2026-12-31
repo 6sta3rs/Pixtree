@@ -31,7 +31,7 @@ impl App {
         };
         let mut ids = self.reals();
         let mut paths: Vec<String> = ids.iter().map(|&(d, i)| self.cx().tree(d).path(i)).collect();
-        if paths.is_empty() || self.warn_protected(&paths) {
+        if paths.is_empty() || self.warn_protected(&paths) || self.archive_needs(&paths) {
             return;
         }
         // to, co już się usuwa albo czeka w kolejce, nie trafia tam drugi raz

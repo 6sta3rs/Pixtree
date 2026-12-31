@@ -45,6 +45,8 @@ impl App {
             cards: vec![],
             waiting: None,
             sure: None,
+            sizes: Default::default(),
+            refocus: false,
             fixing: None,
             page: Page::Start,
             prev: Page::Tree,

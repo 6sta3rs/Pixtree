@@ -143,12 +143,23 @@ fn undo_one(id: u64) -> Result<String, String> {
             return Err(tr!("Usunięcia na stałe nie da się cofnąć", "A permanent deletion cannot be undone").into())
         }
         Undo::Undone => return Err(tr!("To już zostało cofnięte", "Already undone").into()),
+        _ => steps(&e),
+    };
+    run(e, steps)
+}
+fn steps(e: &Entry) -> Vec<Step> {
+    match &e.undo {
         Undo::Steps(v) => v.clone(),
         // wpisy sprzed wersji z jedną listą kroków
         Undo::MoveBack(v) => v.iter().map(|(a, b)| Step::Back(a.clone(), b.clone())).collect(),
         Undo::Restore(v) => v.iter().map(|p| Step::Bin(p.clone(), 0, e.when)).collect(),
-    };
-    run(e, steps)
+        _ => vec![],
+    }
+}
+/// Ścieżki, które ruszy cofnięcie wpisu.
+pub fn undo_paths(id: u64) -> Vec<String> {
+    let e = history().into_iter().find(|e| e.id == id);
+    e.iter().flat_map(steps).flat_map(|s| s.paths().into_iter().map(String::from).collect::<Vec<_>>()).collect()
 }
 /// Od ostatniego kroku. Po błędzie czekają tylko kroki, które mogą zależeć od nieudanego.
 fn run(mut e: Entry, mut steps: Vec<Step>) -> Result<String, String> {

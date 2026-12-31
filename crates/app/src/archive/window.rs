@@ -59,7 +59,7 @@ impl eframe::App for Small {
             self.height = h;
             ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(WIDTH, h)))
         }
-        if self.a.card(ui, ctx.content_rect()) || self.closing && !self.a.runs() {
+        if self.a.card(ui, ctx.content_rect(), 0).is_some() || self.closing && !self.a.runs() {
             ctx.send_viewport_cmd(ViewportCommand::Close)
         }
         focus_ring(&ctx);

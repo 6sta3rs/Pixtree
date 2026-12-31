@@ -15,7 +15,7 @@ pub(crate) fn review(a: &mut App, ui: &Ui, r: Rect) {
     list(a, ui, l, &cards);
     let foot = s.bottom() - 100.0;
     let held = stuck(&a.issues);
-    let note = footer(a, ui, s, foot, held.len());
+    let note = footer(a, ui, s, foot, held.len(), bad);
     let view = Rect::from_min_max(s.min + vec2(1.0, 0.0), pos2(s.right(), foot - note));
     column(a, ui, view, ("check", "check h"), |a, ui, y| {
         let (x, e) = (s.left() + 20.0, s.right() - 20.0);
@@ -46,8 +46,8 @@ fn list(a: &mut App, ui: &Ui, l: Rect, cards: &[crate::planning::problems::Card]
                 (Some(n), _) => (trf!("problem {n}", "problem {n}"), RM, Ic::Cross),
                 (_, Some(x)) if x.why == Why::Held => (tr!("czeka na inną", "waits").into(), DIM, Ic::Pause),
                 (_, Some(x)) => (x.title.clone(), HIT, Ic::Warn),
-                _ if o.kind == Kind::Delete => (tr!("gotowe", "ready").into(), AD, Ic::Trash),
-                _ => (tr!("gotowe", "ready").into(), AD, Ic::Check),
+                _ if o.kind == Kind::Delete => (tr!("do wykonania", "ready").into(), AD, Ic::Trash),
+                _ => (tr!("do wykonania", "ready").into(), AD, Ic::Check),
             };
             (o, op_size(a, i), st, c, ic)
         })
@@ -159,7 +159,7 @@ fn options(a: &mut App, ui: &Ui, x: f32, mut y: f32) -> f32 {
     y
 }
 /// Przyciski na dole i zdanie nad nimi; zwraca jego wysokość.
-fn footer(a: &mut App, ui: &Ui, s: Rect, foot: f32, held: usize) -> f32 {
+fn footer(a: &mut App, ui: &Ui, s: Rect, foot: f32, held: usize, bad: usize) -> f32 {
     let (x, e) = (s.left() + 20.0, s.right() - 20.0);
     let all = a.plan.ops.len();
     let go = all.saturating_sub(held);
@@ -192,8 +192,11 @@ fn footer(a: &mut App, ui: &Ui, s: Rect, foot: f32, held: usize) -> f32 {
         } else {
             trf!("Wykonaj {go} z {all}", "Run {go} of {all}")
         };
-        if button(ui, run, &l, Some(Ic::Move), if go > 0 { St::Primary } else { St::Off }) {
+        let id = ui.scope_id().with("run");
+        if button_id(ui, id, run, &l, Some(Ic::Move), if go > 0 { St::Primary } else { St::Off }, 12.0) {
             a.cmds.push(Cmd::Execute)
+        } else if bad == 0 && go > 0 {
+            refocus(a, ui, id)
         }
     }
     let back = r4(x, foot + 54.0, e - x, 28.0);

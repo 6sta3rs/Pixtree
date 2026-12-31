@@ -81,6 +81,21 @@ fn search_finds_functions() {
     for q in ["", "d", "*.mkv", "node_modules", "film"] {
         assert!(get(&a, q).is_empty(), "{q}");
     }
+    // nowe funkcje pod słowami, których ktoś użyje
+    a.view(0).sel.clear();
+    let here = |q: &str, c: Cmd| assert!(get(&a, q).contains(&c), "{q}: {:?}", get(&a, q));
+    for q in ["kompresuj", "spakuj", "zip", "archiwum", "wypakuj", "compress", "extract", "archive", "context menu"] {
+        here(q, Cmd::Settings(7))
+    }
+    for q in ["sprawdź plan", "wykonaj", "run plan"] {
+        here(q, Cmd::PlanCheck)
+    }
+    for q in ["zapytaj ai", "czat", "chat"] {
+        here(q, Cmd::Ai(AiCmd::Chat(None)))
+    }
+    let film = (0, RKey::Real(a.trees[0].as_ref().unwrap().find("C:\\A\\proj\\film.mp4").unwrap()));
+    a.select(0, film);
+    assert!(get(&a, "kompresuj").contains(&Cmd::Archive(false)));
     // wyłączone w menu znaczy: nie ma go też tutaj
     assert!(get(&a, "wyczyść").is_empty());
     a.plan.ops = vec![op(Kind::Delete, PROJ, "")];
@@ -100,6 +115,7 @@ fn enter_never_changes_files_or_the_plan() {
         Cmd::Fix(vec![]),
         Cmd::Junk,
         Cmd::Execute,
+        Cmd::Archive(false),
         Cmd::Undo,
         Cmd::HistUndo(1),
         Cmd::StopScan(0),

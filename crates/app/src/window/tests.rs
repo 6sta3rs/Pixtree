@@ -5,10 +5,10 @@ use egui::{Event, Key as K, Modifiers};
 use px_agent::ai;
 use px_plan::{Kind, Plan, Report};
 
-const FILM: &str = "C:\\A\\proj\\film.mp4";
+pub(super) const FILM: &str = "C:\\A\\proj\\film.mp4";
 
 /// Dwa pokazane dyski z `two`, AI jest „zainstalowane”, a kursor stoi na pliku.
-fn screen() -> (std::sync::MutexGuard<'static, ()>, App) {
+pub(super) fn screen() -> (std::sync::MutexGuard<'static, ()>, App) {
     let (g, mut a) = app();
     // prawdziwe dyski z App::new nie mogą trafić na listę
     (a.tx, a.rx) = std::sync::mpsc::channel();
@@ -27,7 +27,7 @@ fn screen() -> (std::sync::MutexGuard<'static, ()>, App) {
     (g, a)
 }
 /// Jedna klatka okna 1000x640; zwraca podpisy tego, co na niej jest.
-fn frame(a: &mut App, events: Vec<Event>) -> Vec<String> {
+pub(super) fn frame(a: &mut App, events: Vec<Event>) -> Vec<String> {
     let ctx = a.ctx.clone();
     ctx.enable_accesskit();
     let screen_rect = Some(r4(0.0, 0.0, 1000.0, 640.0));
@@ -36,11 +36,11 @@ fn frame(a: &mut App, events: Vec<Event>) -> Vec<String> {
     out.drop_without_applying_deltas();
     up.nodes.iter().filter_map(|n| n.1.label().or(n.1.value()).map(String::from)).collect()
 }
-fn key(key: K, modifiers: Modifiers, pressed: bool) -> Event {
+pub(super) fn key(key: K, modifiers: Modifiers, pressed: bool) -> Event {
     Event::Key { key, physical_key: None, pressed, repeat: false, modifiers }
 }
 /// Wciśnięcie i puszczenie klawisza w jednej klatce.
-fn press(a: &mut App, k: K, m: Modifiers) -> Vec<String> {
+pub(super) fn press(a: &mut App, k: K, m: Modifiers) -> Vec<String> {
     frame(a, vec![key(k, m, true), key(k, m, false)])
 }
 fn ctrl_z(a: &mut App) {
@@ -65,7 +65,7 @@ fn answer(a: &mut App, id: &str, r: Result<String, String>) {
     a.got_chat(id.into(), "Model".into(), r)
 }
 /// Plan wykonany przed chwilą, z wpisem 7 w Historii.
-fn ran(a: &mut App) {
+pub(super) fn ran(a: &mut App) {
     a.got_exec(Plan::default(), Report { done: 1, id: Some(7), ..Default::default() }, vec![])
 }
 
@@ -228,7 +228,7 @@ fn archive_card_shows_the_work_and_the_result() {
 
     let d = std::env::temp_dir().join(format!("pixtree-card-{}", std::process::id()));
     std::fs::create_dir_all(&d).unwrap();
-    let f = d.join("telemetry.log").to_string_lossy().into_owned();
+    let f = std::fs::canonicalize(&d).unwrap().join("telemetry.log").to_string_lossy()[4..].to_string();
     std::fs::write(&f, vec![b'x'; 64 << 20]).unwrap();
     a.arc = crate::archive::Archive::new([(f.clone(), false)].into());
     a.arc.as_ref().unwrap().p.pause.store(true, Relaxed);
@@ -242,7 +242,13 @@ fn archive_card_shows_the_work_and_the_result() {
         frame(&mut a, vec![]);
     }
     let v = frame(&mut a, vec![]);
-    assert!(has(&v, "Spakowane: telemetry.log.pxt") && has(&v, "% mniej") && has(&v, "Zamknij"), "{v:?}");
+    assert!(has(&v, "Skompresowane: telemetry.log.pxt") && has(&v, "% mniej") && has(&v, "Zamknij"), "{v:?}");
+    // następny krok: oryginał do planu, nigdy od razu
+    let offer = "Usuń oryginał w planie";
+    assert!(has(&v, offer), "{v:?}");
+    a.plan_originals(vec![f.clone()]);
+    assert_eq!(a.plan.ops, [op(Kind::Delete, &f, "")]);
+    assert!(!a.deleting && !has(&frame(&mut a, vec![]), offer));
     assert!(std::path::Path::new(&f).exists(), "oryginał zostaje");
     std::fs::remove_dir_all(&d).unwrap();
 }

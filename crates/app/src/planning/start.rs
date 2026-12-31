@@ -38,6 +38,7 @@ impl App {
         let bad = stuck(&self.issues).len();
         if self.held_up().is_some() {
             self.waiting = Some((self.plan.clone(), bad));
+            self.s.plan_open = true; // panel pokazuje, że start czeka
             self.page = Page::Review;
             return;
         }
@@ -95,7 +96,13 @@ impl App {
     pub(crate) fn start_waiting(&mut self) {
         let Some((plan, bad)) = &self.waiting else { return };
         if *plan != self.plan {
-            self.waiting = None
+            self.waiting = None;
+            let l = tr!("Plan nie ruszy: zmienił się po zleceniu startu", "The plan will not start: it changed");
+            match &mut self.toast {
+                // „Cofnij” po usuwaniu, na które czekał plan, zostaje
+                Some(t) if t.btn.is_some() => t.text = format!("{l}. {}", t.text),
+                _ => self.note(l, tr!("Sprawdź go i wykonaj jeszcze raz.", "Check it and run it again."), true),
+            }
         } else if self.held_up().is_none() {
             let new = stuck(&self.issues).len() > *bad;
             self.waiting = None;

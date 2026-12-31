@@ -1,4 +1,6 @@
 //! Rama okna: co eframe woła w każdej klatce i jak dzielimy okno na pasy.
+#[cfg(test)]
+mod confirm_tests;
 mod content;
 mod footer;
 mod frame;

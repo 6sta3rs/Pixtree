@@ -132,7 +132,7 @@ impl App {
     fn forever(&mut self, v: Vec<Op>) {
         let v: Vec<Op> = v.into_iter().filter(|o| o.kind == Kind::Delete && self.plan.ops.contains(o)).collect();
         let paths: Vec<String> = v.iter().map(|o| o.src.clone()).collect();
-        if paths.is_empty() || self.working() || self.warn_protected(&paths) {
+        if paths.is_empty() || self.working() || self.warn_protected(&paths) || self.archive_needs(&paths) {
             return;
         }
         let ids: Vec<(u8, Id)> =

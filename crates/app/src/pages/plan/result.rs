@@ -104,8 +104,11 @@ fn rest(a: &mut App, ui: &Ui, s: Rect, cards: &[Card], failed: bool) {
         cards::cards(a, ui, x, e, y + 46.0, cards) + 14.0
     });
     let l = trf!("Wykonaj resztę ({go})", "Run the rest ({go})");
-    if button(ui, r4(x, foot + 10.0, e - x, 32.0), &l, Some(Ic::Move), if go > 0 { St::Primary } else { St::Off }) {
+    let (id, st) = (ui.scope_id().with("run"), if go > 0 { St::Primary } else { St::Off });
+    if button_id(ui, id, r4(x, foot + 10.0, e - x, 32.0), &l, Some(Ic::Move), st, 12.0) {
         a.cmds.push(Cmd::Execute)
+    } else if cards.is_empty() && go > 0 {
+        refocus(a, ui, id)
     }
     let l = tr!("Wycofaj nieudane z planu", "Remove the failed ones from the plan");
     if failed && button(ui, r4(x, foot + 50.0, e - x, 28.0), l, Some(Ic::Undo), St::Plain) {

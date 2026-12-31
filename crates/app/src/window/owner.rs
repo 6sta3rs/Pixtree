@@ -128,7 +128,8 @@ mod tests {
         (own, hit, hit2)
     }
     fn key(key: Key) -> Vec<Event> {
-        vec![Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }]
+        let e = |pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+        vec![e(true), e(false)]
     }
     fn click(at: Pos2) -> [Vec<Event>; 2] {
         let b = |pressed| Event::PointerButton {

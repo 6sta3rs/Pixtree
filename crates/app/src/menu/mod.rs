@@ -14,11 +14,10 @@ pub use items::act;
 pub(crate) use items::note;
 pub use top::*;
 
-use crate::{commands::*, icons::Ic, model::*, state::*, widgets::*};
+use crate::{commands::*, icons::Ic, model::*, pages::whole, state::*, widgets::*, work::size_line};
 use drives::*;
 use eframe::egui::{self, pos2, vec2, Area, Color32, Key as K, Order, Pos2, Rect, Ui};
 use list::*;
-use px_core::{fmt_num, fmt_size};
 
 #[derive(Clone)]
 pub struct Act {
@@ -60,12 +59,21 @@ pub fn draw(a: &mut App, ui: &mut Ui) {
     let Some(mut m) = a.menu.take() else { return };
     let ctx = ui.ctx().clone();
     m.age += 1;
+    if m.age == 1 {
+        a.forget_sizes()
+    }
     if m.disks {
         return disks(a, &ctx, m);
     }
     let conf = m.confirm.then(|| confirm_text(a));
-    let extra = if m.confirm { CONF - 22.0 } else { 0.0 };
-    let size = vec2(width(&m.items), m.items.iter().map(height).sum::<f32>() + 10.0 + extra);
+    let extra = conf.as_ref().map_or(0.0, |c| conf_height(c) - 22.0);
+    let wide = if m.confirm { CONF_W } else { 0.0 };
+    // w niskim oknie zostaje samo pytanie, żeby przyciski nie wyszły poza ekran
+    let tall = m.items.iter().map(height).sum::<f32>() + extra + 18.0;
+    if m.confirm && tall > ctx.content_rect().height() {
+        m.items.retain(|i| matches!(i, Item::Act(a) if a.danger))
+    }
+    let size = vec2(width(&m.items).max(wide), m.items.iter().map(height).sum::<f32>() + 10.0 + extra);
     let at = if m.top.is_some() { m.at } else { place(&ctx, m.at, size) };
     let r = Rect::from_min_size(at, size);
     m.rect = r;
@@ -149,6 +157,7 @@ pub fn draw(a: &mut App, ui: &mut Ui) {
     }
     if let Some(Item::Act(x)) = hit.and_then(|h| m.items.get(h)) {
         if x.danger && !done {
+            a.forget_sizes();
             m.confirm = true;
             m.sub = None
         } else {
@@ -169,29 +178,30 @@ pub fn draw(a: &mut App, ui: &mut Ui) {
         None => a.menu = Some(m),
     }
 }
-pub(crate) fn confirm_text(a: &App) -> (String, String, String) {
+/// Pytanie o usunięcie na stałe: co (cała nazwa i folder), rozmiar na dysku, czy da się wrócić. Bez rozmiaru nie da się potwierdzić.
+pub(crate) struct Confirm {
+    what: Vec<(String, Color32)>,
+    size: Option<(u64, u64)>,
+    warn: String,
+}
+fn confirm_text(a: &mut App) -> Confirm {
     let t = a.targets();
-    let cx = a.cx();
-    let (s, f) = a.target_sum();
-    let one = if t.len() == 1 {
-        tail(&short(&cx.path(t[0])), 27)
+    let paths: Vec<String> = t.iter().map(|&k| a.cx().path(k)).collect();
+    let size = a.size_now(&paths);
+    let what = if let [p] = &paths[..] {
+        whole(p, ((CONF_W - 24.0) / (12.0 * CW)) as usize)
     } else {
-        format!(
-            "{} {}",
-            t.len(),
-            trn!(t.len() as u64, "zaznaczony", "zaznaczone", "zaznaczonych"; "selected", "selected")
-        )
+        let n = t.len();
+        let l = trn!(n as u64, "zaznaczony", "zaznaczone", "zaznaczonych"; "selected", "selected");
+        vec![(format!("{n} {l}"), WH)]
     };
+    let cx = a.cx();
     let back = !t.is_empty()
         && t.iter().all(|&k| matches!(cx.name(k).as_str(), "node_modules" | ".next" | "target" | "__pycache__"));
-    (
-        one,
-        format!("{} · {} {}", fmt_size(s), fmt_num(f), trn!(f, "plik", "pliki", "plików"; "file", "files")),
-        if back {
-            tr!("Wrócą po instalacji zależności.", "Reinstalling brings them back.")
-        } else {
-            tr!("Nie można tego cofnąć.", "This cannot be undone.")
-        }
-        .into(),
-    )
+    let warn = if back {
+        tr!("Wrócą po instalacji zależności.", "Reinstalling brings them back.")
+    } else {
+        tr!("Nie można tego cofnąć.", "This cannot be undone.")
+    };
+    Confirm { what, size, warn: warn.into() }
 }

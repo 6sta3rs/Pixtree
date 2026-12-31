@@ -78,6 +78,11 @@ pub struct App {
     pub(crate) waiting: Option<(Plan, usize)>,
     /// polecenie, które czeka na drugie, potwierdzające kliknięcie
     pub sure: Option<(Cmd, Instant)>,
+    /// rozmiary na dysku dla pytań o usunięcie na stałe: (numer liczenia, ścieżka i wynik)
+    #[allow(clippy::type_complexity)]
+    pub(crate) sizes: (u64, HashMap<String, Option<(u64, u64)>>),
+    /// naprawę wybrano z klawiatury: po nowym sprawdzeniu fokus wraca na pierwszy problem
+    pub(crate) refocus: bool,
     /// operacja, dla której otwarte jest okno wyboru
     pub(crate) fixing: Option<px_plan::Op>,
     pub page: Page,

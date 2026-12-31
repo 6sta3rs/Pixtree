@@ -25,6 +25,8 @@ pub enum Msg {
     Undone(u64, u64, Vec<(u8, Id)>, Result<String, String>),
     Admin(Result<(), String>),
     Issues(u64, Vec<px_plan::Issue>, Vec<Card>),
+    /// (numer liczenia, rozmiary i ścieżki)
+    Sizes(u64, Vec<((u64, u64), String)>),
     /// (sprawdzenie ciche, przy starcie; wynik)
     Update(bool, Result<Option<update::Release>, String>),
     Installed(u32, Result<(), String>),
@@ -72,6 +74,7 @@ impl App {
                     (self.issues, self.cards, self.checking) = (v, cards, false)
                 }
             }
+            Msg::Sizes(n, v) => self.got_sizes(n, v),
             Msg::Admin(r) => match r {
                 Ok(()) => self.ctx.send_viewport_cmd(egui::ViewportCommand::Close),
                 Err(e) => self.note(

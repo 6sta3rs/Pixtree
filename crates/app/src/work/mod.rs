@@ -3,9 +3,11 @@ mod messages;
 mod results;
 mod scan;
 mod search;
+mod sizes;
 mod tick;
 
 pub use messages::Msg;
+pub(crate) use sizes::size_line;
 
 use crate::{commands::*, model::*, state::*};
 use std::time::Instant;

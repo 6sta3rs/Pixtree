@@ -1,6 +1,8 @@
 //! Kompresuj i Wypakuj tutaj: od razu, obok oryginału, który zostaje.
 use crate::archive::{Archive, Task};
 use crate::commands::*;
+use px_core::inside;
+use px_plan::Op;
 
 impl App {
     pub(crate) fn archive(&mut self, extract: bool) {
@@ -19,6 +21,26 @@ impl App {
     }
     pub(crate) fn archiving(&self) -> bool {
         self.arc.as_ref().is_some_and(|a| a.runs())
+    }
+    /// Archiwum czyta coś z tych ścieżek albo ma to w kolejce: usuwanie i cofanie muszą poczekać.
+    pub(crate) fn archive_needs(&mut self, paths: &[String]) -> bool {
+        let Some(a) = self.arc.as_ref().filter(|a| a.runs()) else { return false };
+        let hit = |t: &&Task| paths.iter().any(|p| inside(p, &t.0) || inside(&t.0, p));
+        let Some((p, _)) = std::iter::once(&a.now).chain(&a.queue).find(hit) else { return false };
+        let l = trf!(
+            "Używa: {}. Poczekaj na koniec albo je zatrzymaj.",
+            "It uses: {}. Wait for it to finish or stop it.",
+            tail(p, 40)
+        );
+        self.note(tr!("Trwa archiwum", "The archive is running"), &l, true);
+        true
+    }
+    /// Spakowane oryginały trafiają do planu, nigdy od razu do Kosza.
+    pub(crate) fn plan_originals(&mut self, v: Vec<String>) {
+        let del = |src| Op { kind: Kind::Delete, src, dst: String::new(), task: String::new() };
+        if !self.warn_protected(&v) && self.edit_plan(|p| p.add_many(v.into_iter().map(del).collect())) {
+            self.s.plan_open = true
+        }
     }
     /// Co klatkę: odbiera wynik i dokłada go do drzew, gdy nikt inny ich teraz nie podmienia.
     pub(crate) fn archive_tick(&mut self) {

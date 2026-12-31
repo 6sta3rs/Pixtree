@@ -87,6 +87,12 @@ pub(crate) fn footer(a: &mut App, ui: &Ui, r: Rect) {
         tm(p, 12.0, cy, &f.map_or(esc.into(), |f| format!("Enter: {}   {esc}", f.label)), DIM, 12.0, room);
         return;
     }
+    // panel planu widać tylko w drzewie, a zlecony start może ruszyć z każdej strony
+    if let Some(l) = a.waiting.as_ref().and_then(|_| a.held_up()).filter(|_| page != Page::Review) {
+        ic(p, Ic::Pause, 20.0, cy, HIT, 1.0);
+        tm(p, 32.0, cy, &format!("Plan: {l}"), HIT, 12.0, room - 20.0);
+        return;
+    }
     let hint = match page {
         Page::Tree if !a.query.is_empty() && a.hover.is_none() => Some(tr!(
             "Enter: pierwsze trafienie   Spacja: zaznacz   Esc: zamknij szukanie",
