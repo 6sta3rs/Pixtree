@@ -17,7 +17,7 @@ pub(super) struct Load {
     pub rank: (u8, u64),
     /// najwolniejszy z używanych dysków albo oba, gdy są podobne
     pub disks: Vec<String>,
-    /// mało dużych plików: sama nasyca dysk
+    /// średnio od 512 KB na plik: sama nasyca dysk. Przy progu 4 MB plan mieszany na USB trwał 7–19% dłużej niż po kolei
     pub heavy: bool,
     pub bin: bool,
     /// dysk, na którym przybędzie `size.0`
@@ -48,7 +48,7 @@ pub(super) fn weigh(o: &Op, class: u8, forever: bool, kinds: &mut HashMap<String
         size,
         rank: (class + 1, if del { size.1 } else { size.0 + size.1 * FILE }),
         disks: if slow.is_empty() { all } else { slow },
-        heavy: !del && size.0 / size.1.max(1) >= 4 * FILE,
+        heavy: !del && size.0 / size.1.max(1) >= FILE / 2,
         bin: del && !forever,
         fills: b,
     }
