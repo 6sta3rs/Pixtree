@@ -22,10 +22,14 @@ const BLOCK: usize = 8 << 20;
 
 /// Nadaje gotowej rzeczy docelową nazwę w `dir`. Zajęta nazwa dostaje numer, nic nie jest nadpisywane.
 fn place(from: &Path, dir: &str, stem: &str, ext: &str) -> Res<String> {
+    let long = |s: &str| s.encode_utf16().count();
+    // „rozszerzenie” dłuższe niż pół nazwy nie zostawia miejsca na numer przed sobą
+    let whole = format!("{stem}{ext}");
+    let (stem, ext) = if long(ext) > 127 { (&whole[..], "") } else { (stem, ext) };
     let mut i = 1;
     loop {
         let n = if i == 1 { String::new() } else { format!(" ({i})") };
-        let to = format!("{}\\{}{n}{ext}", dir.trim_end_matches('\\'), fit(stem));
+        let to = format!("{}\\{}{n}{ext}", dir.trim_end_matches('\\'), fit(stem, 255 - n.len() - long(ext)));
         i += 1;
         if exists(&to) {
             continue;

@@ -197,3 +197,23 @@ fn change_during_packing_is_an_error() {
     assert!(e.contains("telemetry-42") && e.contains("używany przez"), "{e}");
     no_junk(&t.0)
 }
+/// Pełna nazwa wraca, a skracana jest tylko wtedy, gdy nie mieści się z numerem.
+#[test]
+fn long_names_come_back_whole() {
+    let long = |a: usize, b: usize| format!("{}.{}", "n".repeat(a), "e".repeat(b));
+    for n in [long(244, 3), long(120, 131), "🙂".repeat(125), "d".repeat(255)] {
+        let t = tmp();
+        put(&t.c(&n), "dane");
+        let a = ok(pack(&t.c(&n), &Exec::default())).path;
+        let got = |a: &str| {
+            let u = unpack(a, &Exec::default()).unwrap_or_else(|e| panic!("{n}: {e:?}")).path;
+            assert_eq!(get(&u), "dane");
+            name(&u).to_string()
+        };
+        let second = got(&a);
+        assert!(second != n && second.contains(" (2)") && second.encode_utf16().count() <= 255, "{second}");
+        fs::remove_file(vp(&t.c(&n))).unwrap();
+        assert_eq!(got(&a), n);
+        no_junk(&t.0)
+    }
+}
