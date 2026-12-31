@@ -1,19 +1,26 @@
 //! Ile zostało do końca planu: w trakcie z pomiaru, przed startem z poprzedniego wykonania.
 use crate::state::*;
-use px_plan::{Exec, Job, Kind, Op, Status};
+use px_plan::{Exec, Job, Kind, Lane, Op, Status};
 use std::collections::HashMap;
 
 /// Przedział, w którym prawda leżała przez około 3/4 czasu nagrań: od `x / WIDE` do `x * WIDE`.
 const WIDE: f64 = 1.5;
-/// Praca w sekundach według założeń. Liczą się proporcje między bajtami a plikami, resztę poprawia pomiar.
-fn work(bytes: u64, checked: u64, files: u64, deleted: u64) -> f64 {
-    bytes as f64 / 200e6 + checked as f64 / 300e6 + files as f64 * 0.006 + deleted as f64 * 0.0002
+// Praca w sekundach według założeń. Liczą się proporcje między bajtami a plikami, resztę poprawia pomiar.
+fn copying(bytes: u64, files: u64) -> f64 {
+    bytes as f64 / 200e6 + files as f64 * 0.002
+}
+/// Mały plik kosztuje też przy sprawdzaniu: bez tego plan wyglądał na skończony na 8 s przed końcem.
+fn checking(bytes: u64, files: f64) -> f64 {
+    bytes as f64 / 300e6 + files * 0.004
+}
+fn deleting(files: u64) -> f64 {
+    files as f64 * 0.0002
 }
 fn cost(bytes: u64, files: u64, delete: bool, hash: bool) -> f64 {
     if delete {
-        work(0, 0, 0, files)
+        deleting(files)
     } else {
-        work(bytes, if hash { bytes } else { 0 }, files, 0)
+        copying(bytes, files) + if hash { checking(bytes, files as f64) } else { 0.0 }
     }
 }
 /// Praca jednego dysku; usuwanie osobno, bo biegnie obok kopiowania.
@@ -81,7 +88,7 @@ impl Pace {
         (self.plan > 0.0 && self.real > 0.0).then(|| self.real / self.plan)
     }
 }
-fn queues(jobs: &[Job], st: &[Status], lanes: &[px_plan::Lane], hash: bool) -> HashMap<Id, Queue> {
+fn queues(jobs: &[Job], st: &[Status], lanes: &[Lane], hash: bool) -> HashMap<Id, Queue> {
     let mut out: HashMap<Id, Queue> = HashMap::new();
     for (i, (j, s)) in jobs.iter().zip(st).enumerate() {
         let all = cost(j.bytes, j.files, j.delete, hash);
@@ -93,8 +100,11 @@ fn queues(jobs: &[Job], st: &[Status], lanes: &[px_plan::Lane], hash: bool) -> H
         q.all += all;
         q.done += match (s, lanes.iter().find(|l| l.op == i)) {
             (Status::Done, _) => all,
-            (_, Some(l)) if j.delete => work(0, 0, 0, l.files).min(all),
-            (_, Some(l)) => work(l.done, l.checked, l.files, 0).min(all),
+            (_, Some(l)) if j.delete => deleting(l.files).min(all),
+            (_, Some(l)) => {
+                let seen = j.files as f64 * l.checked as f64 / j.bytes.max(1) as f64;
+                (copying(l.done, l.files) + checking(l.checked, seen)).min(all)
+            }
             _ => 0.0,
         };
         q.busy |= *s == Status::Running;
@@ -189,41 +199,34 @@ impl App {
 mod tests {
     use super::*;
 
-    /// Prawdziwe nagranie: 9 operacji, 2952 pliki, 46 s z dysku SSD na dysk USB.
+    /// Prawdziwe nagranie: 9 operacji, 2952 pliki, 36 s z dysku SSD na dysk USB.
+    /// Wiersz: `t` sekundy, stany operacji, potem `operacja:bajty:pliki:sprawdzone` każdego toru.
     #[test]
     fn time_left_is_close_on_a_recorded_run() {
         for thin in [1, 4] {
             let (mut jobs, mut rows, mut end) = (vec![], vec![], 0.0);
             for l in include_str!("usb.trace").lines() {
                 let w: Vec<&str> = l.split_whitespace().collect();
-                let n = |i: usize| w[i].parse::<f64>().unwrap();
+                let n = |i: usize| w[i].parse::<u64>().unwrap();
+                let secs = || w[1].parse::<f64>().unwrap();
                 match w[0] {
-                    "op" => jobs.push(Job {
-                        bytes: n(2) as u64,
-                        files: n(3) as u64,
-                        disk: "U".into(),
-                        delete: w[1] == "del",
-                    }),
-                    "t" => rows.push((n(1), [n(2) as u64, n(3) as u64, n(4) as u64], w.get(5).copied().unwrap_or(""))),
-                    _ => end = n(1),
+                    "op" => jobs.push(Job { bytes: n(2), files: n(3), disk: "U".into(), delete: w[1] == "del" }),
+                    "t" => rows.push((secs(), w[2..].to_vec())),
+                    _ => end = secs(),
                 }
             }
             let (mut e, mut seen) = (Eta::default(), vec![]);
-            for (t, [mut done, checked, mut files], st) in rows.into_iter().step_by(thin) {
-                let mut q: HashMap<Id, Queue> = HashMap::new();
-                for (j, s) in jobs.iter().zip(st.chars()) {
-                    let x = q.entry((j.disk.clone(), j.delete)).or_default();
-                    x.all += cost(j.bytes, j.files, j.delete, true);
-                    x.busy |= s == 'r';
-                    if j.delete && s == 'd' {
-                        x.done += cost(0, j.files, true, true);
-                        (done, files) = (done - j.bytes, files - j.files)
-                    }
-                }
-                if let Some(x) = q.get_mut(&("U".to_string(), false)) {
-                    x.done = work(done, checked, files, 0)
-                }
-                e.step(t, false, &q);
+            for (t, w) in rows.into_iter().step_by(thin) {
+                let st = w[0].chars().map(|c| match c {
+                    'd' => Status::Done,
+                    'r' => Status::Running,
+                    _ => Status::Waiting,
+                });
+                let lanes = w[1..].iter().map(|l| {
+                    let n: Vec<u64> = l.split(':').map(|x| x.parse().unwrap()).collect();
+                    Lane { op: n[0] as usize, done: n[1], files: n[2], checked: n[3], ..Default::default() }
+                });
+                e.step(t, false, &queues(&jobs, &st.collect::<Vec<_>>(), &lanes.collect::<Vec<_>>(), true));
                 seen.push((t, e.left))
             }
             assert!(seen.iter().all(|x| x.0 >= 5.0 || x.1.is_none()), "na początku milczy");
@@ -245,7 +248,7 @@ mod tests {
         let job = |d: &str| Job { bytes: 1 << 30, files: 1, disk: d.into(), delete: false };
         let jobs = [job("A"), job("A"), job("B")];
         let st = [Status::Failed(px_plan::Why::Locked, String::new()), Status::Running, Status::Waiting];
-        let q = queues(&jobs, &st, &[px_plan::Lane { op: 1, done: 1 << 29, ..Default::default() }], false);
+        let q = queues(&jobs, &st, &[Lane { op: 1, done: 1 << 29, ..Default::default() }], false);
         let (a, b) = (&q[&("A".to_string(), false)], &q[&("B".to_string(), false)]);
         assert!((a.done / a.all - 0.5).abs() < 0.01 && a.all == b.all && a.busy && !b.busy);
     }
