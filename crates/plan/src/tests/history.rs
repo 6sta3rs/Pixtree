@@ -120,3 +120,20 @@ fn move_saved_before_original_goes() {
     HOOK.with(|h| *h.borrow_mut() = None);
     assert!(r.done == 1 && *seen.lock().unwrap());
 }
+/// Raport wskazuje wpis tylko wtedy, gdy jest co cofnąć: przeniesienie, a nie kopia czy usunięcie na stałe.
+#[test]
+fn report_points_at_what_can_be_undone() {
+    let t = tmp();
+    for f in ["a", "k", "u"] {
+        put(&t.c(f), f)
+    }
+    let copy = op(Copy, &t.c("k"), &t.c("k2"));
+    let (r, _) = go(vec![copy, op(Delete, &t.c("u"), ""), op(NewDir, &t.c("n"), "")]);
+    assert!(r.done == 3 && r.id.is_none(), "{r:?}");
+    let (r, _) = go(vec![op(Move, &t.c("nie ma"), &t.c("x"))]);
+    assert!(r.done == 0 && r.id.is_none(), "{r:?}");
+    let (r, _) = go(vec![op(Copy, &t.c("k"), &t.c("k3")), op(Move, &t.c("a"), &t.c("a2"))]);
+    assert_eq!(r.id, Some(entry(&t.c("a")).id));
+    undo(r.id.unwrap()).unwrap();
+    assert!(there(&t.c("a")) && !there(&t.c("a2")) && there(&t.c("k3")));
+}

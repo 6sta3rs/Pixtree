@@ -34,6 +34,8 @@ impl App {
         self.toast = None;
         self.plan = left;
         self.undo.clear();
+        // Ctrl+Z zaraz po wykonaniu cofa to, co da się cofnąć
+        self.undo.extend(rep.id.map(|id| Und::History(id, vec![])));
         self.save_plan();
         self.page = Page::Result;
         self.refresh_drives();

@@ -108,6 +108,9 @@ pub struct Report {
     pub failed: Vec<(String, String)>,
     pub freed: u64,
     pub secs: f32,
+    /// wpis w historii, który da się cofnąć (przeniesienia i Kosz); kopie i usunięcia na stałe go nie mają
+    #[serde(default)]
+    pub id: Option<u64>,
 }
 
 /// Wynik `recycle` i `delete_forever`, prawdziwy także po częściowym niepowodzeniu.

@@ -212,6 +212,7 @@ pub fn execute(plan: &Plan, o: Opts, p: &Exec) -> Report {
             say(e, true)
         }
     }
+    rep.id = books[2].id();
     for s in p.status.lock().unwrap().iter_mut().filter(|s| **s == Status::Waiting) {
         *s = Status::Skipped
     }
