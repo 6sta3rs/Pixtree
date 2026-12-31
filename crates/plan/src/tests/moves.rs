@@ -252,7 +252,7 @@ fn streams_of_a_folder_are_seen() {
     let t = tmp();
     fs::create_dir(t.c("f")).unwrap();
     fs::write(t.c("f:dane"), "folder").unwrap();
-    assert_eq!(sys::streams(&vp(&t.c("f"))).unwrap(), [(":dane:$DATA".into(), 6)]);
+    assert_eq!(sys::streams(&vp(&t.c("f"))).unwrap(), [(":dane:$DATA".into(), 6, blake3::hash(b"folder"))]);
 }
 #[test]
 fn flush_keeps_attributes() {

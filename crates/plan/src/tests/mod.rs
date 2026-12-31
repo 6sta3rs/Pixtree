@@ -13,6 +13,7 @@ mod pack_bad;
 mod protected;
 mod recycle;
 mod state;
+mod streams;
 mod text;
 mod validate;
 

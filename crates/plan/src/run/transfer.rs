@@ -130,7 +130,8 @@ fn transfer_in(src: &str, dst: &str, hash: bool, keep: bool, p: &Exec) -> Res<(M
         calm(aside).map_err(undo_copy)?;
         let late = calm(|| {
             hook("oryginał odłożony");
-            Ok(diff(&c.l, &list(&old, &Exec::default())?, true).map(changed))
+            let x = diff(&c.l, &list(&old, &Exec::default())?, true);
+            Ok(x.map_or_else(|| c.other_streams(&old), |x| Ok(Some(x)))?.map(changed))
         });
         let f = match late {
             Ok(None) => return Ok((Moved { bytes, files, cross: true, note: None }, Some((old, c.l)))),
@@ -146,7 +147,8 @@ fn transfer_in(src: &str, dst: &str, hash: bool, keep: bool, p: &Exec) -> Res<(M
             return Err(undo_copy(f));
         }
         // poprawiamy tylko kopię, w której nikt niczego nie zmienił, kiedy stała na miejscu
-        if !matches!(list(&part, &Exec::default()), Ok(n) if diff(&copy, &n, true).is_none()) {
+        let ours = matches!(list(&part, &Exec::default()), Ok(n) if diff(&copy, &n, true).is_none());
+        if !ours || !matches!(c.other_streams(&part), Ok(None)) {
             return Err(clean(f));
         }
     }

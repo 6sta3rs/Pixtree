@@ -5,12 +5,11 @@ use super::{
     files::del_listed,
     hook,
     list::{diff, list, only, sums, Ent, K},
-    Fail, Res,
+    wait, Fail, Res,
 };
 use crate::{path::show, sys, Exec, Why};
 use px_core::trf;
 use std::collections::{HashMap, HashSet};
-use std::ffi::OsString;
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering::Relaxed;
@@ -36,7 +35,7 @@ pub(super) fn cloud(e: &Ent, at: &Path) -> Res<()> {
     );
     Err(Fail::Msg(Why::Cloud, text))
 }
-fn lost(at: &Path, ads: &[(OsString, u64)]) -> Fail {
+fn lost(at: &Path, ads: &[sys::Stream]) -> Fail {
     let n = ads
         .iter()
         .map(|x| x.0.to_string_lossy().trim_start_matches(':').trim_end_matches(":$DATA").to_string())
@@ -99,20 +98,21 @@ impl<'a> Copying<'a> {
             hook("skopiowane");
             *self.p.current.lock().unwrap() = trf!("Sprawdzanie kopii: {}", "Checking the copy: {}", self.dst);
             let now = list(self.s, self.p)?;
-            let Some(x) = diff(&self.l, &now, true) else { break };
+            let x = diff(&self.l, &now, true).map_or_else(|| self.dir_streams(), |x| Ok(Some(x)))?;
+            let Some(x) = x else { break };
             if !self.again() {
                 return Err(changed(x));
             }
             self.drop_old(now)?
         }
-        finish_dirs(&self.l, self.s, self.part)?;
+        finish_dirs(&self.l, self.part)?;
         self.copy = list(self.part, self.p)?;
         // daty kopii są pewne tylko na NTFS
         if let Some(x) = diff(&self.l, &self.copy, self.how.ntfs) {
             let text = trf!("kopia różni się od oryginału: {x}", "the copy differs from the original: {x}");
             return Err(Fail::Msg(Why::Differs, text));
         }
-        for e in self.l.iter().filter(|e| !e.ads.is_empty()) {
+        for e in self.l.iter().filter(|e| e.kind == K::File && !e.ads.is_empty()) {
             let b = e.at(self.part);
             let got = sys::streams(&b).map_err(|x| bad(x, &b))?;
             if !e.ads.iter().all(|x| got.contains(x)) {
@@ -124,6 +124,59 @@ impl<'a> Copying<'a> {
             Some(e) if self.how.safe => flush(&e.at(self.part), true),
             _ => Ok(()),
         }
+    }
+    /// Kopiuje strumienie folderów. Ich zmiany nie widać w spisie, więc od razu porównuje treść i zwraca folder,
+    /// w którym ktoś właśnie pisał.
+    fn dir_streams(&mut self) -> Res<Option<String>> {
+        if !self.named && self.how.keep {
+            return Ok(None);
+        }
+        for e in self.l.iter_mut().filter(|e| e.kind == K::Dir) {
+            wait(self.p)?;
+            let (a, b) = (e.at(self.s), e.at(self.part));
+            let read = |p: &Path| sys::streams(p).map_err(|x| bad(x, p));
+            // folder albo strumień zdążył zniknąć: to też zmiana, więc poprawi ją następna runda
+            let away = |r: &Res<_>| matches!(r, Err(Fail::Msg(Why::Changed, _)));
+            let now = read(&a);
+            if away(&now) {
+                return Ok(Some(e.label()));
+            }
+            e.ads = now?;
+            if !self.named && !e.ads.is_empty() {
+                return Err(lost(&a, &e.ads));
+            }
+            // w następnej rundzie kopia ma już strumienie z poprzedniej
+            let was = if self.named { read(&b)? } else { vec![] };
+            if was == e.ads {
+                continue;
+            }
+            hook("strumienie");
+            let copy = || {
+                sys::set_attrs(&b, 0)?; // kopia z poprzedniej rundy może być już tylko do odczytu
+                was.iter().try_for_each(|x| sys::del_stream(&b, &x.0))?;
+                e.ads.iter().try_for_each(|x| sys::copy_stream(&a, &b, &x.0))
+            };
+            let r = copy();
+            let now = read(&a);
+            if away(&now) || now? != e.ads {
+                return Ok(Some(e.label()));
+            }
+            r.map_err(|x| bad(x, &b))?;
+            if read(&b)? != e.ads {
+                return Err(lost(&a, &e.ads));
+            }
+        }
+        Ok(None)
+    }
+    /// Pierwszy folder w `root`, którego strumienie są inne niż skopiowane.
+    pub fn other_streams(&self, root: &Path) -> Res<Option<String>> {
+        for e in self.l.iter().filter(|e| e.kind == K::Dir) {
+            let at = e.at(root);
+            if sys::streams(&at).map_err(|x| bad(x, &at))? != e.ads {
+                return Ok(Some(e.label()));
+            }
+        }
+        Ok(None)
     }
     /// Zużywa jedną z dodatkowych rund.
     pub fn again(&mut self) -> bool {

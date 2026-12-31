@@ -77,12 +77,9 @@ pub(super) fn flush(b: &Path, full: bool) -> Res<()> {
     again(8, || sys::flush(b, full)).map_err(|x| bad(x, b))
 }
 /// Cechy folderów, na końcu: dopisywanie plików zmienia ich daty.
-pub(super) fn finish_dirs(l: &[Ent], src: &Path, part: &Path) -> Res<()> {
+pub(super) fn finish_dirs(l: &[Ent], part: &Path) -> Res<()> {
     for e in l.iter().rev().filter(|e| e.kind == K::Dir) {
         let b = e.at(part);
-        for (n, _) in &e.ads {
-            sys::copy_stream(&e.at(src), &b, n).map_err(|x| bad(x, &b))?
-        }
         let a = e.meta.file_attributes() & 0x2027; // tylko do odczytu, ukryty, systemowy, archiwalny, bez indeksowania
         if a != 0 {
             let _ = sys::set_attrs(&b, a);

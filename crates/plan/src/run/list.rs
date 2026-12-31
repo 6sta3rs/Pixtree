@@ -3,7 +3,6 @@ use super::{bad, calm, wait, Fail, Res};
 use crate::{path::*, sys, Exec};
 use px_core::tr;
 use std::collections::HashMap;
-use std::ffi::OsString;
 use std::fs::{self, Metadata};
 use std::io;
 use std::os::windows::fs::{FileTypeExt, MetadataExt};
@@ -29,9 +28,17 @@ pub struct Ent {
     pub(super) meta: Metadata,
     pub(super) link: Vec<u8>,
     /// strumienie, których nie przeniesie zwykłe kopiowanie
-    pub(super) ads: Vec<(OsString, u64)>,
+    pub(super) ads: Vec<sys::Stream>,
 }
 impl Ent {
+    pub(super) fn label(&self) -> String {
+        let s = self.rel.to_string_lossy();
+        if s.is_empty() {
+            tr!("(cały element)", "(the whole item)").into()
+        } else {
+            s.into()
+        }
+    }
     pub(super) fn at(&self, root: &Path) -> PathBuf {
         if self.rel.as_os_str().is_empty() {
             root.into()
@@ -84,8 +91,7 @@ pub(super) fn only(a: &[Ent], b: &[Ent]) -> Vec<Ent> {
 pub(super) fn diff(a: &[Ent], b: &[Ent], time: bool) -> Option<String> {
     let i =
         a.iter().zip(b).position(|(x, y)| !same(x, y, time)).or((a.len() != b.len()).then_some(a.len().min(b.len())))?;
-    let s = a.get(i).or(b.get(i)).map(|x| x.rel.to_string_lossy().into_owned()).unwrap_or_default();
-    Some(if s.is_empty() { tr!("(cały element)", "(the whole item)").into() } else { s })
+    a.get(i).or(b.get(i)).map(|x| x.label())
 }
 pub(super) fn sums(l: &[Ent]) -> (u64, u64) {
     (l.iter().map(|e| e.size).sum(), l.iter().filter(|e| e.kind == K::File).count() as u64)
