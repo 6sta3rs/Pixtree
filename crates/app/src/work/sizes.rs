@@ -14,6 +14,29 @@ impl App {
         let one = |p: &String| self.sizes.1.get(p).copied().flatten();
         paths.iter().try_fold((0, 0), |x, p| one(p).map(|y| (x.0 + y.0, x.1 + y.1)))
     }
+    /// Co plan skasuje na stałe.
+    pub(crate) fn for_good(&self) -> Vec<String> {
+        let del = self.plan.ops.iter().filter(|o| self.s.permanent && o.kind == px_plan::Kind::Delete);
+        del.map(|o| o.src.clone()).collect()
+    }
+    /// Plan, który kasuje na stałe, rusza tylko ze strony, na której stoi lista tych rzeczy z rozmiarami.
+    pub(crate) fn may_start(&mut self) -> bool {
+        let v = self.for_good();
+        if v.is_empty() {
+            return true;
+        }
+        if self.page == Page::Review {
+            return self.size_now(&v).is_some();
+        }
+        self.forget_sizes();
+        self.page = Page::Review;
+        self.note(
+            tr!("Zobacz, co zniknie na stałe", "See what goes permanently"),
+            tr!("Lista jest po prawej. Potem wykonaj plan.", "The list is on the right. Then run the plan."),
+            false,
+        );
+        false
+    }
     /// Następne `size_now` liczy od nowa, a spóźniony wynik poprzedniego liczenia przepada.
     pub(crate) fn forget_sizes(&mut self) {
         self.sizes = (self.sizes.0 + 1, Default::default())

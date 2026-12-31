@@ -165,6 +165,30 @@ fn focus_goes_to_the_next_problem_and_then_to_run() {
     std::fs::remove_dir_all(&d).unwrap();
 }
 #[test]
+fn plan_deletes_permanently_only_after_the_list_with_sizes() {
+    let (_g, mut a) = screen();
+    let d = temp("list");
+    let f = format!("{d}\\{}.log", "telemetry-rack-07-".repeat(5));
+    std::fs::write(&f, "12345").unwrap();
+    (a.plan.ops, a.dirty, a.s.permanent) = (vec![op(Kind::Delete, &f, "")], false, true);
+    a.deleting = true; // zajęty program tylko zapamiętuje start, więc nic nie ginie
+    a.page = Page::Result;
+    a.run(Cmd::Execute);
+    assert!(a.waiting.is_none() && a.page == Page::Review, "najpierw lista");
+    a.run(Cmd::Execute);
+    assert!(a.waiting.is_none(), "rozmiar jeszcze nieznany");
+    until(&mut a, measured);
+    let v = frame(&mut a, vec![]);
+    assert!(has(&v, &format!("{f}, {}", size_line(Some((5, 1))))) && has(&v, "Wykonaj plan"), "{v:?}");
+    a.run(Cmd::Execute);
+    assert!(a.waiting.is_some());
+    // do Kosza rusza bez listy
+    (a.waiting, a.s.permanent, a.page) = (None, false, Page::Result);
+    a.run(Cmd::Execute);
+    assert!(a.waiting.is_some() && std::path::Path::new(&f).exists());
+    std::fs::remove_dir_all(&d).unwrap();
+}
+#[test]
 fn waiting_start_is_seen_and_its_end_is_said() {
     let (_g, mut a) = screen();
     a.plan.ops = vec![op(Kind::Delete, FILM, "")];

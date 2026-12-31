@@ -93,6 +93,7 @@ impl App {
         // sprawdzanie zagląda na dysk, więc nie może blokować okna
         self.issues.clear();
         self.cards.clear();
+        self.forget_sizes();
         self.checking = !self.plan.ops.is_empty();
         if self.checking {
             let (plan, trees, rev) = (self.plan.clone(), self.trees.clone(), self.trev);

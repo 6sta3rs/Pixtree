@@ -5,6 +5,7 @@ use crate::planning::{
     eta::{span, Before},
     problems::stuck,
 };
+use crate::work::size_line;
 use px_plan::{Level, Why};
 
 pub(crate) fn review(a: &mut App, ui: &Ui, r: Rect) {
@@ -29,7 +30,7 @@ pub(crate) fn review(a: &mut App, ui: &Ui, r: Rect) {
             tb(ui.painter(), x, y, &trf!("Uwagi ({})", "Warnings ({})", cards.len() - bad), WH, 13.0);
             y = cards::cards(a, ui, x, e, y + 22.0, &cards[bad..]) + 14.0
         }
-        options(a, ui, x, y)
+        options(a, ui, x, e, y)
     });
     a.cards = cards;
 }
@@ -125,7 +126,7 @@ fn after(a: &App, ui: &Ui, x: f32, e: f32, mut y: f32, held: &std::collections::
     y + 14.0
 }
 /// Ustawienia, które dotyczą tego planu: bez kopii i usunięć nie ma o co pytać.
-fn options(a: &mut App, ui: &Ui, x: f32, mut y: f32) -> f32 {
+fn options(a: &mut App, ui: &Ui, x: f32, e: f32, mut y: f32) -> f32 {
     let p = ui.painter();
     let far = |o: &Op| !px_core::norm(&o.src).get(..2).is_some_and(|l| px_core::norm(&o.dst).starts_with(l));
     if a.plan.ops.iter().any(|o| o.kind == Kind::Copy || o.kind == Kind::Move && far(o)) {
@@ -143,7 +144,8 @@ fn options(a: &mut App, ui: &Ui, x: f32, mut y: f32) -> f32 {
         tb(p, x, y, tr!("Usuwane foldery", "Deleted folders"), WH, 13.0);
         let v = [tr!("do Kosza", "to Recycle Bin"), tr!("na stałe", "permanently")];
         if let (Some(i), _) = seg(ui, x, y + 26.0, &v, a.s.permanent as usize) {
-            a.s.permanent = i == 1
+            a.s.permanent = i == 1;
+            a.forget_sizes()
         }
         let del = fmt_size(a.ov.sum.iter().map(|s| s.del).sum());
         let (l, c) = if a.s.permanent {
@@ -154,7 +156,27 @@ fn options(a: &mut App, ui: &Ui, x: f32, mut y: f32) -> f32 {
             (l, DIM)
         };
         t(p, x, y + 50.0, &l, c, 11.0);
-        y += 78.0
+        y = gone(a, ui, x, e, y + 72.0) + 6.0
+    }
+    y
+}
+/// Wszystko, co plan skasuje na stałe: cała nazwa, folder i rozmiar na dysku w tej chwili.
+fn gone(a: &mut App, ui: &Ui, x: f32, e: f32, mut y: f32) -> f32 {
+    let v = a.for_good();
+    a.size_now(&v); // jedno liczenie dla całej listy
+    for s in &v {
+        let size = size_line(a.size_now(std::slice::from_ref(s)));
+        let mut rows = whole(s, ((e - x) / (11.0 * CW)) as usize);
+        rows.push((size.clone(), WH));
+        let r = r4(x, y, e - x, rows.len() as f32 * 15.0);
+        if ui.clip_rect().intersects(r) {
+            for (i, (l, c)) in rows.iter().enumerate() {
+                t(ui.painter(), x, y + 7.0 + i as f32 * 15.0, l, *c, 11.0);
+            }
+        }
+        let re = ui.interact(r, ui.scope_id().with(("gone", s)), Sense::hover());
+        re.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{s}, {size}")));
+        y = r.bottom() + 8.0
     }
     y
 }
@@ -163,6 +185,8 @@ fn footer(a: &mut App, ui: &Ui, s: Rect, foot: f32, held: usize, bad: usize) -> 
     let (x, e) = (s.left() + 20.0, s.right() - 20.0);
     let all = a.plan.ops.len();
     let go = all.saturating_sub(held);
+    let gone = a.for_good();
+    let known = a.size_now(&gone).is_some();
     let run = r4(x, foot + 10.0, e - x, 34.0);
     let say = if a.waiting.is_some() {
         a.held_up().map(|t| (t.to_string(), WH))
@@ -187,15 +211,17 @@ fn footer(a: &mut App, ui: &Ui, s: Rect, foot: f32, held: usize, bad: usize) -> 
             a.cmds.push(Cmd::NoWait)
         }
     } else {
-        let l = if held == 0 || go == 0 {
+        let l = if !known {
+            tr!("Liczę rozmiar…", "Measuring…").to_string()
+        } else if held == 0 || go == 0 {
             tr!("Wykonaj plan", "Run plan").to_string()
         } else {
             trf!("Wykonaj {go} z {all}", "Run {go} of {all}")
         };
         let id = ui.scope_id().with("run");
-        if button_id(ui, id, run, &l, Some(Ic::Move), if go > 0 { St::Primary } else { St::Off }, 12.0) {
+        if button_id(ui, id, run, &l, Some(Ic::Move), if go > 0 && known { St::Primary } else { St::Off }, 12.0) {
             a.cmds.push(Cmd::Execute)
-        } else if bad == 0 && go > 0 {
+        } else if bad == 0 && go > 0 && known {
             refocus(a, ui, id)
         }
     }

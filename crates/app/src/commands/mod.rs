@@ -161,7 +161,11 @@ impl App {
             Cmd::PlanClear => self.plan_clear(),
             Cmd::PlanCheck => self.plan_check(),
             Cmd::Junk => self.junk(),
-            Cmd::Execute => self.execute(),
+            Cmd::Execute => {
+                if self.may_start() {
+                    self.execute()
+                }
+            }
             Cmd::NoWait => self.waiting = None,
             Cmd::Fix(v) => self.fix(v),
             Cmd::SkipFailed => self.skip_failed(),
