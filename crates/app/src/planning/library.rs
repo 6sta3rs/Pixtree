@@ -165,7 +165,7 @@ pub fn missing(p: &Plan, exists: impl Fn(&str) -> bool) -> Vec<usize> {
         }
     }
     // folder, z którego brakująca pozycja miała coś zabrać: może to tam nadal leżeć pod inną nazwą
-    out = super::problems::with_deletes(&p.ops, &out);
+    out = px_plan::Ties::new(&p.ops).with(&out);
     out.sort();
     out
 }

@@ -1,8 +1,8 @@
 //! Co zatrzymuje plan i jakim jednym kliknięciem ruszyć dalej. Pierwszy wybór jest zalecany.
-use crate::commands::{Cmd, Fix};
+use crate::commands::{target_busy, Cmd, Fix};
 use crate::state::Page;
-use px_core::{inside, norm};
-use px_plan::{Issue, Kind, Level, Op, Status, Why};
+use px_core::inside;
+use px_plan::{Issue, Kind, Level, Op, Status, Ties, Why};
 use std::collections::HashSet;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -59,6 +59,7 @@ fn title(w: Why, o: &Op) -> Option<&'static str> {
         Why::Unfit => tr!("Ten dysk nie przechowa tych danych", "This drive cannot store this data"),
         Why::Differs => tr!("Kopia różni się od oryginału", "The copy differs from the original"),
         Why::Part => tr!("Usunięta została tylko część", "Only a part was deleted"),
+        Why::Leftover => tr!("Zostało coś z przeniesionego oryginału", "Something is left of the moved original"),
         Why::Duplicate => tr!("Duplikat albo jego kopia się zmieniły", "A duplicate or its copy has changed"),
         Why::Other => tr!("Nie udało się", "It did not work"),
         _ => return None,
@@ -81,12 +82,13 @@ fn cards(ops: &[Op], found: Vec<Found>, ran: bool) -> Vec<Card> {
         }
     }
     out.sort_by_key(|x| !x.2 .2);
+    let ties = Ties::new(if out.is_empty() { &[] } else { ops });
     out.into_iter()
         .map(|(_, mut v, (_, why, bad, title, text))| {
             v.retain(|&i| i < ops.len());
             v.sort();
             v.dedup();
-            let (btn, auto) = if v.is_empty() { (vec![], false) } else { choices(ops, &v, why, ran) };
+            let (btn, auto) = if v.is_empty() { (vec![], false) } else { choices(ops, &ties, &v, why, ran) };
             Card { bad, title, text, ops: list(ops, &v), btn, auto: auto && bad }
         })
         .collect()
@@ -94,24 +96,14 @@ fn cards(ops: &[Op], found: Vec<Found>, ran: bool) -> Vec<Card> {
 fn list(ops: &[Op], v: &[usize]) -> Vec<Op> {
     v.iter().map(|&i| ops[i].clone()).collect()
 }
-/// Te operacje i usunięcia, które miały ruszyć dopiero po nich: bez nich skasowałyby to, co plan chciał uratować.
-pub fn with_deletes(ops: &[Op], mine: &[usize]) -> Vec<usize> {
-    let waits = |d: &Op| {
-        mine.iter().map(|&i| &ops[i]).any(|o| {
-            !matches!(o.kind, Kind::Delete | Kind::NewDir) && (inside(&o.src, &d.src) || norm(&o.dst) == norm(&d.src))
-        })
-    };
-    let more = (0..ops.len()).filter(|i| !mine.contains(i) && ops[*i].kind == Kind::Delete && waits(&ops[*i]));
-    mine.iter().copied().chain(more).collect()
-}
-fn choices(ops: &[Op], mine: &[usize], why: Why, ran: bool) -> (Vec<Btn>, bool) {
+fn choices(ops: &[Op], ties: &Ties, mine: &[usize], why: Why, ran: bool) -> (Vec<Btn>, bool) {
     let btn = |l: &str, does| Btn { label: l.into(), does, ask: false };
     let run = |l: &str, c| btn(l, Does::Run(c));
     let fix = |l: &str, f| run(l, Cmd::Fix(vec![f]));
     let ask = |l: &str, f| Btn { ask: true, ..fix(l, f) };
     let all = list(ops, mine);
     let one = (all.len() == 1).then(|| all[0].clone());
-    let out = with_deletes(ops, mine);
+    let out = ties.with(mine);
     let drop = || {
         let l = match out.len() {
             1 => tr!("Wycofaj", "Remove").to_string(),
@@ -120,7 +112,7 @@ fn choices(ops: &[Op], mine: &[usize], why: Why, ran: bool) -> (Vec<Btn>, bool) 
         };
         fix(&l, Fix::Drop(list(ops, &out)))
     };
-    let again = || run(tr!("Spróbuj ponownie", "Try again"), Cmd::Retry);
+    let again = || run(tr!("Spróbuj ponownie", "Try again"), Cmd::Execute);
     let bin = || run(tr!("Otwórz Kosz", "Open Recycle Bin"), Cmd::RecycleBin);
     let show = |p: &str| run(tr!("Pokaż w Eksploratorze", "Show in Explorer"), Cmd::ExplorerPath(p.into()));
     let disks = || btn(tr!("Inny dysk", "Other drive"), Does::Disks(all.clone()));
@@ -150,28 +142,36 @@ fn choices(ops: &[Op], mine: &[usize], why: Why, ran: bool) -> (Vec<Btn>, bool) 
             (v.into_iter().take(3).map(keep).collect(), clear)
         }
         Why::SameTarget if all.len() > 1 => {
-            let v = with_deletes(ops, &mine[1..]);
+            let v = ties.with(&mine[1..]);
             let l = tr!("Zostaw tylko pierwszą", "Keep only the first");
             (vec![both(all[1..].to_vec()), fix(l, Fix::Drop(list(ops, &v)))], true)
         }
-        Why::Doomed => (
-            vec![
-                fix(tr!("Wycofaj usunięcie", "Remove the delete"), Fix::Drop(some(&del))),
-                fix(tr!("Wycofaj przeniesienie", "Remove the move"), Fix::Drop(some(&|o| !del(o)))),
-            ],
-            true,
-        ),
+        Why::Doomed => {
+            let v = ties.with(&mine.iter().copied().filter(|&i| !del(&ops[i])).collect::<Vec<_>>());
+            // oprócz usunięcia z tej karty na przeniesienie mogło czekać inne, z folderu, z którego ono zabiera
+            let l = if v.iter().any(|&i| del(&ops[i])) {
+                tr!("Wycofaj przeniesienie i usunięcie źródła", "Remove the move and the source delete")
+            } else {
+                tr!("Wycofaj przeniesienie", "Remove the move")
+            };
+            let keep = fix(tr!("Wycofaj usunięcie", "Remove the delete"), Fix::Drop(some(&del)));
+            (vec![keep, fix(l, Fix::Drop(list(ops, &v)))], true)
+        }
         Why::Exists | Why::Taken => {
             let mut v = vec![fix(tr!("Zachowaj oba", "Keep both"), Fix::Beside(all.clone()))];
-            // celu, w którym leży źródło, nie da się zastąpić
-            if why == Why::Exists && all.iter().all(|o| !o.dst.is_empty() && !inside(&o.src, &o.dst)) {
+            // celu, w którym leży źródło, nie da się zastąpić, a z tym, co plan już zmienia, nie wiadomo, co by się stało
+            if why == Why::Exists
+                && all.iter().all(|o| !o.dst.is_empty() && !inside(&o.src, &o.dst) && !target_busy(ops, o))
+            {
                 v.push(fix(tr!("Zastąp, stare do Kosza", "Replace, old to Bin"), Fix::Swap(all.clone())))
             }
             v.push(drop());
             (v, true)
         }
-        Why::Inside => {
-            let to = one.map(|o| fix(tr!("Wybierz inny cel", "Pick another target"), Fix::Target(o)));
+        Why::Inside | Why::UnderFile => {
+            let to = one
+                .filter(|o| !o.dst.is_empty())
+                .map(|o| fix(tr!("Wybierz inny cel", "Pick another target"), Fix::Target(o)));
             (to.into_iter().chain([drop()]).collect(), false)
         }
         Why::Loop => {
@@ -180,7 +180,7 @@ fn choices(ops: &[Op], mine: &[usize], why: Why, ran: bool) -> (Vec<Btn>, bool) 
             let name = |i: usize| ops[i].src.rsplit('\\').next().unwrap_or("").to_string();
             let one = |i: usize| {
                 let l = trf!("Wycofaj: {}", "Remove: {}", name(i));
-                fix(&l, Fix::Drop(list(ops, &with_deletes(ops, &[i]))))
+                fix(&l, Fix::Drop(list(ops, &ties.with(&[i]))))
             };
             (v.into_iter().take(2).map(one).collect(), true)
         }
@@ -191,13 +191,13 @@ fn choices(ops: &[Op], mine: &[usize], why: Why, ran: bool) -> (Vec<Btn>, bool) 
                 return (pick.into_iter().chain([drop()]).collect(), false);
             }
             // element mógł zostać w tym folderze pod nową nazwą
-            let rest = ask(tr!("Usuń folder mimo to", "Delete the folder anyway"), Fix::Drop(all.clone()));
+            let rest = ask(tr!("Usuń folder mimo to", "Delete the folder anyway"), Fix::Only(all.clone()));
             ([drop()].into_iter().chain(pick).chain([rest]).collect(), true)
         }
         Why::Arrived => (vec![drop(), show(&all[0].dst)], true),
         Why::Path | Why::Protected => (vec![drop()], true),
         Why::Drive => {
-            let back = run(tr!("Sprawdź ponownie", "Check again"), if ran { Cmd::Retry } else { Cmd::PlanCheck });
+            let back = run(tr!("Sprawdź ponownie", "Check again"), if ran { Cmd::Execute } else { Cmd::PlanCheck });
             let here = |o: &Op| !o.dst.is_empty() && o.src.get(..3).is_some_and(px_plan::exists);
             let to = all.iter().all(here).then(disks);
             ([back].into_iter().chain(to).chain([drop()]).collect(), false)
@@ -212,7 +212,7 @@ fn choices(ops: &[Op], mine: &[usize], why: Why, ran: bool) -> (Vec<Btn>, bool) 
             let find = run(tr!("Szukaj ponownie", "Search again"), Cmd::Page(Page::Dups));
             (vec![fix(tr!("Zachowaj plik", "Keep the file"), Fix::Drop(all.clone())), find], true)
         }
-        Why::Cloud | Why::Part => (vec![show(&all[0].src), drop()], false),
+        Why::Cloud | Why::Part | Why::Leftover => (vec![show(&all[0].src), drop()], false),
         _ if ran => (vec![again(), drop()], false),
         _ => (vec![drop()], false),
     }

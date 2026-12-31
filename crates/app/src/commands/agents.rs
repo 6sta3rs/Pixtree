@@ -15,11 +15,21 @@ impl App {
     }
     pub(crate) fn accept_proposal(&mut self, id: String, pick: Vec<usize>) {
         let Some(p) = self.props.iter().find(|p| p.id == id).cloned() else { return };
-        let n = pick.len() as u64;
         let task = p.who.clone();
-        let ops: Vec<Op> =
-            pick.iter().filter_map(|&i| p.items.get(i)).map(|i| Op { task: task.clone(), ..i.op.clone() }).collect();
-        let size = pick.iter().filter_map(|&i| p.items.get(i)).map(|i| i.size).sum();
+        let same = |x: &Op, o: &Op| px_core::norm(&x.src) == px_core::norm(&o.src);
+        let picked: Vec<_> = pick.iter().filter_map(|&i| p.items.get(i)).collect();
+        // odznaczone przeniesienie miało coś uratować przed usunięciem z tej samej propozycji, chyba że robi to już plan
+        let saved = |o: &Op| self.plan.ops.iter().any(|x| !matches!(x.kind, Kind::Delete | Kind::NewDir) && same(x, o));
+        let all = p.items.iter().filter(|i| picked.contains(i) || !saved(&i.op));
+        let plan = |ops: Vec<Op>| px_plan::Plan { ops, tasks: vec![] };
+        let mut new = plan(picked.iter().map(|i| i.op.clone()).collect());
+        let gone = new.settle(&plan(all.map(|i| i.op.clone()).collect()));
+        if new.ops.is_empty() {
+            return self.tell_gone(&gone);
+        }
+        let n = new.ops.len() as u64;
+        let size = picked.iter().filter(|i| new.ops.contains(&i.op)).map(|i| i.size).sum();
+        let ops: Vec<Op> = new.ops.into_iter().map(|o| Op { task: task.clone(), ..o }).collect();
         let mut replaced = vec![];
         if self.edit_plan(|q| {
             if !task.is_empty() && !q.tasks.iter().any(|t| t.0 == task) {
@@ -50,6 +60,7 @@ impl App {
                     false,
                 );
             }
+            self.tell_gone(&gone);
             px_agent::close(&id, &trf!("przyjęte {n} z {}", "accepted {n} of {}", p.items.len()));
             self.props.retain(|p| p.id != id);
             self.chat_added(&id, n, size);

@@ -1,14 +1,15 @@
 //! Naprawa planu jednym kliknięciem.
 use super::*;
 use crate::pages::on_disk;
-use crate::planning::problems::with_deletes;
 use px_core::norm;
-use px_plan::{exists, Op, Plan};
+use px_plan::{exists, key, Op, Plan};
 
 /// Operacje są podane w całości, bo ich numery zmieniają się po każdej edycji. Tej, której już nie ma, naprawa nie rusza.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Fix {
     Drop(Vec<Op>),
+    /// tylko te, a usunięcie, które na nie czekało, zostaje: świadoma decyzja po drugim kliknięciu
+    Only(Vec<Op>),
     /// cel dostaje wolną nazwę: „nazwa (2)”
     Beside(Vec<Op>),
     /// to, co stoi w miejscu celu, idzie do Kosza
@@ -27,6 +28,11 @@ fn target(o: &Op) -> &str {
         &o.dst
     }
 }
+/// Czy to, co stoi w miejscu celu, ma już w planie własną zmianę. Zastąpienie by ją po cichu skasowało.
+pub(crate) fn target_busy(ops: &[Op], o: &Op) -> bool {
+    let t = key(&o.dst);
+    ops.iter().any(|x| key(&x.src) == t)
+}
 /// Pierwsza wolna nazwa obok `path`: ani na dysku, ani w planie.
 fn free_name(p: &Plan, path: &str, file: bool) -> String {
     let (dir, name) = path.rsplit_once('\\').unwrap_or(("", path));
@@ -40,7 +46,7 @@ fn free_name(p: &Plan, path: &str, file: bool) -> String {
 /// Ruch w samym planie; plików nie dotyka.
 pub(crate) fn apply(p: &mut Plan, f: &Fix) -> Result<(), String> {
     match f {
-        Fix::Drop(v) => p.ops.retain(|o| !v.contains(o)),
+        Fix::Drop(v) | Fix::Only(v) => p.ops.retain(|o| !v.contains(o)),
         Fix::Beside(v) => {
             for o in v {
                 let Some(i) = p.ops.iter().position(|x| x == o) else { continue };
@@ -58,6 +64,13 @@ pub(crate) fn apply(p: &mut Plan, f: &Fix) -> Result<(), String> {
         }
         Fix::Swap(v) => {
             for o in v.iter().filter(|o| p.ops.contains(o)).collect::<Vec<_>>() {
+                if target_busy(&p.ops, o) {
+                    return Err(trf!(
+                        "Plan zmienia już to, co tam stoi: {}",
+                        "The plan already changes what is there: {}",
+                        o.dst
+                    ));
+                }
                 p.add(Op { kind: Kind::Delete, src: o.dst.clone(), dst: String::new(), task: o.task.clone() })?
             }
         }
@@ -93,6 +106,7 @@ impl App {
                     Ok(())
                 });
             }
+            [Fix::Only(_)] => drop(self.edit(false, |p| apply(p, &v[0]))),
             _ => {
                 self.edit_plan(|p| v.iter().try_for_each(|f| apply(p, f)));
             }
@@ -102,7 +116,8 @@ impl App {
     pub(crate) fn fix_picked(&mut self, path: String, to: bool) {
         let Some(o) = self.fixing.take() else { return };
         let name = o.dst.rsplit('\\').next().unwrap_or("").to_string();
-        self.edit_plan(|p| {
+        // źródło znalazł użytkownik, więc usunięcie, które na nie czekało, może zostać
+        self.edit(false, |p| {
             if let Some(x) = p.ops.iter_mut().find(|x| **x == o) {
                 if to {
                     x.dst = format!("{}\\{name}", path.trim_end_matches('\\'))
@@ -137,14 +152,8 @@ impl App {
         let job = DelJob { ids, keep: keep.collect(), paths, forever: true, epoch: self.epoch, was: vec![], label };
         self.start_delete(job, true)
     }
-    /// Wycofuje operacje na tych ścieżkach. Z błędną znika też usunięcie, które czekało, aż ona coś uratuje.
-    pub(crate) fn drop_ops(&mut self, mut v: Vec<String>) {
-        let hit = |i: &px_plan::Issue| {
-            i.level == px_plan::Level::Error
-                && i.op.and_then(|o| self.plan.ops.get(o)).is_some_and(|o| v.contains(&o.src))
-        };
-        let bad: Vec<usize> = self.issues.iter().filter(|i| hit(i)).filter_map(|i| i.op).collect();
-        v.extend(with_deletes(&self.plan.ops, &bad).into_iter().map(|i| self.plan.ops[i].src.clone()));
+    /// Wycofuje operacje na tych ścieżkach.
+    pub(crate) fn drop_ops(&mut self, v: Vec<String>) {
         self.edit_plan(|q| {
             v.iter().for_each(|s| q.remove(s));
             Ok(())

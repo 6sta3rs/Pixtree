@@ -100,7 +100,6 @@ fn enter_never_changes_files_or_the_plan() {
         Cmd::Fix(vec![]),
         Cmd::Junk,
         Cmd::Execute,
-        Cmd::Retry,
         Cmd::Undo,
         Cmd::HistUndo(1),
         Cmd::StopScan(0),

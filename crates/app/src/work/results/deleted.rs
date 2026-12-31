@@ -1,5 +1,5 @@
 //! Wynik usuwania: drzewo, plan, duplikaty i Cofnij nadążają za dyskiem.
-use crate::{state::*, work::*};
+use crate::{planning::gone_text, state::*, work::*};
 use px_core::{fmt_size, inside, Id};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -100,7 +100,13 @@ impl App {
         }
         let del: Vec<&String> = paths.iter().zip(&rm.gone).filter(|x| *x.1).map(|x| x.0).collect();
         if self.plan.ops.iter().any(|o| del.iter().any(|p| inside(&o.src, p))) {
+            let old = self.plan.clone();
             self.plan.ops.retain(|o| !del.iter().any(|p| inside(&o.src, p)));
+            let gone = self.plan.settle(&old);
+            // dymek z „Cofnij” zostaje, więc tylko dopisujemy
+            if let (Some(t), false) = (&mut self.toast, gone.is_empty()) {
+                t.text = format!("{} {}", gone_text(&gone), t.text)
+            }
             self.save_plan()
         }
         self.dupsel.clear();

@@ -7,6 +7,6 @@ pub mod library;
 pub mod problems;
 mod start;
 
-pub use edit::retarget;
+pub use edit::{gone_text, retarget};
 #[cfg(test)]
 mod library_tests;

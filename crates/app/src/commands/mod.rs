@@ -15,12 +15,15 @@ mod treemap;
 mod updates;
 
 #[cfg(test)]
+mod drop_tests;
+#[cfg(test)]
 mod tests;
 
 use crate::planning::*;
 use crate::{model::*, state::*, work::*};
 pub use ai::AiCmd;
 use eframe::egui;
+pub(crate) use fix::target_busy;
 pub use fix::Fix;
 pub use plans::PlanCmd;
 use px_core::Id;
@@ -65,7 +68,6 @@ pub enum Cmd {
     PlanCheck,
     Junk,
     Execute,
-    Retry,
     /// odwołuje start, który czeka na koniec innej pracy
     NoWait,
     /// naprawy razem, jako jedna zmiana planu
@@ -156,7 +158,6 @@ impl App {
             Cmd::PlanCheck => self.plan_check(),
             Cmd::Junk => self.junk(),
             Cmd::Execute => self.execute(),
-            Cmd::Retry => self.execute(),
             Cmd::NoWait => self.waiting = None,
             Cmd::Fix(v) => self.fix(v),
             Cmd::SkipFailed => self.skip_failed(),

@@ -112,16 +112,34 @@ impl App {
 }
 /// Usunięcia duplikatów, których nie wolno zacząć: plik się zmienił, a żadna z kopii, które mają zostać, nie jest z nim zgodna.
 fn changed(plan: &Plan, guard: &HashMap<String, (Seen, Vec<Seen>)>, p: &Exec) -> Vec<(usize, Why, String)> {
-    let ix = plan.index();
-    let stays = |k: &&Seen| !matches!(ix.state(&k.0), State::Delete(_));
+    if guard.is_empty() {
+        return vec![];
+    }
+    // prawdziwe miejsca: przez dowiązanie plik wygląda na własną kopię, a kopia na taką, której plan nie usuwa
+    let at = |p: &str| px_core::norm(&px_plan::real(p));
+    let real = Plan {
+        ops: plan.ops.iter().map(|o| px_plan::Op { src: px_plan::key(&o.src), ..o.clone() }).collect(),
+        tasks: vec![],
+    };
+    let ix = real.index();
     let bad = |src: &str| {
         let Some((a, keep)) = guard.get(src).filter(|_| px_plan::exists(src)) else { return false };
+        let here = at(src);
+        let keep: Vec<&Seen> = keep
+            .iter()
+            .filter(|k| {
+                let k = at(&k.0);
+                k != here && !matches!(ix.state(&k), State::Delete(_))
+            })
+            .collect();
         // nic się nie zmieniło od porównania treści
-        if same(&a.0, a.1, a.2) && keep.iter().filter(stays).any(|k| same(&k.0, k.1, k.2)) {
+        if same(&a.0, a.1, a.2) && keep.iter().any(|k| same(&k.0, k.1, k.2)) {
             return false;
         }
         *p.current.lock().unwrap() = src.into();
-        !keep.iter().filter(stays).any(|k| equal(src, &k.0, p).unwrap_or(false))
+        let found = keep.iter().any(|k| equal(src, &k.0, p).unwrap_or(false));
+        // zatrzymane w połowie: nic nie wiadomo, a po zatrzymaniu i tak nic nie ruszy
+        !found && !p.stop.load(Relaxed)
     };
     let del = plan.ops.iter().enumerate().filter(|(_, o)| o.kind == Kind::Delete && bad(&o.src));
     del.map(|(i, o)| {
@@ -134,10 +152,10 @@ fn changed(plan: &Plan, guard: &HashMap<String, (Seen, Vec<Seen>)>, p: &Exec) ->
     })
     .collect()
 }
-/// Czy to dwa różne miejsca z tą samą treścią.
+/// Czy oba pliki mają tę samą treść.
 fn equal(a: &str, b: &str, p: &Exec) -> std::io::Result<bool> {
     let (mut f, mut g) = (std::fs::File::open(a)?, std::fs::File::open(b)?);
-    if f.metadata()?.len() != g.metadata()?.len() || px_core::norm(a) == px_core::norm(b) {
+    if f.metadata()?.len() != g.metadata()?.len() {
         return Ok(false);
     }
     let (mut x, mut y) = (vec![0; 1 << 20], vec![0; 1 << 20]);
@@ -181,6 +199,41 @@ mod tests {
         assert_eq!(run(&["c"], &[]), [(0, Why::Duplicate)], "inna treść");
         assert_eq!(run(&["b"], &["b"]), [(0, Why::Duplicate)], "kopia też ma zniknąć");
         assert_eq!(run(&["a", "x"], &[]), [(0, Why::Duplicate)], "plik nie jest własną kopią");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+    /// Kopia oglądana przez dowiązanie to ten sam plik, a skasowana razem z folderem, na który ono pokazuje, żadną kopią nie jest.
+    #[test]
+    fn a_file_seen_through_a_junction_is_not_its_own_copy() {
+        let d = std::env::temp_dir().join(format!("pixtree-dupj-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let at = |s: &str| d.join(s).to_string_lossy().to_string();
+        for f in ["A", "C"] {
+            std::fs::create_dir_all(at(f)).unwrap();
+            std::fs::write(at(&format!("{f}\\f")), "1234").unwrap()
+        }
+        let c = std::process::Command::new("cmd").args(["/c", "mklink", "/J", &at("B"), &at("A")]).output().unwrap();
+        assert!(c.status.success());
+        let m = std::fs::metadata(at("A\\f")).unwrap().modified().unwrap();
+        let mtime = m.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as u32;
+        // data bez zmian (szybka droga) i zmieniona (porównanie treści)
+        for t in [mtime, 1] {
+            let seen = |n: &str| (at(n), 4, t);
+            let run = |del: &[&str], keep: &str| {
+                let guard = [(at(del[0]), (seen(del[0]), vec![seen(keep)]))].into();
+                let ops = del.iter().map(|n| op(Kind::Delete, &at(n), "")).collect();
+                changed(&Plan { ops, tasks: vec![] }, &guard, &Exec::default()).len()
+            };
+            assert_eq!(run(&["A\\f"], "B\\f"), 1, "{t}: sam jest swoją kopią");
+            assert_eq!(run(&["C\\f", "A"], "B\\f"), 1, "{t}: kopia znika razem z A");
+            assert_eq!(run(&["C\\f"], "B\\f"), 0, "{t}: prawdziwa kopia");
+        }
+        // zatrzymanie w trakcie to nie „brak drugiego pliku”
+        let guard = [(at("C\\f"), ((at("C\\f"), 4, 1), vec![(at("A\\f"), 4, 1)]))].into();
+        let e = Exec::default();
+        e.stop.store(true, Relaxed);
+        let p = Plan { ops: vec![op(Kind::Delete, &at("C\\f"), "")], tasks: vec![] };
+        assert_eq!(changed(&p, &guard, &e), []);
+        let _ = std::fs::remove_dir(at("B"));
         let _ = std::fs::remove_dir_all(&d);
     }
     #[test]
