@@ -1,7 +1,9 @@
-//! Pakowanie i rozpakowywanie od razu: jedna praca w tle, reszta w kolejce.
+//! Pakowanie i rozpakowywanie od razu: jedna praca w tle, reszta w kolejce. Tę samą kartę pokazuje okno programu i małe okno z menu Windows.
 mod card;
+mod window;
 
 pub(crate) use card::draw;
+pub(crate) use window::from_explorer;
 
 use crate::{widgets::*, work::crash};
 use eframe::egui::Color32;

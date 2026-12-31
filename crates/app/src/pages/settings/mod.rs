@@ -2,6 +2,7 @@
 mod agents;
 mod ai;
 mod deleting;
+mod explorer;
 mod lang;
 mod scanning;
 mod treemap;
@@ -13,7 +14,7 @@ use crate::icons::Ic;
 use eframe::egui::{self, Painter, Rect, Sense, Ui};
 
 /// Zakładki po kolei: numer jest w `settings_tab` i w `Cmd::Settings`.
-pub(crate) fn tabs() -> [(Ic, &'static str); 7] {
+pub(crate) fn tabs() -> [(Ic, &'static str); 8] {
     [
         (Ic::Gear, tr!("Widok", "View")),
         (Ic::Flag, tr!("Język", "Language")),
@@ -22,6 +23,7 @@ pub(crate) fn tabs() -> [(Ic, &'static str); 7] {
         (Ic::Trash, tr!("Usuwanie", "Deleting")),
         (Ic::Agent, tr!("AI i agenci", "AI and agents")),
         (Ic::Refresh, tr!("Aktualizacje", "Updates")),
+        (Ic::Archive, tr!("Menu Windows", "Windows menu")),
     ]
 }
 pub(super) fn settings(a: &mut App, ui: &Ui, r: Rect) {
@@ -57,6 +59,7 @@ pub(super) fn settings(a: &mut App, ui: &Ui, r: Rect) {
         3 => scanning::tab(a, ui, &p, x, e, y),
         4 => deleting::tab(a, ui, &p, x, e, y),
         6 => updates::tab(a, ui, &p, x, e, y),
+        7 => explorer::tab(a, ui, &p, x, e, y),
         _ => {
             let y = ai::section(a, ui, &p, x, e, y);
             agents::tab(a, ui, &p, x, e, y)

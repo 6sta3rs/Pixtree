@@ -12,16 +12,8 @@ mod query;
 mod scanning;
 
 use args::Fail;
-use px_core::{data_dir, lang, trf};
-use serde_json::Value;
+use px_core::trf;
 use std::io::Write;
-
-/// Język jak w oknie: pole `lang` w okno.json (0 system, 1 polski, 2 angielski), bez niego język Windows.
-fn set_language() {
-    let file = std::fs::read(data_dir().join("okno.json")).ok();
-    let choice = file.and_then(|b| serde_json::from_slice::<Value>(&b).ok()).and_then(|v| v["lang"].as_u64());
-    lang::set(choice.and_then(|n| n.try_into().ok()).unwrap_or(lang::SYSTEM));
-}
 
 /// Samo słowo `help` albo `pomoc` to polecenie tylko na początku: dalej może być szukaną nazwą.
 fn wants_help(v: &[String]) -> bool {
@@ -30,7 +22,7 @@ fn wants_help(v: &[String]) -> bool {
 }
 
 fn main() {
-    set_language();
+    px_agent::set_language();
     let mut v: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     if wants_help(&v) {
         out!("{}", help::help());

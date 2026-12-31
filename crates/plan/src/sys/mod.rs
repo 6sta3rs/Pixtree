@@ -27,7 +27,7 @@ pub fn wide(p: &Path) -> Vec<u16> {
 fn pw(v: &[u16]) -> PCWSTR {
     PCWSTR(v.as_ptr())
 }
-fn until0(b: &[u16]) -> String {
+pub(crate) fn until0(b: &[u16]) -> String {
     String::from_utf16_lossy(&b[..b.iter().position(|c| *c == 0).unwrap_or(b.len())])
 }
 /// HRESULT_FROM_WIN32 -> zwykły kod błędu

@@ -1,5 +1,6 @@
 //! Plan zmian, jego sprawdzanie i wykonanie, operacje "od razu" i historia.
 //! `path` ścieżki i miejsca chronione, `plan` format i sprawdzanie, `run` wykonanie, `hist` historia i cofanie, `sys` Win32.
+mod explorer;
 mod hist;
 mod path;
 mod plan;
@@ -16,6 +17,7 @@ use std::sync::{
     Arc, Mutex,
 };
 
+pub use explorer::{in_explorer, mend_explorer, set_in_explorer};
 pub use hist::history;
 pub use path::{key, protected, real, set_protected};
 pub use plan::{exists, follow, Index, Ties};

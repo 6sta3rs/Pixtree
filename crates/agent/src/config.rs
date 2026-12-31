@@ -3,10 +3,17 @@ use crate::{
     files::{json, retry, write_atomic},
     Access, Config,
 };
-use px_core::{data_dir, tr};
+use px_core::{data_dir, lang, tr};
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
+/// Język jak w oknie, bez wczytywania reszty ustawień: pole `lang` w okno.json (0 system, 1 polski, 2 angielski), bez niego język Windows.
+pub fn set_language() {
+    let file = std::fs::read(data_dir().join("okno.json")).ok();
+    let choice =
+        file.and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).and_then(|v| v["lang"].as_u64());
+    lang::set(choice.and_then(|n| n.try_into().ok()).unwrap_or(lang::SYSTEM));
+}
 /// Brak pliku = ustawienia domyślne. Plik, którego nie da się odczytać, wyłącza dostęp, a nie włącza pełny.
 pub fn config() -> Config {
     match retry(|| std::fs::read(data_dir().join("config.json"))) {

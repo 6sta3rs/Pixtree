@@ -159,6 +159,7 @@ impl App {
     pub(crate) fn set_lang(&mut self, lang: u8) {
         self.s.lang = lang;
         px_core::lang::set(lang);
+        px_plan::mend_explorer();
         self.cache = Default::default(); // powody ochrony
         self.toast = None;
         if matches!(self.upd, crate::system::update::State::Failed(_)) {
