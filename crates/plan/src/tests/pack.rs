@@ -255,3 +255,17 @@ fn names_that_cannot_come_back_are_refused() {
         refused(&s, "syslog", "wielkością liter")
     }
 }
+/// Dowiązanie samo nie ma czego spakować, a w folderze jest policzone. Wypakowanie mówi, których nie oddało.
+#[test]
+fn links_are_counted_and_not_packed_alone() {
+    let t = tmp();
+    put(&t.c("s\\RACK-042\\a"), "a");
+    fs::create_dir(t.c("cold-storage")).unwrap();
+    junction(&t.c("s\\link"), &t.c("cold-storage"));
+    let e = pack(&t.c("s\\link"), &Exec::default()).unwrap_err().unwrap();
+    assert!(e.contains("to jest dowiązanie") && e.contains("cold-storage"), "{e}");
+    let r = ok(pack(&t.c("s"), &Exec::default()));
+    assert_eq!((r.files, r.links), (1, 1));
+    assert_eq!(unpack(&r.path, &Exec::default()).unwrap().links, ["s\\link"]);
+    no_junk(&t.0)
+}

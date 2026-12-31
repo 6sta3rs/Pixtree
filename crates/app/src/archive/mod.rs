@@ -106,18 +106,28 @@ fn packed(src: &str, p: &Exec) -> Done {
         Err(Some(e)) => return failed(&t, &e),
     };
     let smaller = less(r.before, r.after) >= LEAST;
-    let lines = vec![
+    let mut lines = vec![
         saved(r.before, r.after),
         (tr!("Oryginał został na swoim miejscu.", "The original stayed in its place.").into(), TX),
-        (
-            tr!(
-                "Archiwum nie przechowuje uprawnień, atrybutów ani dodatkowych strumieni NTFS.",
-                "The archive does not keep permissions, attributes or extra NTFS streams."
-            )
-            .into(),
-            DIM,
-        ),
     ];
+    if r.links > 0 {
+        lines.push((
+            trf!(
+                "Dowiązania w archiwum: {}. Po wypakowaniu nie wrócą te, które prowadzą poza ten folder, a jeśli Windows nie pozwala ich tworzyć, żadne.",
+                "Links in the archive: {}. Extracting does not bring back links that lead outside this folder, or any links if Windows does not allow them.",
+                r.links
+            ),
+            HIT,
+        ))
+    }
+    lines.push((
+        tr!(
+            "Archiwum nie przechowuje uprawnień, atrybutów ani dodatkowych strumieni NTFS.",
+            "The archive does not keep permissions, attributes or extra NTFS streams."
+        )
+        .into(),
+        DIM,
+    ));
     Done {
         title: trf!("Skompresowane: {}", "Compressed: {}", name(&r.path)),
         lines,
@@ -188,6 +198,19 @@ mod tests {
             assert!(s.contains("prawie się nie zmniejszają") && !s.contains('%'), "{s}");
         }
         saved(0, 60); // pusty plik
+    }
+    #[test]
+    fn card_says_how_many_links_the_archive_holds() {
+        let d = std::env::temp_dir().join(format!("pixtree-arc-links-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("cold-storage\\snapshots")).unwrap();
+        let s = d.join("cold-storage").to_string_lossy().into_owned();
+        let lines = || packed(&s, &Exec::default()).lines.into_iter().map(|l| l.0).collect::<Vec<_>>().join(" ");
+        assert!(!lines().contains("Dowiązania"));
+        let link = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J", &format!("{s}\\link"), &format!("{s}\\snapshots")])
+            .output();
+        assert!(link.unwrap().status.success() && lines().contains("Dowiązania w archiwum: 1."));
+        std::fs::remove_dir_all(&d).unwrap();
     }
     #[test]
     fn queue_runs_in_order_and_one_error_does_not_stop_it() {

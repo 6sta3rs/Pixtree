@@ -39,6 +39,7 @@ pub struct Packed {
     pub before: u64,
     pub after: u64,
     pub files: u64,
+    pub links: u64,
 }
 /// Pakuje plik albo folder do archiwum obok niego. Błąd None: zatrzymane.
 pub fn pack(src: &str, p: &Exec) -> Result<Packed, Option<String>> {
@@ -56,8 +57,17 @@ fn write(src: &str, p: &Exec) -> Res<Packed> {
     *p.current.lock().unwrap() = trf!("Liczenie plików: {src}", "Counting files: {src}");
     let s = vp(src);
     let l = list(&s, p)?;
+    if matches!(l[0].kind, K::Link(_)) {
+        let to = fs::read_link(&s).map(|p| show(&p)).unwrap_or_default();
+        return Err(trf!(
+            "to jest dowiązanie, a nie folder ani plik. Spakuj to, do czego prowadzi: {to}",
+            "this is a link, not a folder or a file. Compress what it points to: {to}"
+        )
+        .into());
+    }
     fits(&l, &s, name(src), p)?;
     let (before, files) = sums(&l);
+    let links = l.iter().filter(|e| matches!(e.kind, K::Link(_))).count() as u64;
     // druga połowa to odczytanie archiwum
     p.total.store(before * 2, Relaxed);
     let part = free_name(&format!("{src}{EXT}"), "pixtree-part");
@@ -84,7 +94,7 @@ fn write(src: &str, p: &Exec) -> Res<Packed> {
         if let Some(x) = diff(&l, &list(&s, p)?, true) {
             return Err(changed(x));
         }
-        Ok(Packed { path: place(&part, dir, name(src), EXT)?, before, after, files })
+        Ok(Packed { path: place(&part, dir, name(src), EXT)?, before, after, files, links })
     };
     calm(work).map_err(|f| scrapped(f, &part))
 }
