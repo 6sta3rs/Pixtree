@@ -18,8 +18,7 @@ pub(crate) fn from_explorer(args: &[String]) -> Option<eframe::Result> {
         _ => return None,
     };
     px_agent::set_language();
-    let path = std::path::absolute(path).map_or(path.clone(), |p| p.to_string_lossy().into_owned());
-    let a = Archive::new([(path, extract)].into())?;
+    let a = Archive::new([(full(path), extract)].into())?;
     let height = a.height();
     let o = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
@@ -37,6 +36,13 @@ pub(crate) fn from_explorer(args: &[String]) -> Option<eframe::Result> {
         Ok(Box::new(Small { a, script: Script::load(), height, closing: false }) as Box<dyn eframe::App>)
     };
     Some(eframe::run_native("pixtree", o, Box::new(make)))
+}
+/// Pełna ścieżka zostaje taka, jaką podał Windows: normalizacja zamieniłaby „raport.” na „raport”, czyli na inny plik.
+fn full(p: &str) -> String {
+    if std::path::Path::new(p).is_absolute() {
+        return p.into();
+    }
+    std::path::absolute(p).map_or(p.into(), |p| p.to_string_lossy().into_owned())
 }
 impl eframe::App for Small {
     fn raw_input_hook(&mut self, ctx: &Context, raw: &mut RawInput) {
@@ -67,4 +73,13 @@ impl eframe::App for Small {
             ctx.request_repaint_after(Duration::from_millis(100))
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn full_path_is_not_changed() {
+    for p in [r"C:\cold-storage\raport.", r"C:\cold-storage\raport ", r"\\?\C:\cold-storage\nul"] {
+        assert_eq!(full(p), p)
+    }
+    assert!(full("raport.txt").ends_with(r"\raport.txt") && full("raport.txt").contains(':'));
 }
