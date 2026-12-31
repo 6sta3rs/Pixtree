@@ -1,5 +1,6 @@
 //! Propozycje agentów i ich dostęp.
 use crate::commands::*;
+use px_agent::Proposal;
 use px_plan::Op;
 
 impl App {
@@ -7,12 +8,18 @@ impl App {
         self.agents_open = !self.agents_open;
         self.alog = px_agent::log_tail(6)
     }
+    /// Propozycje spoza czatu. Te z czatu widać w rozmowie, która je zrobiła.
+    pub(crate) fn outside(&self) -> impl Iterator<Item = &Proposal> {
+        let mine = |id: &str| self.notes.iter().flat_map(|n| &n.chat).any(|t| t.proposal == id);
+        self.props.iter().filter(move |p| !mine(&p.id))
+    }
     pub(crate) fn accept_proposal(&mut self, id: String, pick: Vec<usize>) {
         let Some(p) = self.props.iter().find(|p| p.id == id).cloned() else { return };
         let n = pick.len() as u64;
         let task = p.who.clone();
         let ops: Vec<Op> =
             pick.iter().filter_map(|&i| p.items.get(i)).map(|i| Op { task: task.clone(), ..i.op.clone() }).collect();
+        let size = pick.iter().filter_map(|&i| p.items.get(i)).map(|i| i.size).sum();
         let mut replaced = vec![];
         if self.edit_plan(|q| {
             if !task.is_empty() && !q.tasks.iter().any(|t| t.0 == task) {
@@ -45,14 +52,15 @@ impl App {
             }
             px_agent::close(&id, &trf!("przyjęte {n} z {}", "accepted {n} of {}", p.items.len()));
             self.props.retain(|p| p.id != id);
+            self.chat_added(&id, n, size);
             self.s.plan_open = true;
-            self.agents_open = !self.props.is_empty()
+            self.agents_open &= self.outside().count() > 0
         }
     }
     pub(crate) fn reject_proposal(&mut self, id: String) {
         px_agent::close(&id, tr!("odrzucone", "rejected"));
         self.props.retain(|p| p.id != id);
-        self.agents_open = !self.props.is_empty()
+        self.agents_open &= self.outside().count() > 0
     }
     pub(crate) fn block_agent(&mut self, who: String) {
         self.acfg = px_agent::config();

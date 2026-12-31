@@ -72,8 +72,7 @@ fn new_plans_get_different_flags() {
 /// Jeden test na pliki: folder danych jest wspólny dla całego procesu (ten sam co w `trees_after_execution`).
 #[test]
 fn open_plan_and_its_copy_stay_in_sync() {
-    let home = std::env::temp_dir().join("pixtree-test-app");
-    std::env::set_var("PIXTREE_HOME", &home);
+    let (_g, home) = crate::model::tests::home();
     let main = home.join("plan.filemap");
     let _ = std::fs::remove_dir_all(home.join("plany"));
     for f in ["plany.json", "plany.json.bad", "plan.filemap"] {

@@ -42,13 +42,15 @@ Nowa wersja powstaje sama po `git push` na `main`, jeśli przejdą wszystkie tes
 | Klawisz | Działanie |
 |---|---|
 | F5 | odśwież |
-| Ctrl+F | szukaj |
+| Ctrl+F, Ctrl+K | szukaj plików i funkcji |
+| Ctrl+J | zapytaj AI o wybrany folder |
+| Shift+F10, klawisz menu | menu wybranego wiersza |
 | Ctrl+2, 3, 4 | dyski obok siebie, struktura, typy plików |
 | M, F11 | treemapa, treemapa na całe okno |
 | F6, F2, Ctrl+N | przenieś do, zmień nazwę, nowy folder (w planie) |
 | P | usuń w planie |
 | Del, Shift+Del | do Kosza, usuń na stałe |
-| Ctrl+P | przejrzyj plan |
+| Ctrl+P | sprawdź plan |
 | Ctrl+Z, Ctrl+H | cofnij, historia |
 
 ## Testy

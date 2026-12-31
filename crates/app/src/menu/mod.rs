@@ -2,12 +2,14 @@
 mod context;
 mod disk;
 mod drives;
+mod find;
 mod items;
 mod list;
 mod top;
 
 pub use context::*;
 pub use disk::*;
+pub(crate) use find::{by_enter, find};
 pub use items::act;
 pub(crate) use items::note;
 pub use top::*;

@@ -9,6 +9,7 @@ impl App {
         if seq != self.qseq {
             return;
         }
+        self.qdone = seq;
         match r {
             Ok(h) => {
                 self.qerr = None;

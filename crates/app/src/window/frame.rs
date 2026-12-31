@@ -16,7 +16,8 @@ impl App {
         a.hover = None;
         title_bar(a, ui, r);
         let full = matches!(a.page, Page::Start | Page::Settings);
-        let body;
+        let mut body;
+        let mut plan = None;
         if full {
             body = Rect::from_min_max(pos2(r.left(), TITLE + 1.0), r.max);
             pages::draw(a, ui, body)
@@ -24,29 +25,34 @@ impl App {
             strip(a, ui, r);
             path_bar(a, ui, r);
             body = Rect::from_min_max(pos2(r.left(), TOP), pos2(r.right(), r.bottom() - FOOT));
+            let mut side = body;
+            if a.chat_shown() {
+                body.max.x -= panels::chat_width(r.width());
+                side.min.x = body.max.x
+            }
             if a.page == Page::Tree {
                 content(a, ui, body)
             } else {
                 pages::draw(a, ui, body)
             }
+            if a.chat_shown() {
+                panels::chat(a, ui, side)
+            }
             footer(a, ui, r);
         }
         cards::drag_end(a, &ctx);
-        if a.page == Page::Tree && a.s.plan_open && !a.map_full && a.s.plan_pos != 4 {
+        if a.page == Page::Tree && a.s.plan_open && !a.map_full && !panels::pinned(a, body.width()) {
             let mut z = body;
             if a.s.map_open {
                 z.max.y -= (body.height() * a.s.map_h).round()
             }
-            if a.hits.is_some() {
+            if a.any_hits() {
                 z.max.y -= 48.0
             }
-            panels::plan_panel(a, ui, z)
+            plan = Some(panels::plan_panel(a, ui, z))
         }
         if a.agents_open && !full {
             panels::agents(a, ui, body)
-        }
-        if a.chat_open && !full {
-            panels::chat(a, ui, body)
         }
         panels::import_box(a, ui);
         menu::draw(a, ui);
@@ -70,7 +76,7 @@ impl App {
                 true,
             );
         }
-        toast(a, &ctx, r);
+        toast(a, &ctx, if full { r } else { body }, plan);
         focus_ring(&ctx);
         if !ctx.input(|i| i.viewport().maximized.unwrap_or(false)) {
             edges(ui, r);

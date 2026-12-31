@@ -4,7 +4,6 @@ use crate::{commands::*, icons::Ic, state::*, widgets::*};
 use eframe::egui::{self, Color32, Rect, Sense, StrokeKind, Ui};
 use pages::scroll;
 use px_core::fmt_size;
-use px_plan::Kind;
 
 /// Agent, który się nie przedstawił, nazywa się w bieżącym języku.
 pub(crate) fn agent_name(who: &str) -> &str {
@@ -16,7 +15,7 @@ pub(crate) fn agent_name(who: &str) -> &str {
 }
 pub fn agents(a: &mut App, ui: &Ui, area: Rect) {
     let ctx = ui.ctx().clone();
-    let prop = a.props.first().cloned();
+    let (prop, count) = (a.outside().next().cloned(), a.outside().count());
     let n = prop.as_ref().map_or(0, |p| p.items.len().min(((area.height() - 330.0) / 42.0).clamp(2.0, 8.0) as usize));
     let log: Vec<_> = a.alog.iter().rev().take(5).cloned().collect();
     let h = 34.0
@@ -66,7 +65,7 @@ pub fn agents(a: &mut App, ui: &Ui, area: Rect) {
                     &p,
                     e - 18.0,
                     y,
-                    &if a.props.len() > 1 { trf!("1 z {}", "1 of {}", a.props.len()) } else { when(q.when) },
+                    &if count > 1 { trf!("1 z {count}", "1 of {count}") } else { when(q.when) },
                     DIM,
                     11.0,
                 );
@@ -98,12 +97,7 @@ pub fn agents(a: &mut App, ui: &Ui, area: Rect) {
                         pick.insert(i);
                     }
                     check(&p, x, y, pick.contains(&i));
-                    let (k, c) = match it.op.kind {
-                        Kind::Delete => (Ic::Cross, RM),
-                        Kind::Rename => (Ic::Edit, RN),
-                        Kind::NewDir => (Ic::Plus, AD),
-                        _ => (Ic::Move, MV),
-                    };
+                    let (k, c) = super::look(it.op.kind);
                     ic(&p, k, x + 28.0, y, c, 1.0);
                     t(&p, x + 44.0, y, &tail(&short(&it.op.src), 44), c, 12.0);
                     if it.size > 0 {
@@ -226,8 +220,7 @@ pub fn agents(a: &mut App, ui: &Ui, area: Rect) {
                 Some(Ic::Gear),
                 St::Plain,
             ) {
-                a.settings_tab = 5;
-                a.cmds.push(Cmd::Page(Page::Settings))
+                a.cmds.push(Cmd::Settings(5))
             }
         },
     );

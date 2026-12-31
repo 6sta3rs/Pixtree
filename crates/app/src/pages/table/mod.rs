@@ -259,11 +259,11 @@ pub(crate) fn table(a: &mut App, ui: &Ui, r: Rect) {
     if button(
         ui,
         r4(x, s.bottom() - 92.0, e - x, 34.0),
-        tr!("Przejrzyj plan", "Review plan"),
-        Some(Ic::Move),
+        tr!("Sprawdź plan", "Check plan"),
+        Some(Ic::Check),
         if a.plan.ops.is_empty() { St::Off } else { St::Primary },
     ) {
-        a.cmds.push(Cmd::Page(Page::Review))
+        a.cmds.push(Cmd::PlanCheck)
     }
     if button(
         ui,

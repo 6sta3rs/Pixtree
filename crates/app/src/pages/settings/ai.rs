@@ -11,7 +11,7 @@ pub(super) fn section(a: &mut App, ui: &Ui, p: &Painter, x: f32, e: f32, mut y: 
         a.cmds.push(Cmd::Ai(AiCmd::Detect))
     }
     tb(p, x, y, tr!("Połączenia z AI", "AI connections"), WH, 15.0);
-    t(p, x, y + 20.0, tr!("Czat z uwagami używa jednego z nich.", "The notes chat uses one of them."), DIM, 12.0);
+    t(p, x, y + 20.0, tr!("„Zapytaj AI” używa jednego z nich.", "“Ask AI” uses one of them."), DIM, 12.0);
     if button(ui, r4(e - 110.0, y - 10.0, 110.0, 24.0), tr!("Sprawdź", "Check"), Some(Ic::Refresh), St::Plain) {
         a.cmds.push(Cmd::Ai(AiCmd::Detect))
     }

@@ -10,15 +10,14 @@ pub(crate) fn content(a: &mut App, ui: &Ui, body: Rect) {
     let p = ui.painter();
     let mut b = body;
     if !a.query.is_empty() {
-        b.min.y += 33.0;
-        hit_bar(a, ui, Rect::from_min_max(body.min, pos2(body.right(), b.min.y)))
+        b.min.y += hit_bar(a, ui, body)
     }
-    if a.s.plan_open && a.s.plan_pos == 4 && b.width() > 900.0 {
-        b.max.x -= 264.0;
-        panels::plan_panel(a, ui, Rect::from_min_max(b.min, body.max))
+    if panels::pinned(a, b.width()) {
+        panels::plan_panel(a, ui, Rect::from_min_max(b.min, body.max));
+        b.max.x -= panels::PLAN_W
     }
-    let n = if a.map_full || a.hits.is_some() { a.targets().len() } else { 0 };
-    if (a.hits.is_some() || a.map_full && n > 1) && a.lay.is_some() {
+    let n = if a.map_full || a.any_hits() { a.targets().len() } else { 0 };
+    if (a.any_hits() || a.map_full && n > 1) && a.lay.is_some() {
         b.max.y -= 44.0;
         bulk(a, ui, Rect::from_min_max(pos2(b.left(), b.max.y), pos2(b.right(), body.bottom())))
     }

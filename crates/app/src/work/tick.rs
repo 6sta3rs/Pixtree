@@ -41,15 +41,14 @@ impl App {
         }
         if self.polled.elapsed().as_millis() > 1000 {
             self.polled = Instant::now();
-            let p = px_agent::proposals();
-            if p.iter().any(|x| !self.props.iter().any(|y| y.id == x.id)) {
+            let old = std::mem::replace(&mut self.props, px_agent::proposals());
+            self.notes = px_agent::notes(); // ponytail: plik czytany co sekundę; mały, więc tanio
+            if self.outside().any(|x| !old.iter().any(|y| y.id == x.id)) {
                 self.agents_open = true
             }
-            for x in &p {
+            for x in &self.props {
                 self.picks.entry(x.id.clone()).or_insert_with(|| (0..x.items.len()).collect());
             }
-            self.props = p;
-            self.notes = px_agent::notes(); // ponytail: plik czytany co sekundę; mały, więc tanio
             if self.agents_open {
                 self.alog = px_agent::log_tail(6)
             }

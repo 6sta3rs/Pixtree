@@ -12,6 +12,18 @@ use super::*;
 use crate::icons::Ic;
 use eframe::egui::{self, Painter, Rect, Sense, Ui};
 
+/// Zakładki po kolei: numer jest w `settings_tab` i w `Cmd::Settings`.
+pub(crate) fn tabs() -> [(Ic, &'static str); 7] {
+    [
+        (Ic::Gear, tr!("Widok", "View")),
+        (Ic::Flag, tr!("Język", "Language")),
+        (Ic::Treemap, tr!("Treemapa", "Treemap")),
+        (Ic::Scan, tr!("Skanowanie", "Scanning")),
+        (Ic::Trash, tr!("Usuwanie", "Deleting")),
+        (Ic::Agent, tr!("AI i agenci", "AI and agents")),
+        (Ic::Refresh, tr!("Aktualizacje", "Updates")),
+    ]
+}
 pub(super) fn settings(a: &mut App, ui: &Ui, r: Rect) {
     let p = ui.painter().with_clip_rect(r);
     let l = r4(r.left(), r.top(), 230.0, r.height());
@@ -21,18 +33,7 @@ pub(super) fn settings(a: &mut App, ui: &Ui, r: Rect) {
         a.cmds.push(Cmd::Back)
     }
     tc(&p, r4(l.left(), r.top() + 42.0, 230.0, 20.0), tr!("albo klawisz Esc", "or press Esc"), DIM, 11.0);
-    for (i, (ico, n)) in [
-        (Ic::Gear, tr!("Widok", "View")),
-        (Ic::Flag, tr!("Język", "Language")),
-        (Ic::Treemap, tr!("Treemapa", "Treemap")),
-        (Ic::Scan, tr!("Skanowanie", "Scanning")),
-        (Ic::Trash, tr!("Usuwanie", "Deleting")),
-        (Ic::Agent, tr!("AI i agenci", "AI and agents")),
-        (Ic::Refresh, tr!("Aktualizacje", "Updates")),
-    ]
-    .iter()
-    .enumerate()
-    {
+    for (i, (ico, n)) in tabs().iter().enumerate() {
         let c = r4(l.left() + 8.0, r.top() + 72.0 + i as f32 * 28.0, 214.0, 26.0);
         let re = ui.interact(c, ui.scope_id().with(("st", i)), Sense::click());
         re.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, *n));

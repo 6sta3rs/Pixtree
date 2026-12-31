@@ -50,16 +50,8 @@ impl App {
                             ),
                             false,
                         );
-                        let id = self
-                            .notes
-                            .iter()
-                            .find(|n| px_core::norm(&n.path) == px_core::norm(&path))
-                            .map(|n| n.id.clone());
-                        if let (Some(t), Some(id)) = (&mut self.toast, id) {
-                            t.btn = Some((
-                                tr!("Zapytaj AI", "Ask AI").into(),
-                                Cmd::Ai(crate::commands::AiCmd::Chat(Some(id))),
-                            ))
+                        if let Some(t) = &mut self.toast {
+                            t.btn = Some((tr!("Zapytaj AI", "Ask AI").into(), Cmd::Ai(AiCmd::Chat(Some(path)))))
                         }
                     }
                 }

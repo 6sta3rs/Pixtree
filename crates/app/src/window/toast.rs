@@ -3,29 +3,29 @@ use super::*;
 use crate::icons::Ic;
 use eframe::egui::{self, Rect, Sense};
 
-pub(crate) fn toast(a: &mut App, ctx: &egui::Context, r: Rect) {
+/// Dymek na dole obszaru `r`, a gdy zasłoniłby panel planu, to nad nim.
+pub(crate) fn toast(a: &mut App, ctx: &egui::Context, r: Rect, plan: Option<Rect>) {
     let Some(x) = &a.toast else { return };
     if x.title.is_empty() {
         a.toast = None;
         return;
     }
     let bw = x.btn.as_ref().map_or(0.0, |b| w(&b.0, 12.0) + 44.0);
-    let wd =
-        (w(&x.title, 12.0).max(w(&x.text, 12.0)) + bw + 84.0).clamp(280.0, (r.width() - 600.0).clamp(400.0, 860.0));
+    let wd = (w(&x.title, 12.0).max(w(&x.text, 12.0)) + bw + 84.0)
+        .clamp(280.0, (r.width() - 600.0).clamp(400.0, 860.0))
+        .min(r.width() - 24.0);
     let h = if x.text.is_empty() { 34.0 } else { 46.0 };
-    let q = r4(
+    let mut q = r4(
         (r.center().x - wd / 2.0).round(),
         r.bottom()
-            - FOOT
             - h
-            - if a.page == Page::Tree && (a.hits.is_some() || a.map_full) || a.page == Page::Dups {
-                58.0
-            } else {
-                14.0
-            },
+            - if a.page == Page::Tree && (a.any_hits() || a.map_full) || a.page == Page::Dups { 58.0 } else { 14.0 },
         wd,
         h,
     );
+    if let Some(z) = plan.filter(|z| z.expand(8.0).intersects(q)) {
+        q = q.translate(egui::vec2(0.0, z.top() - 8.0 - q.bottom()))
+    }
     let (mut run, mut shut) = (None, false);
     egui::Area::new(egui::Id::unique("toast")).order(egui::Order::Foreground).fixed_pos(q.min).constrain(false).show(
         ctx,

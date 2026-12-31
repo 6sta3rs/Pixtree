@@ -164,6 +164,14 @@ pub fn row_menu(a: &App, k: Key, at: Pos2, map: bool) -> Menu {
             Protect,
         ))
     }
+    if here && n == 1 && cx.is_dir(k) {
+        v.push(act(
+            Ic::Agent,
+            tr!("Zapytaj AI o ten folder…", "Ask AI about this folder…"),
+            "Ctrl+J",
+            Ai(crate::commands::AiCmd::Chat(Some(cx.path(k)))),
+        ))
+    }
     v.push(Item::Sep);
     v.push(Item::Head(if virt { "Plan" } else { tr!("Dodaj do planu", "Add to plan") }.into()));
     v.push(with(act(Ic::Move, tr!("Przenieś do", "Move to"), "F6", PickDialog(Pick::Move)), targets(a, Kind::Move)));
@@ -180,16 +188,7 @@ pub fn row_menu(a: &App, k: Key, at: Pos2, map: bool) -> Menu {
         v.push(act(Ic::Cross, tr!("Usuń w planie", "Delete in plan"), "P", PlanDel))
     }
     if here && n == 1 {
-        v.push(act(Ic::Agent, tr!("Uwaga dla agenta…", "Note for the agent…"), "", NoteEdit));
-        let p = cx.path(k);
-        if let Some(id) = a.notes.iter().find(|x| px_core::norm(&x.path) == px_core::norm(&p)).map(|x| x.id.clone()) {
-            v.push(act(
-                Ic::Edit,
-                tr!("Rozmowa o uwadze", "Chat about the note"),
-                "",
-                Ai(crate::commands::AiCmd::Chat(Some(id))),
-            ))
-        }
+        v.push(act(Ic::Agent, tr!("Uwaga dla agenta…", "Note for the agent…"), "", NoteEdit))
     }
     if plan {
         v.push(act(Ic::Undo, tr!("Wycofaj z planu", "Remove from plan"), "", PlanRemove))

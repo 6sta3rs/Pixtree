@@ -52,9 +52,13 @@ pub struct App {
     pub ai: Option<px_agent::ai::Status>,
     pub ai_checking: bool,
     pub chat_open: bool,
-    /// uwaga wybrana w czacie
-    pub chat_note: Option<String>,
+    /// folder, o którym jest rozmowa
+    pub chat_at: Option<String>,
     pub chat_text: String,
+    /// pole czatu ma dostać kursor w najbliższej klatce
+    pub(crate) chat_focus: bool,
+    /// w ostatniej klatce kursor był w polu czatu
+    pub(crate) chat_typing: bool,
     /// uwaga, na którą AI właśnie odpowiada
     pub chat_busy: Option<String>,
     pub key_dlg: Option<KeyDlg>,
@@ -79,6 +83,10 @@ pub struct App {
     pub qmode: u8,
     pub hits: Option<Hits>,
     pub qfocus: bool,
+    /// Enter w polu szukania czeka na wynik dla całego wpisanego tekstu
+    pub(crate) qenter: bool,
+    /// numer szukania, z którego są `hits` albo `qerr`
+    pub(crate) qdone: u64,
     pub hit_at: usize,
     pub drag: Option<Drag>,
     pub hover: Option<Key>,

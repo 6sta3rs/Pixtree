@@ -13,6 +13,9 @@ mod tools;
 mod treemap;
 mod updates;
 
+#[cfg(test)]
+mod tests;
+
 use crate::planning::*;
 use crate::{model::*, state::*, work::*};
 pub use ai::AiCmd;
@@ -24,6 +27,8 @@ use px_plan::Kind;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Cmd {
     Page(Page),
+    /// zakładka ustawień
+    Settings(u8),
     Back,
     Scan(u8, Option<bool>),
     ScanShown(Option<bool>),
@@ -100,6 +105,10 @@ impl App {
     pub fn run(&mut self, c: Cmd) {
         match c {
             Cmd::Page(p) => self.go_to(p),
+            Cmd::Settings(tab) => {
+                self.settings_tab = tab;
+                self.go_to(Page::Settings)
+            }
             Cmd::Back => self.go_back(),
             Cmd::Scan(d, None) => self.rescan(d),
             Cmd::Scan(d, f) => self.scan_cmd(vec![d], f),

@@ -18,7 +18,7 @@ pub fn keys(a: &mut App, ctx: &egui::Context) {
         }
         return;
     }
-    if hit(m(true, false, false), K::F) {
+    if hit(m(true, false, false), K::F) || hit(m(true, false, false), K::K) {
         a.qfocus = true;
         if a.page != Page::Types {
             a.page = Page::Tree
@@ -32,7 +32,8 @@ pub fn keys(a: &mut App, ctx: &egui::Context) {
     }
     for (md, k, c) in [
         (m(true, false, false), K::O, Cmd::PickDialog(Pick::Scan)),
-        (m(true, false, false), K::P, Cmd::Page(Page::Review)),
+        (m(true, false, false), K::P, Cmd::PlanCheck),
+        (m(true, false, false), K::J, Cmd::Ai(AiCmd::Chat(None))),
         (m(true, false, false), K::B, Cmd::Page(Page::Bench)),
         (m(true, false, false), K::H, Cmd::Page(Page::History)),
         (m(false, false, false), K::F5, Cmd::ScanShown(None)),
@@ -46,16 +47,22 @@ pub fn keys(a: &mut App, ctx: &egui::Context) {
             a.cmds.push(c)
         }
     }
+    let drop_focus = || {
+        ctx.memory_mut(|m| {
+            if let Some(f) = m.focused() {
+                m.surrender_focus(f)
+            }
+        })
+    };
     if hit(Modifiers::NONE, K::Escape) {
         if a.drag.is_some() {
             a.drag = None
+        } else if a.chat_shown() && (a.chat_typing || a.query.is_empty()) {
+            a.chat_open = false;
+            drop_focus()
         } else if !a.query.is_empty() {
             a.end_search();
-            ctx.memory_mut(|m| {
-                if let Some(f) = m.focused() {
-                    m.surrender_focus(f)
-                }
-            })
+            drop_focus()
         } else if a.page != Page::Tree && a.page != Page::Start {
             if a.bench.is_some() {
                 a.cmds.push(Cmd::BenchStop)
@@ -132,9 +139,7 @@ pub fn keys(a: &mut App, ctx: &egui::Context) {
             && a.targets().iter().all(|k| matches!(k.1, RKey::Real(_)) && k.1 != RKey::Real(ROOT))
         {
             let k = a.targets()[0];
-            let v = &a.views[&f];
-            let at = pos2(v.rect.0.left() + 180.0, v.pos.get(&k).copied().unwrap_or(200.0));
-            let mut x = menu::row_menu(a, k, at, false);
+            let mut x = menu::row_menu(a, k, menu_at(a, k), false);
             x.items.retain(|i| matches!(i, menu::Item::Act(a) if a.danger));
             x.confirm = true;
             a.menu = Some(x)
@@ -150,6 +155,16 @@ pub fn keys(a: &mut App, ctx: &egui::Context) {
         return;
     }
     if own == Owner::Button || !a.views.contains_key(&f) {
+        return;
+    }
+    // klawisz menu działa jak prawy przycisk na aktywnym wierszu
+    if hit(Modifiers::SHIFT, K::F10) || hit(Modifiers::NONE, K::Menu) {
+        if let Some(k) = a.views[&f].active.filter(|_| f != ST_L) {
+            if !a.targets().contains(&k) {
+                a.select(f, k)
+            }
+            a.menu = Some(menu::row_menu(a, k, menu_at(a, k), false))
+        }
         return;
     }
     let (h, ..) = preset(a.s.dense);
@@ -233,4 +248,9 @@ pub fn keys(a: &mut App, ctx: &egui::Context) {
         }
     }
     a.views.insert(f, v);
+}
+/// Gdzie otworzyć menu z klawiatury: przy nazwie wiersza w aktywnym panelu.
+fn menu_at(a: &App, k: Key) -> egui::Pos2 {
+    let v = &a.views[&a.focus];
+    pos2(v.rect.0.left() + 180.0, v.pos.get(&k).copied().unwrap_or(200.0))
 }
