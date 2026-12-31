@@ -1,6 +1,7 @@
 //! Testy działają tylko w świeżych folderach `pixtree-test-*` w %TEMP%. Przeniesienia między dyskami badają dopiero,
 //! gdy PIXTREE_TEST_FAR wskazuje folder na innym woluminie; bez tego żaden inny dysk nie jest ruszany.
 mod failures;
+mod fuzz;
 mod history;
 mod kept;
 mod lanes;
