@@ -1,4 +1,5 @@
-//! Testy działają tylko w świeżych folderach `pixtree-test-*` w %TEMP% i (jeśli jest) na D:.
+//! Testy działają tylko w świeżych folderach `pixtree-test-*` w %TEMP%. Przeniesienia między dyskami badają dopiero,
+//! gdy PIXTREE_TEST_FAR wskazuje folder na innym woluminie; bez tego żaden inny dysk nie jest ruszany.
 mod failures;
 mod history;
 mod moves;
@@ -29,7 +30,11 @@ use Kind::*;
 
 static N: AtomicU32 = AtomicU32::new(0);
 struct T(String, String, #[allow(dead_code)] MutexGuard<'static, ()>);
-/// (folder na C:, folder na D:); testy na plikach idą po kolei, bo cofanie odmawia w trakcie cudzego planu
+/// Folder na drugim dysku, wskazany przez tego, kto uruchamia testy.
+fn far() -> Option<String> {
+    std::env::var("PIXTREE_TEST_FAR").ok().filter(|d| !d.is_empty())
+}
+/// (folder w %TEMP%, folder na drugim dysku albo też w %TEMP%); testy na plikach idą po kolei, bo cofanie odmawia w trakcie cudzego planu
 fn tmp() -> T {
     static ONE: Mutex<()> = Mutex::new(());
     let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
@@ -42,7 +47,7 @@ fn tmp() -> T {
         std::env::set_var("PIXTREE_HOME", h)
     });
     let c = format!("{base}\\{id}");
-    let d = if sys::drive_exists('D') { format!("D:\\{id}") } else { format!("{base}\\{id}-d") };
+    let d = far().map_or(format!("{base}\\{id}-d"), |f| format!("{f}\\{id}"));
     for x in [&c, &d] {
         fs::create_dir(x).unwrap()
     }

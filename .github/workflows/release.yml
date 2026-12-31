@@ -17,9 +17,10 @@ jobs:
       - uses: actions/checkout@v7
       - run: rustup default stable
       - run: cargo fmt --all --check
-      # Skipped: validate_space_git_and_slow_disk expects D: to be an external USB drive, as on the author's
-      # computer. The runner's D: is an internal disk, so there is no warning about an external drive to find.
-      - run: cargo test --workspace --locked --no-fail-fast -- --skip validate_space_git_and_slow_disk
+      # The tests touch a second drive only if this variable names a folder on it. The runner's D: is empty.
+      - run: |
+          if (Test-Path D:\) { mkdir D:\pixtree-far > $null; $env:PIXTREE_TEST_FAR = 'D:\pixtree-far' }
+          cargo test --workspace --locked --no-fail-fast
   build:
     needs: test
     if: github.event_name == 'push'

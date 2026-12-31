@@ -83,8 +83,10 @@ fn validate_space_git_and_slow_disk() {
     let tree = b.finish(&t.0);
     let all = plan(vec![op(Move, &t.c("r"), &t.d("r")), op(Move, &t.c("ok"), &t.d("ok"))]).validate(&[&tree]);
     let has = |s: &str| all.iter().any(|i| i.title.contains(s));
-    if t.1.starts_with("D:") {
-        assert!(has("Za mało miejsca na D:") && has("dysku zewnętrznym") && has("wolniejszy dysk"), "{all:?}")
+    if let Some(f) = far() {
+        assert!(has(&format!("Za mało miejsca na {}", &f[..2])), "{all:?}");
+        // te dwa zależą od tego, jaki dysk wskazano
+        assert!(!sys::disk_kind(&f[..3]).0 || has("dysku zewnętrznym") && has("wolniejszy dysk"), "{all:?}")
     }
     let v = plan(["r", "ok", "wt"].iter().map(|p| op(Delete, &t.c(p), "")).collect()).validate(&[]);
     assert_eq!(

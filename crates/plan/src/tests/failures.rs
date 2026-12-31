@@ -157,7 +157,7 @@ fn stop_and_pause() {
 /// Wycofana kopia: znika to, co skopiowaliśmy, a zostaje to, co ktoś w niej zapisał.
 #[test]
 fn withdrawn_copy_keeps_foreign_files() {
-    if !sys::drive_exists('D') {
+    if far().is_none() {
         return;
     }
     let t = tmp();

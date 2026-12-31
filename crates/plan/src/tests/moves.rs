@@ -47,7 +47,7 @@ fn cross_move_keeps_everything() {
     }
     assert_eq!(e.done.load(Relaxed), e.total.load(Relaxed));
     assert_eq!(e.files.load(Relaxed), 4);
-    if t.1.starts_with("D:") {
+    if far().is_some() {
         assert_eq!(r.freed, e.total.load(Relaxed))
     }
     assert!(there(&t.c("poza\\straznik")));
@@ -231,7 +231,7 @@ fn alternate_streams() {
     fs::write(t.c("f:dane"), "folder").unwrap();
     fs::write(t.c("p:dane"), "plik").unwrap();
     assert_eq!(sys::streams(&vp(&t.c("f"))).unwrap(), [(":dane:$DATA".into(), 6)]);
-    if !t.1.starts_with("D:") {
+    if far().is_none() {
         return;
     }
     run::FAT.set(true);

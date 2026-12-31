@@ -60,3 +60,5 @@ Nowa wersja powstaje sama po `git push` na `main`, jeśli przejdą wszystkie tes
 ```
 cargo test --workspace
 ```
+
+Testy piszą tylko w `%TEMP%`. Przeniesienia między dyskami sprawdzają dopiero, gdy wskażesz pusty folder na drugim dysku: `$env:PIXTREE_TEST_FAR = 'D:\test'`.

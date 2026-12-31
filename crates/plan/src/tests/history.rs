@@ -108,7 +108,7 @@ fn old_entries_still_undo() {
 /// Awaria w chwili usuwania oryginału: droga powrotna jest już zapisana.
 #[test]
 fn move_saved_before_original_goes() {
-    if !sys::drive_exists('D') {
+    if far().is_none() {
         return;
     }
     let t = tmp();
