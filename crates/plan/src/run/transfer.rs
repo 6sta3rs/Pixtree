@@ -17,6 +17,7 @@ use crate::{
 };
 use px_core::{fmt_size, inside, norm, tr, trf};
 use std::path::PathBuf;
+use std::sync::atomic::Ordering::Relaxed;
 
 pub struct Moved {
     pub bytes: u64,
@@ -78,10 +79,11 @@ fn transfer_in(src: &str, dst: &str, hash: bool, keep: bool, p: &Exec) -> Res<(M
     let vol = vol_of(&up);
     let (ntfs, named) = vol.as_ref().and_then(|v| sys::fs_kind(&v.root)).unwrap_or((false, true));
     #[cfg(test)]
-    let (ntfs, named) = if FAT.load(std::sync::atomic::Ordering::Relaxed) { (false, false) } else { (ntfs, named) };
+    let (ntfs, named) = if FAT.load(Relaxed) { (false, false) } else { (ntfs, named) };
     // głowica talerzowego dysku traci na skakaniu między plikami więcej, niż dają wątki
     let spins = [vol_of(src), vol].iter().flatten().any(|v| sys::disk_kind(&v.root).1);
-    let how = How { keep, check: hash, workers: if spins { 1 } else { FILES }, ntfs };
+    let how =
+        How { keep, safe: !keep || p.doomed.load(Relaxed), check: hash, workers: if spins { 1 } else { FILES }, ntfs };
     let part = free_name(dst, "pixtree-part");
     let mut c = Copying::new(&s, &part, dst, how, named, p)?;
     let (bytes, _) = sums(&c.l);

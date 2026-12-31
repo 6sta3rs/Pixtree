@@ -19,6 +19,8 @@ use std::sync::atomic::Ordering::Relaxed;
 /// Jak kopiować: `check` porównuje każdy plik zaraz po zapisie, gdy oryginał jest jeszcze w pamięci systemu.
 pub(super) struct How {
     pub keep: bool,
+    /// oryginał zniknie, teraz albo później w tym samym planie, więc kopia nie może zostać tylko w pamięci podręcznej
+    pub safe: bool,
     pub check: bool,
     pub workers: usize,
     /// zapis bez opróżniania pamięci dysku przy każdym pliku; sprawdzone tylko dla NTFS
@@ -129,8 +131,7 @@ fn copy_one(e: &Ent, a: &Path, b: &Path, how: &How, n: &Counted, p: &Exec) -> Re
             r.map_err(|x| bad(x, a))?;
             count(e.size);
             sys::set_times(b, &e.meta).map_err(|x| bad(x, b))?;
-            // oryginał zniknie, więc kopia nie może zostać tylko w pamięci podręcznej
-            if !how.keep {
+            if how.safe {
                 flush(b, !how.ntfs)?
             }
             hook("zapisany");

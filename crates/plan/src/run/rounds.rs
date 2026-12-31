@@ -121,7 +121,7 @@ impl<'a> Copying<'a> {
         }
         // każdy plik jest już zapisany, więc jedno opróżnienie pamięci dysku utrwala wszystkie
         match self.l.iter().rfind(|e| e.kind == K::File) {
-            Some(e) if !self.how.keep => flush(&e.at(self.part), true),
+            Some(e) if self.how.safe => flush(&e.at(self.part), true),
             _ => Ok(()),
         }
     }

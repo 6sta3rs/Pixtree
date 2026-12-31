@@ -157,6 +157,8 @@ impl Work<'_> {
                     guard(&src)?
                 }
                 guard(dst)?;
+                let gone = |&k: &usize| self.ops[k].kind == Kind::Delete;
+                q.doomed.store(self.o.permanent && self.g.after[i].iter().any(gone), Relaxed);
                 let from = own(&src); // pełna nazwa, póki element tu stoi: krótkiej 8.3 cofnięcie nie umiałoby oddać
                 let m = transfer(&src, dst, self.o.hash, keep, q, &mut |m| {
                     let mut r = self.lock();

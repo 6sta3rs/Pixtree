@@ -120,3 +120,30 @@ fn errors_hold_back_only_their_dependents() {
     assert!(there(&t.d("x")) && !there(&t.d("y")) && get(&t.c("a\\2")) == "a\\2");
     assert!(matches!(e.status.lock().unwrap()[5], Status::Failed(Why::Duplicate, _)));
 }
+/// Kopia, której oryginał zaraz zniknie na stałe, musi być na dysku, zanim to się stanie. Zwykła kopia na to nie czeka.
+#[test]
+fn copy_is_flushed_before_its_original_is_deleted() {
+    for (permanent, delete) in [(true, true), (false, true), (true, false)] {
+        let t = tmp();
+        one_try();
+        put(&t.c("s\\a"), vec![1; 5000]);
+        put(&t.c("inny"), "x");
+        let seen = Arc::new(Mutex::new(vec![]));
+        let s2 = seen.clone();
+        on_hook(move |s| s2.lock().unwrap().push(s.to_string()));
+        let gone = if delete { "s" } else { "inny" };
+        // z Koszem wystarczy plan bez wykonania usuwania: „inny” zajmuje jego miejsce
+        let ops = vec![op(Copy, &t.c("s\\a"), &t.d("a")), op(Delete, &t.c(gone), "")];
+        let e = Exec::default();
+        if !permanent {
+            e.hold.lock().unwrap().push((1, Why::Held, "test".into()))
+        }
+        let r = execute(&plan(ops), Opts { hash: true, permanent }, &e);
+        unhook();
+        assert_eq!((r.done, there(&t.d("a"))), (1 + permanent as usize, true), "{:?}", r.failed);
+        let v = seen.lock().unwrap();
+        let full = v.iter().position(|s| s == "pełny zapis");
+        assert_eq!(full.is_some(), permanent && delete, "{v:?}");
+        assert!(full < v.iter().position(|s| s == "przed zmianą nazwy"))
+    }
+}

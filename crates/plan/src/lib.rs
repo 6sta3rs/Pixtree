@@ -166,6 +166,8 @@ pub struct Exec {
     /// foldery utworzone po drodze; puste znikają na końcu
     pub(crate) made: Mutex<Vec<std::path::PathBuf>>,
     pub current: Mutex<String>,
+    /// po tej kopii ten sam plan usuwa oryginał na stałe
+    pub(crate) doomed: AtomicBool,
     /// wykonane przeniesienia po kolei: (operacja, skąd, dokąd); wpis pojawia się przed `Status::Done`
     pub went: Mutex<Vec<(usize, String, String)>>,
     pub status: Mutex<Vec<Status>>,
