@@ -194,3 +194,18 @@ fn mark_of_the_web_is_kept() {
     }
     only(&t, &["x"])
 }
+/// Bardzo małe ramki są poprawne, puste nie: archiwum z samych pustych kosztowałoby czas i nic nie dawało.
+#[test]
+fn tiny_frames_are_fine_and_empty_ones_are_not() {
+    let t = tmp();
+    let z = |b: &[u8]| zstd::bulk::compress(b, 3).unwrap();
+    let tiny: Vec<u8> = raw(&[file("d/a", b"x")]).chunks(3).flat_map(z).collect();
+    archive(&t, b"");
+    put(&t.c("in\\x.pxt"), &tiny);
+    assert_eq!(unpack(&t.c("in\\x.pxt"), &Exec::default()).unwrap().files, 1);
+    only(&t, &["d"]);
+    fs::remove_dir_all(t.c("in\\d")).unwrap();
+    put(&t.c("in\\x.pxt"), [&tiny[..], &z(b"")].concat());
+    assert!(unpack(&t.c("in\\x.pxt"), &Exec::default()).unwrap_err().unwrap().contains("uszkodzone"));
+    only(&t, &[])
+}

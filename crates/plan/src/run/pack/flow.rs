@@ -59,14 +59,17 @@ pub(super) fn frames<R>(a: &Path, worth: u64, p: &Exec, take: impl FnOnce(&mut F
             let now = (worth as u128 * read as u128 / size as u128) as u64;
             p.done.fetch_add(now - told, Relaxed);
             told = now;
-            while let Ok(n) = zstd::zstd_safe::find_frame_compressed_size(&buf) {
-                let left = buf.split_off(n);
-                let frame = std::mem::replace(&mut buf, left);
-                match zstd::zstd_safe::get_frame_content_size(&frame) {
-                    Ok(Some(n)) if n <= BLOCK as u64 => put((frame, n as usize))?,
+            let mut at = 0;
+            while let Ok(n) = zstd::zstd_safe::find_frame_compressed_size(&buf[at..]) {
+                let frame = &buf[at..at + n];
+                // pustych ramek pixtree nie pisze
+                match zstd::zstd_safe::get_frame_content_size(frame) {
+                    Ok(Some(n)) if (1..=BLOCK as u64).contains(&n) => put((frame.to_vec(), n as usize))?,
                     _ => return Err(damaged()),
                 }
+                at += n
             }
+            buf.drain(..at);
             // ramka spakowana przez pixtree nigdy nie jest większa: to nie jest nasze archiwum
             if buf.len() > BLOCK + (1 << 20) {
                 return Err(damaged());
