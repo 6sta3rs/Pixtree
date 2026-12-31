@@ -1,12 +1,17 @@
 //! Spis zawartości elementu, porównanie dwóch spisów i rozmiar.
-use super::{bad, wait, Res};
+use super::{bad, calm, wait, Fail, Res};
 use crate::{path::*, sys, Exec};
 use px_core::tr;
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs::{self, Metadata};
 use std::io;
 use std::os::windows::fs::{FileTypeExt, MetadataExt};
 use std::path::{Path, PathBuf};
+use std::sync::{
+    atomic::{AtomicUsize, Ordering::Relaxed},
+    Mutex,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum K {
@@ -15,6 +20,7 @@ pub enum K {
     /// true: dowiązanie do folderu
     Link(bool),
 }
+#[derive(Clone)]
 pub struct Ent {
     pub rel: PathBuf,
     pub kind: K,
@@ -66,12 +72,18 @@ pub fn list(root: &Path, p: &Exec) -> Res<Vec<Ent>> {
     }
     Ok(out)
 }
+fn same(x: &Ent, y: &Ent, time: bool) -> bool {
+    x.rel == y.rel && x.kind == y.kind && x.size == y.size && x.link == y.link && (!time || x.mtime == y.mtime)
+}
+/// Elementy `a`, których nie ma w `b` albo które są tam inne.
+pub(super) fn only(a: &[Ent], b: &[Ent]) -> Vec<Ent> {
+    let b: HashMap<&Path, &Ent> = b.iter().map(|e| (e.rel.as_path(), e)).collect();
+    a.iter().filter(|x| !b.get(x.rel.as_path()).is_some_and(|y| same(x, y, true))).cloned().collect()
+}
 /// Pierwsza różnica między spisami; `time` porównuje też czas zmiany plików.
 pub(super) fn diff(a: &[Ent], b: &[Ent], time: bool) -> Option<String> {
-    let same = |x: &Ent, y: &Ent| {
-        x.rel == y.rel && x.kind == y.kind && x.size == y.size && x.link == y.link && (!time || x.mtime == y.mtime)
-    };
-    let i = a.iter().zip(b).position(|(x, y)| !same(x, y)).or((a.len() != b.len()).then_some(a.len().min(b.len())))?;
+    let i =
+        a.iter().zip(b).position(|(x, y)| !same(x, y, time)).or((a.len() != b.len()).then_some(a.len().min(b.len())))?;
     let s = a.get(i).or(b.get(i)).map(|x| x.rel.to_string_lossy().into_owned()).unwrap_or_default();
     Some(if s.is_empty() { tr!("(cały element)", "(the whole item)").into() } else { s })
 }
@@ -98,4 +110,23 @@ pub fn measure(path: &str) -> (u64, u64) {
         }
     }
     (b, n)
+}
+/// `f` dla każdego elementu na `n` wątkach, z których jednym jest wołający. Pierwszy błąd zatrzymuje resztę.
+pub(super) fn each<T: Sync>(n: usize, v: &[T], f: impl Fn(&T) -> Res<()> + Sync) -> Res<()> {
+    let (next, err) = (AtomicUsize::new(0), Mutex::new(None::<Fail>));
+    let work = || {
+        while let Some(x) = v.get(next.fetch_add(1, Relaxed)) {
+            if let Err(e) = calm(|| f(x)) {
+                next.store(v.len(), Relaxed);
+                err.lock().unwrap().get_or_insert(e);
+            }
+        }
+    };
+    std::thread::scope(|s| {
+        for _ in 1..n.min(v.len()) {
+            s.spawn(work);
+        }
+        work()
+    });
+    err.into_inner().unwrap().map_or(Ok(()), Err)
 }

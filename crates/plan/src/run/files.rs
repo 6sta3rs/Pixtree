@@ -68,7 +68,7 @@ pub(super) fn free_name(base: &str, ext: &str) -> PathBuf {
         .map(|p| vp(&p))
         .unwrap()
 }
-fn del_one(p: &Path, k: K) -> io::Result<()> {
+pub(super) fn del_one(p: &Path, k: K) -> io::Result<()> {
     let go = || if matches!(k, K::Dir | K::Link(true)) { fs::remove_dir(p) } else { fs::remove_file(p) };
     go().or_else(|e| match e.raw_os_error() {
         Some(5) => {

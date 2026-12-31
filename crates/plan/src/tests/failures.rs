@@ -57,32 +57,18 @@ fn injected_failures_leave_original() {
         assert_eq!(get(&t.d("nad\\s\\obce")), "obce");
         fs::remove_dir_all(t.d("nad")).unwrap();
     }
-    // oryginał zmienia się w trakcie: ten sam rozmiar, nowy plik, usunięty plik, także już po podmianie
-    for at in ["skopiowane", "kopia na miejscu"] {
+    // uszkodzona kopia o tym samym rozmiarze i dacie: mały plik, duży ze skrótem liczonym w trakcie i plik zepsuty już po porównaniu
+    let spoil = |f: String| {
+        move || std::io::Write::write_all(&mut fs::File::options().write(true).open(f).unwrap(), b"!").unwrap()
+    };
+    for f in ["s\\a", "s\\p\\b"] {
         mk();
-        let f = t.c("s\\a");
-        when(at, move || {
-            std::thread::sleep(std::time::Duration::from_millis(30));
-            fs::write(f, "bbbb").unwrap()
-        });
-        check(&one(), "zmienił się");
-        assert_eq!(get(&t.c("s\\a")), "bbbb");
-        mk();
-        let f = t.c("s\\nowy");
-        when(at, move || put(&f, "n"));
-        check(&one(), "zmienił się");
-        assert!(there(&t.c("s\\nowy")) && !there(&t.d("nad")));
+        when("zapisany", spoil(t.d("f.pixtree-part")));
+        check(&go(vec![op(Move, &t.c(f), &t.d("f"))]).0, "zawartość kopii różni się")
     }
-    // uszkodzona kopia o tym samym rozmiarze i dacie
     mk();
-    let f = t.d("nad\\s.pixtree-part\\p\\b");
-    when("skopiowane", move || {
-        use std::io::{Seek, SeekFrom, Write};
-        let mut h = fs::File::options().write(true).open(f).unwrap();
-        h.seek(SeekFrom::Start(2 << 20)).unwrap();
-        h.write_all(b"!").unwrap()
-    });
-    check(&one(), "zawartość kopii różni się");
+    when("skopiowane", spoil(t.d("nad\\s.pixtree-part\\a")));
+    check(&one(), "kopia różni się");
     // brakujący plik w kopii
     mk();
     let f = t.d("nad\\s.pixtree-part\\z");

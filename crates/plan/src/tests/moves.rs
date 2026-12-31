@@ -260,6 +260,6 @@ fn flush_keeps_attributes() {
     put(&t.c("ro"), "x");
     let p = vp(&t.c("ro"));
     sys::set_attrs(&p, 1 | 2).unwrap();
-    sys::flush(&p).unwrap();
+    sys::flush(&p, true).unwrap();
     assert_eq!(fs::metadata(&p).unwrap().file_attributes() & 3, 3);
 }

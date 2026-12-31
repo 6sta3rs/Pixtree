@@ -1,5 +1,6 @@
 //! Tory: która operacja rusza następna i co może biec obok niej.
 use super::{
+    calm,
     load::{space, Load},
     wait, Fail, Res,
 };
@@ -82,8 +83,7 @@ impl<'a> Work<'a> {
         while let Some(i) = self.next() {
             let q = Arc::new(self.p.lane());
             self.p.lanes.lock().unwrap().push((i, q.clone()));
-            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.one(i, &q)))
-                .unwrap_or_else(|_| Err(tr!("błąd programu", "program error").to_string().into()));
+            let r = calm(|| self.one(i, &q));
             self.end(i, &q, r);
             self.bell.notify_all()
         }

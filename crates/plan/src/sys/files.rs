@@ -79,13 +79,24 @@ pub fn probe(p: &Path) -> io::Result<()> {
     open_raw(p, 0x1_0000).map(drop)
 }
 
-/// Czeka, aż zawartość pliku naprawdę trafi na dysk. Plik tylko do odczytu na chwilę przestaje nim być.
-pub fn flush(p: &Path) -> io::Result<()> {
+#[link(name = "ntdll")]
+extern "system" {
+    fn NtFlushBuffersFileEx(h: *mut c_void, flags: u32, p: *const c_void, n: u32, io: *mut [usize; 2]) -> i32;
+}
+/// Zapisuje dane i metadane pliku na dysk. Pamięć samego dysku opróżnia tylko `full`, i to od razu dla całego dysku,
+/// więc po wielu plikach wystarczy jedno takie wywołanie. Plik tylko do odczytu na chwilę przestaje nim być.
+pub fn flush(p: &Path, full: bool) -> io::Result<()> {
     let a = fs::symlink_metadata(p)?.file_attributes();
     if a & 1 != 0 {
         set_attrs(p, a & 0x2026)?
     }
-    let r = OpenOptions::new().write(true).open(p).and_then(|f| f.sync_all());
+    let r = OpenOptions::new().write(true).open(p).and_then(|f| {
+        // 2: FLUSH_FLAGS_NO_SYNC; system plików, który go nie zna, dostaje zwykłe opróżnienie
+        if !full && unsafe { NtFlushBuffersFileEx(f.as_raw_handle(), 2, std::ptr::null(), 0, &mut [0; 2]) } == 0 {
+            return Ok(());
+        }
+        f.sync_all()
+    });
     if a & 1 != 0 {
         set_attrs(p, a & 0x2027)?
     }

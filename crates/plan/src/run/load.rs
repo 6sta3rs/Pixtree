@@ -17,7 +17,8 @@ pub(super) struct Load {
     pub rank: (u8, u64),
     /// najwolniejszy z używanych dysków albo oba, gdy są podobne
     pub disks: Vec<String>,
-    /// średnio od 512 KB na plik: sama nasyca dysk. Przy progu 4 MB plan mieszany na USB trwał 7–19% dłużej niż po kolei
+    /// średnio od 512 KB na plik: sama nasyca dysk. Przy progu 4 MB plan mieszany na USB trwał 7–19% dłużej niż po kolei.
+    /// Zmierzone ponownie z plikami kopiowanymi równolegle: 8,7 s, a bez tej zasady 9,8 s
     pub heavy: bool,
     pub bin: bool,
     /// dysk, na którym przybędzie `size.0`

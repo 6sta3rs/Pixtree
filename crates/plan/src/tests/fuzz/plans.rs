@@ -100,8 +100,14 @@ fn random_plans_never_lose_a_file() {
         let mut why = if to_bin { vec![] } else { lost(&c, &keys, &st, &after) };
         let left =
             |x: &BTreeMap<String, String>| x.keys().filter(|p| p.contains(".pixtree-")).cloned().collect::<Vec<_>>();
-        let panic = st.iter().any(|s| matches!(s, Status::Failed(_, m) if m.contains("błąd programu")));
-        why.extend(left(&after).into_iter().filter(|_| !panic).map(|p| format!("resztka {p}")));
+        // Po błędzie programu w trakcie usuwania zostają resztki, o których mówi dziennik. Niepełna kopia nie zostaje nigdy.
+        let panic = e.log.lock().unwrap().iter().any(|l| l.1.contains("błąd programu"));
+        let half =
+            |o: &Op, s: &Status| o.kind == Delete && matches!(s, Status::Failed(_, m) if m.contains("błąd programu"));
+        let half = c.ops.iter().zip(&st).any(|(o, s)| half(o, s));
+        why.extend(
+            left(&after).into_iter().filter(|p| !panic || p.contains(".pixtree-part")).map(|p| format!("resztka {p}")),
+        );
         if e.done.load(Relaxed) > e.total.load(Relaxed) || !e.lanes.lock().unwrap().is_empty() {
             why.push(format!("liczniki {} z {}", e.done.load(Relaxed), e.total.load(Relaxed)))
         }
@@ -117,11 +123,11 @@ fn random_plans_never_lose_a_file() {
             if to_bin || !forever {
                 undone += 1;
                 // udane cofnięcie oddaje wszystko na miejsce. Po błędzie (ktoś zajął miejsce) albo po błędzie programu
-                // w połowie przeniesienia treść ma być gdziekolwiek, choćby dalej w Koszu
+                // w połowie usuwania treść ma być gdziekolwiek, choćby dalej w Koszu
                 let low: BTreeMap<String, &String> = now.iter().map(|(p, x)| (px_core::norm(p), x)).collect();
                 for (p, x) in &c.before {
                     let ok = low.get(&px_core::norm(p)) == Some(&x)
-                        || (res.is_err() || panic)
+                        || (res.is_err() || half)
                             && (now.values().any(|y| y == x)
                                 || to_bin && crate::undo::in_bin(p, 0, u64::MAX).is_some());
                     if !ok {

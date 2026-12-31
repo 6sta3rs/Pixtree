@@ -2157,6 +2157,7 @@ dependencies = [
 name = "px-plan"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "px-core",
  "serde",
  "serde_json",
