@@ -18,7 +18,7 @@ pub(crate) fn from_explorer(args: &[String]) -> Option<eframe::Result> {
         _ => return None,
     };
     px_agent::set_language();
-    let a = Archive::new([(full(path), extract)].into())?;
+    let a = Archive::new([(if extract { full(path) } else { meant(full(path)) }, extract)].into())?;
     let height = a.height();
     let o = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
@@ -43,6 +43,18 @@ fn full(p: &str) -> String {
         return p.into();
     }
     std::path::absolute(p).map_or(p.into(), |p| p.to_string_lossy().into_owned())
+}
+/// Eksplorator obcina kropki i spacje z końca nazwy, więc „raport.” przychodzi jako „raport”. Gdy obok jest taka nazwa,
+/// nie wiadomo, o którą chodziło. Oddajemy tę z kropką, a pakowanie jej odmówi, zamiast po cichu spakować sąsiada.
+fn meant(p: String) -> String {
+    let at = std::path::Path::new(&p);
+    let (Some(dir), Some(name)) = (at.parent(), at.file_name().and_then(|n| n.to_str())) else { return p };
+    let twin = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .find(|e| e.file_name().to_str().is_some_and(|n| n != name && n.trim_end_matches(['.', ' ']) == name));
+    twin.map_or(p.clone(), |e| e.path().to_string_lossy().into_owned())
 }
 impl eframe::App for Small {
     fn raw_input_hook(&mut self, ctx: &Context, raw: &mut RawInput) {
@@ -82,4 +94,18 @@ fn full_path_is_not_changed() {
         assert_eq!(full(p), p)
     }
     assert!(full("raport.txt").ends_with(r"\raport.txt") && full("raport.txt").contains(':'));
+}
+#[cfg(test)]
+#[test]
+fn neighbour_is_never_packed_instead() {
+    let d = std::env::temp_dir().join(format!("pixtree-arc-dot-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    let at = |n: &str| d.join(n).to_string_lossy().into_owned();
+    std::fs::write(at("raport"), "x").unwrap();
+    assert_eq!(meant(at("raport")), at("raport"));
+    std::fs::write(format!(r"\\?\{}", at("raport.")), "y").unwrap();
+    assert_eq!(meant(at("raport")), at("raport."));
+    assert!(px_plan::pack(&meant(at("raport")), &Default::default()).unwrap_err().unwrap().contains("kropką"));
+    std::fs::remove_file(format!(r"\\?\{}", at("raport."))).unwrap();
+    std::fs::remove_dir_all(&d).unwrap();
 }
