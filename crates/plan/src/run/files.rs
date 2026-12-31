@@ -4,7 +4,7 @@ use super::{
     list::{list, Ent, K},
     why, Fail,
 };
-use crate::{path::*, plan::exists, sys, Exec};
+use crate::{path::*, plan::exists, sys, Exec, Why};
 use px_core::trf;
 use std::fs;
 use std::io;
@@ -38,14 +38,15 @@ pub(super) fn held(e: io::Error, src: &Path) -> Fail {
     let files: Vec<PathBuf> = l.iter().filter(|x| x.kind == K::File).map(|x| x.at(src)).collect();
     let w = files.chunks(500).take(40).map(sys::who_locks).find(|w| !w.is_empty()).unwrap_or_default();
     let p = show(src);
-    Fail::Msg(if w.is_empty() {
+    let text = if w.is_empty() {
         trf!(
             "{p} jest używany przez jakiś program (np. terminal lub edytor) albo brakuje uprawnień",
             "{p} is in use by a program (such as a terminal or editor), or access is denied"
         )
     } else {
         trf!("{p} jest używany przez: {}", "{p} is in use by: {}", w.join(", "))
-    })
+    };
+    Fail::Msg(Why::Locked, text)
 }
 /// Wolna nazwa tymczasowa obok `base`; długa nazwa jest skracana, bo Windows przyjmuje najwyżej 255 znaków.
 pub(super) fn free_name(base: &str, ext: &str) -> PathBuf {
@@ -135,8 +136,8 @@ fn scrap(part: &Path) -> Option<String> {
 }
 pub(super) fn scrapped(f: Fail, part: &Path) -> Fail {
     match (scrap(part), f) {
-        (Some(n), Fail::Msg(m)) => Fail::Msg(format!("{m}. {n}")),
-        (Some(n), _) => Fail::Msg(trf!("Zatrzymano. {n}", "Stopped. {n}")),
+        (Some(n), Fail::Stopped) => trf!("Zatrzymano. {n}", "Stopped. {n}").into(),
+        (Some(n), f) => f.map(|m| format!("{m}. {n}")),
         (_, f) => f,
     }
 }

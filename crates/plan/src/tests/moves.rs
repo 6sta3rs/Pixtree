@@ -150,7 +150,7 @@ fn deletes_go_first() {
         op(Delete, "C:\\k", ""),
         op(Delete, "C:\\a\\x", ""),
     ];
-    assert_eq!(crate::plan::graph(&ops).order, [4, 5, 3, 2, 0, 1]);
+    assert_eq!(crate::plan::graph(&ops).class, [2, 2, 0, 1, 0, 0]);
 }
 /// Kosz i przeniesienia na przemian: jeden wpis, cofany od ostatniego kroku.
 #[test]
@@ -234,7 +234,7 @@ fn alternate_streams() {
     if far().is_none() {
         return;
     }
-    run::FAT.set(true);
+    run::FAT.store(true, Relaxed);
     for p in ["f", "p"] {
         let (r, _) = go(vec![op(Move, &t.c(p), &t.d(p))]);
         assert!(
@@ -242,7 +242,7 @@ fn alternate_streams() {
             "{r:?}"
         );
     }
-    run::FAT.set(false);
+    run::FAT.store(false, Relaxed);
     let (r, _) = go(vec![op(Move, &t.c("f"), &t.d("f")), op(Move, &t.c("p"), &t.d("p"))]);
     assert_eq!(
         (r.done, get(&t.d("f:dane")), get(&t.d("p:dane"))),

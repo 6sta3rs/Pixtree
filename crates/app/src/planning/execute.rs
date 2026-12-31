@@ -230,7 +230,13 @@ mod tests {
         };
         use px_plan::Status::*;
         let went = |i: usize| (i, plan.ops[i].src.clone(), plan.ops[i].dst.clone());
-        let (left, t) = after_exec(&plan, &[Done, Done, Failed("x".into()), Done], &[went(3), went(0)], &trees, &roots);
+        let (left, t) = after_exec(
+            &plan,
+            &[Done, Done, Failed(px_plan::Why::Other, "x".into()), Done],
+            &[went(3), went(0)],
+            &trees,
+            &roots,
+        );
         assert_eq!(left.ops.len(), 1);
         let c = &t.iter().find(|x| x.0 == 0).unwrap().1;
         let d = &t.iter().find(|x| x.0 == 1).unwrap().1;

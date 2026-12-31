@@ -12,13 +12,15 @@ mod verbs;
 
 use serde::{Deserialize, Serialize};
 use std::sync::{
-    atomic::{AtomicBool, AtomicU64},
-    Mutex,
+    atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
+    Arc, Mutex,
 };
 
 pub use hist::history;
 pub use path::{protected, set_protected};
 pub use plan::{exists, follow, Index};
+#[doc(hidden)]
+pub use run::LANES;
 pub use run::{delete_forever, execute, recycle};
 pub use undo::undo;
 pub use verbs::{open, open_recycle_bin, open_terminal, properties, show_in_explorer};
@@ -60,10 +62,62 @@ pub enum Level {
     Error,
     Warn,
 }
+/// Powód problemu, który czyta program: od niego zależą ponawianie i wybory w oknie.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Why {
+    #[default]
+    Other,
+    /// pliku używa inny program
+    Locked,
+    /// oryginał zmienił się w trakcie
+    Changed,
+    Space,
+    /// Kosz tego nie przyjmie
+    Bin,
+    /// cel już stoi
+    Exists,
+    /// źródła nie ma
+    Gone,
+    /// dysk nie odpowiada albo jest odłączony
+    Drive,
+    /// brak uprawnień, ochrona przed zapisem, antywirus
+    Rights,
+    /// plik jest tylko w chmurze
+    Cloud,
+    /// dysk docelowy nie przechowa tych danych
+    Unfit,
+    /// kopia różni się od oryginału
+    Differs,
+    /// usunięta tylko część
+    Part,
+    /// zła ścieżka
+    Path,
+    /// dwie operacje na jednym elemencie
+    Twice,
+    SameTarget,
+    /// cel w usuwanym folderze
+    Doomed,
+    /// cel w przenoszonym folderze
+    Inside,
+    /// operacje czekają na siebie nawzajem
+    Loop,
+    Protected,
+    /// źródła nie ma, ale cel już stoi
+    Arrived,
+    /// cel zajmie coś, co przyjedzie z innym folderem, albo plik stojący w miejscu nowego folderu
+    Taken,
+    /// duplikat, którego kopia się zmieniła
+    Duplicate,
+    /// czeka na operację, która się nie wykona
+    Held,
+    /// nie ma nic do zrobienia
+    Done,
+}
 #[derive(Clone, Debug, PartialEq)]
 pub struct Issue {
     pub level: Level,
-    /// indeks operacji, jeśli dotyczy jednej
+    pub why: Why,
+    /// indeks operacji, jeśli dotyczy jednej; przy braku miejsca największa z tych, które mogą się nie zmieścić
     pub op: Option<usize>,
     pub title: String,
     pub text: String,
@@ -82,7 +136,7 @@ pub enum Status {
     Waiting,
     Running,
     Done,
-    Failed(String),
+    Failed(Why, String),
     Skipped,
 }
 #[derive(Default)]
@@ -92,15 +146,77 @@ pub struct Exec {
     pub files: AtomicU64,
     pub errors: AtomicU64,
     /// działa też w trakcie kopiowania i porównywania
-    pub pause: AtomicBool,
+    pub pause: Arc<AtomicBool>,
     /// trwające kopiowanie jest przerywane i sprzątane
-    pub stop: AtomicBool,
+    pub stop: Arc<AtomicBool>,
+    /// bajty porównane z oryginałem (przy sumie kontrolnej)
+    pub checked: AtomicU64,
+    /// trwające operacje i ich własne liczniki; `done`, `files` i `checked` wyżej liczą tylko skończone, razem liczy je `now`
+    pub lanes: Mutex<Vec<(usize, Arc<Exec>)>>,
+    /// rozmiar i dysk każdej operacji, znane po starcie
+    pub jobs: Mutex<Vec<Job>>,
+    /// operacje, których nie wolno zacząć: powód ustalony przed wykonaniem, poza planem
+    pub hold: Mutex<Vec<(usize, Why, String)>>,
+    /// foldery utworzone po drodze; puste znikają na końcu
+    pub(crate) made: Mutex<Vec<std::path::PathBuf>>,
     pub current: Mutex<String>,
     /// wykonane przeniesienia po kolei: (operacja, skąd, dokąd); wpis pojawia się przed `Status::Done`
     pub went: Mutex<Vec<(usize, String, String)>>,
     pub status: Mutex<Vec<Status>>,
     /// (godzina HH:MM:SS, tekst, czy błąd)
     pub log: Mutex<Vec<(String, String, bool)>>,
+}
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Job {
+    pub bytes: u64,
+    pub files: u64,
+    /// najwolniejszy z używanych dysków; operacje z tą samą wartością się nim dzielą
+    pub disk: String,
+    pub delete: bool,
+}
+/// Stan jednej trwającej operacji.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Lane {
+    pub op: usize,
+    pub done: u64,
+    pub files: u64,
+    pub checked: u64,
+    pub current: String,
+}
+/// Suma skończonych i trwających operacji.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Now {
+    pub done: u64,
+    pub files: u64,
+    pub checked: u64,
+    pub lanes: Vec<Lane>,
+}
+impl Exec {
+    /// Liczniki jednej operacji; pauza i stop wspólne.
+    pub(crate) fn lane(&self) -> Exec {
+        Exec { pause: self.pause.clone(), stop: self.stop.clone(), ..Default::default() }
+    }
+    pub fn now(&self) -> Now {
+        let l = self.lanes.lock().unwrap_or_else(|e| e.into_inner());
+        let n = |c: &AtomicU64| c.load(Relaxed);
+        let lanes: Vec<Lane> = l
+            .iter()
+            .map(|(op, e)| Lane {
+                op: *op,
+                done: n(&e.done),
+                files: n(&e.files),
+                checked: n(&e.checked),
+                current: e.current.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+            })
+            .collect();
+        let sum = |c: &AtomicU64, f: fn(&Lane) -> u64| n(c) + lanes.iter().map(f).sum::<u64>();
+        Now {
+            done: sum(&self.done, |l| l.done),
+            files: sum(&self.files, |l| l.files),
+            checked: sum(&self.checked, |l| l.checked),
+            lanes,
+        }
+    }
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Report {

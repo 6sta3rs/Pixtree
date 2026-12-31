@@ -4,13 +4,13 @@ use super::{
     files::again,
     hook,
     list::{Ent, K, SYMLINK},
-    wait, Fail, Res,
+    slot, wait, Fail, Res,
 };
 use crate::{path::*, plan::exists, sys, Exec};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read};
 use std::os::windows::fs::{symlink_dir, symlink_file, MetadataExt, OpenOptionsExt};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::Ordering::Relaxed;
 
 pub(super) fn copy_all(l: &[Ent], src: &Path, part: &Path, keep: bool, p: &Exec) -> Res<()> {
@@ -20,6 +20,7 @@ pub(super) fn copy_all(l: &[Ent], src: &Path, part: &Path, keep: bool, p: &Exec)
         match e.kind {
             K::Dir => fs::create_dir(&b).map_err(|x| bad(x, &b))?,
             K::File => {
+                let _one = slot();
                 *p.current.lock().unwrap() = show(&a);
                 let r = sys::copy_file(&a, &b, &mut |n| {
                     p.done.fetch_add(n, Relaxed);
@@ -68,6 +69,7 @@ pub(super) fn copy_all(l: &[Ent], src: &Path, part: &Path, keep: bool, p: &Exec)
 /// Porównanie bajt po bajcie. Kopia czytana z pominięciem pamięci podręcznej, czyli naprawdę z dysku.
 pub(super) fn same_bytes(a: &Path, b: &Path, size: u64, p: &Exec) -> Res<bool> {
     const N: usize = 1 << 20;
+    let _one = slot();
     let mut fa = OpenOptions::new().read(true).custom_flags(0x0800_0000).open(a).map_err(|x| bad(x, a))?;
     let plain = || OpenOptions::new().read(true).open(b);
     let mut fb =
@@ -97,32 +99,36 @@ pub(super) fn same_bytes(a: &Path, b: &Path, size: u64, p: &Exec) -> Res<bool> {
             return Ok(false);
         }
         at += n as u64;
+        p.checked.fetch_add(n as u64, Relaxed);
     }
     Ok(true)
 }
 
-/// Tworzy brakujące foldery nad celem; zwraca utworzone, żeby dało się je sprzątnąć.
-pub(super) fn parents(dst: &str) -> Res<Vec<PathBuf>> {
-    let (mut need, mut p) = (vec![], parent(dst));
-    while let Some(q) = p {
+/// Tworzy brakujące foldery nad celem i zapisuje je w `made`, żeby na końcu planu puste dało się sprzątnąć.
+pub(super) fn parents(dst: &str, p: &Exec) -> Res<()> {
+    let (mut need, mut up) = (vec![], parent(dst));
+    while let Some(q) = up {
         if exists(q) {
             break;
         }
         need.push(vp(q));
-        p = parent(q)
+        up = parent(q)
     }
-    let mut made = vec![];
     for d in need.into_iter().rev() {
-        if let Err(e) = fs::create_dir(&d) {
-            drop_dirs(&made);
-            return Err(bad(e, &d));
+        match fs::create_dir(&d) {
+            Ok(()) => p.made.lock().unwrap().push(d),
+            // zdążyła go utworzyć operacja z drugiego toru
+            Err(e) if e.raw_os_error() == Some(183) && d.is_dir() => {}
+            Err(e) => return Err(bad(e, &d)),
         }
-        made.push(d);
     }
-    Ok(made)
+    Ok(())
 }
-pub(super) fn drop_dirs(made: &[PathBuf]) {
-    for d in made.iter().rev() {
+/// Usuwa te z utworzonych folderów, które zostały puste.
+pub(crate) fn drop_dirs(p: &Exec) {
+    let mut made = std::mem::take(&mut *p.made.lock().unwrap());
+    made.sort_by_key(|d| std::cmp::Reverse(d.as_os_str().len())); // tory dopisują na przemian, a wnętrze musi zniknąć pierwsze
+    for d in made {
         let _ = fs::remove_dir(d);
     }
 }

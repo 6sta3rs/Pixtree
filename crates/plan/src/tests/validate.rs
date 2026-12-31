@@ -14,7 +14,7 @@ fn validate_finds_problems() {
         e(vec![op(Move, &t.c("a"), &t.c("n")), op(Copy, &t.c("b"), &t.c("N"))]),
         "Ten sam cel dwa razy,Ten sam cel dwa razy"
     );
-    assert_eq!(e(vec![op(Move, &t.c("a"), &t.c("a"))]), "Cel taki sam jak źródło");
+    assert_eq!(e(vec![op(Move, &t.c("a"), &t.c("a"))]), "");
     assert_eq!(
         e(vec![op(Delete, &t.c("a"), ""), op(Move, &t.c("A"), &t.c("z"))]),
         "Dwie operacje na tym samym elemencie,Dwie operacje na tym samym elemencie"

@@ -12,10 +12,10 @@ pub(crate) fn exec(a: &mut App, ui: &Ui, r: Rect) {
         t(&p, r.left() + 34.0, r.top() + 40.0, tr!("Nic się teraz nie wykonuje.", "Nothing is running."), DIM, 12.0);
         return;
     };
-    let (tot, done, files, err) =
-        (e.p.total.load(Relaxed), e.p.done.load(Relaxed), e.p.files.load(Relaxed), e.p.errors.load(Relaxed));
+    let now = e.p.now();
+    let (tot, done, files, err) = (e.p.total.load(Relaxed), now.done, now.files, e.p.errors.load(Relaxed));
     let st = e.p.status.lock().unwrap().clone();
-    let cur = e.p.current.lock().unwrap().clone();
+    let cur = now.lanes.first().map_or(e.p.current.lock().unwrap().clone(), |l| l.current.clone());
     let log: Vec<_> = e.p.log.lock().unwrap().iter().rev().take(20).cloned().collect();
     let el = e.start.elapsed().as_secs_f32();
     // prędkość z ostatnich 5 sekund
@@ -31,7 +31,7 @@ pub(crate) fn exec(a: &mut App, ui: &Ui, r: Rect) {
     let job = e.p.clone();
     let ops = e.plan.ops.clone();
     let (lft, s) = side(&p, r, 400.0f32.min(r.width() * 0.42));
-    let n = st.iter().filter(|s| matches!(s, Status::Done | Status::Failed(_) | Status::Skipped)).count();
+    let n = st.iter().filter(|s| matches!(s, Status::Done | Status::Failed(..) | Status::Skipped)).count();
     let x = lft.left() + 12.0;
     let w0 = lft.width() - 24.0;
     tb(
@@ -75,7 +75,7 @@ pub(crate) fn exec(a: &mut App, ui: &Ui, r: Rect) {
                     Ic::Check,
                 ),
                 Some(Status::Running) => (tr!("trwa", "running").into(), WH, Ic::Move),
-                Some(Status::Failed(e)) => (e.clone(), RM, Ic::Cross),
+                Some(Status::Failed(_, e)) => (e.clone(), RM, Ic::Cross),
                 Some(Status::Skipped) => (tr!("pominięty", "skipped").into(), DIM, Ic::Cross),
                 _ => (tr!("czeka", "waiting").into(), DIM, Ic::Move),
             };

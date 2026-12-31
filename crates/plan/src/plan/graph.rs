@@ -1,24 +1,34 @@
-//! Zależności między operacjami: kolejność wykonania i konflikty.
-use crate::{path::*, sys, Issue, Kind, Level, Op};
+//! Zależności między operacjami: co na co czeka i konflikty.
+use super::places::places;
+use crate::{path::*, Issue, Kind, Level, Op, Why};
 use px_core::{inside, tr, trf};
-use std::collections::{BTreeSet, HashMap};
-use std::{fs, path::Path};
+use std::collections::HashMap;
+use std::fs;
 
 /// Zależności między operacjami, policzone na rzeczywistych ścieżkach.
 pub struct Graph {
-    /// bezpieczna kolejność; operacji zapętlonych tu nie ma
-    pub order: Vec<usize>,
+    /// i -> operacje, które wolno zacząć dopiero po końcu i-tej (udanym albo nie)
+    pub after: Vec<Vec<usize>>,
     /// jeśli któraś z tych się nie udała, operacji nie wolno wykonać
     pub hard: Vec<Vec<usize>>,
+    /// 0 usuwanie, 1 to, na co usuwanie czeka, 2 reszta
+    pub class: Vec<u8>,
+    /// (usuwanie, operacja, która zajmie zwolnione miejsce): zamiana starego na nowe
+    pub swaps: Vec<(usize, usize)>,
     pub issues: Vec<Issue>,
     /// operacje zabierające coś z wnętrza i-tego folderu, zanim on ruszy
     pub(super) inner: Vec<Vec<usize>>,
 }
-fn err(op: usize, title: &str, text: String) -> Issue {
-    Issue { level: Level::Error, op: Some(op), title: title.into(), text }
+pub(super) fn err(op: usize, why: Why, title: &str, text: String) -> Issue {
+    Issue { level: Level::Error, why, op: Some(op), title: title.into(), text }
 }
 pub fn exists(p: &str) -> bool {
     fs::symlink_metadata(vp(p)).is_ok()
+}
+/// Na pewno nie ma: dysk odpowiada i mówi, że nie zna tej ścieżki.
+pub fn gone(p: &str) -> bool {
+    p.get(..3).is_some_and(exists)
+        && fs::symlink_metadata(vp(p)).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
 }
 
 pub fn graph(ops: &[Op]) -> Graph {
@@ -37,7 +47,7 @@ pub fn graph(ops: &[Op]) -> Graph {
             Ok(c) if c != **p => Some(trf!("zapis ścieżki nie jest pełny: {p}", "not a full path: {p}")),
             _ => None,
         }) {
-            issues.push(err(i, tr!("Nieprawidłowa ścieżka", "Invalid path"), e));
+            issues.push(err(i, Why::Path, tr!("Nieprawidłowa ścieżka", "Invalid path"), e));
             bad[i] = true;
             continue;
         }
@@ -51,6 +61,7 @@ pub fn graph(ops: &[Op]) -> Graph {
                 for k in [j, i] {
                     issues.push(err(
                         k,
+                        Why::Twice,
                         tr!("Dwie operacje na tym samym elemencie", "Two operations on the same item"),
                         trf!("{} występuje w planie dwa razy", "{} appears in the plan twice", o.src),
                     ))
@@ -66,6 +77,7 @@ pub fn graph(ops: &[Op]) -> Graph {
                 for k in [j, i] {
                     issues.push(err(
                         k,
+                        Why::SameTarget,
                         tr!("Ten sam cel dwa razy", "Same target twice"),
                         trf!(
                             "Dwie operacje mają trafić w to samo miejsce: {t2}",
@@ -77,14 +89,14 @@ pub fn graph(ops: &[Op]) -> Graph {
             }
         }
     }
-    let mut after: Vec<Vec<usize>> = vec![vec![]; n]; // i -> operacje czekające na i
-    let (mut hard, mut inner) = (vec![vec![]; n], vec![vec![]; n]);
+    let mut after: Vec<Vec<usize>> = vec![vec![]; n];
+    let (mut hard, mut inner, mut swaps) = (vec![vec![]; n], vec![vec![]; n], vec![]);
     for i in 0..n {
         let o = &ops[i];
         if bad[i] {
             // zepsuta operacja też miała coś uratować, więc folderu nad nią nie wolno usunąć
             if !matches!(o.kind, Kind::Delete | Kind::NewDir) {
-                for u in ups(&key(&o.src)) {
+                for u in ups(&key(&clean(&o.src).unwrap_or(o.src.clone()))) {
                     if let Some(&j) = smap.get(u).filter(|&&j| ops[j].kind == Kind::Delete) {
                         hard[j].push(i)
                     }
@@ -126,18 +138,22 @@ pub fn graph(ops: &[Op]) -> Graph {
             }
         }
         if let Some(t) = &dst[i] {
-            if let Some(s) = &src[i] {
-                if s != t && inside(t, s) {
-                    issues.push(err(
-                        i,
-                        tr!("Cel leży w przenoszonym folderze", "Target is inside the moved folder"),
-                        trf!("Nie można umieścić {} w nim samym", "Cannot put {} inside itself", o.src),
-                    ))
-                }
+            if src[i].as_ref().is_some_and(|s| s != t && inside(t, s)) {
+                issues.push(err(
+                    i,
+                    Why::Inside,
+                    tr!("Cel leży w przenoszonym folderze", "Target is inside the moved folder"),
+                    trf!("Nie można umieścić {} w nim samym", "Cannot put {} inside itself", o.src),
+                ))
             }
             if let Some(&j) = smap.get(t) {
                 if j != i && ops[j].kind.takes() {
-                    after[j].push(i)
+                    // miejsce, którego nikt nie zwolnił, jest zajęte
+                    after[j].push(i);
+                    hard[i].push(j);
+                    if ops[j].kind == Kind::Delete {
+                        swaps.push((j, i))
+                    }
                 }
             }
             for u in ups(t) {
@@ -151,6 +167,7 @@ pub fn graph(ops: &[Op]) -> Graph {
                                 for k in [i, j] {
                                     issues.push(err(
                                         k,
+                                        Why::Doomed,
                                         title,
                                         trf!("{} ma zostać usunięty", "{} is going to be deleted", ops[j].src),
                                     ))
@@ -167,14 +184,15 @@ pub fn graph(ops: &[Op]) -> Graph {
                         // to samo miejsce zajmie już plik, który przyjedzie razem z folderem
                         if let (Some(b), Some(a)) = (&dst[j], &src[j]) {
                             let from = format!("{a}{}", &t[b.len()..]);
-                            let gone = ops[j].kind != Kind::Copy
+                            let left = ops[j].kind != Kind::Copy
                                 && std::iter::once(from.as_str())
                                     .chain(ups(&from))
                                     .take_while(|x| x.len() > a.len())
                                     .any(|x| smap.get(x).is_some_and(|&k| ops[k].kind.takes()));
-                            if !gone && src[i].as_deref() != Some(&from) && exists(&from) {
+                            if !left && src[i].as_deref() != Some(&from) && exists(&from) {
                                 issues.push(err(
                                     i,
+                                    Why::Taken,
                                     tr!("Cel już istnieje", "Target already exists"),
                                     trf!(
                                         "{} będzie już zajęte po przeniesieniu {}",
@@ -190,14 +208,21 @@ pub fn graph(ops: &[Op]) -> Graph {
             }
         }
     }
-    let mut before: Vec<Vec<usize>> = vec![vec![]; n]; // odwrotność `after`
+    let class = order(ops, &after, &mut issues);
+    let free = |i: usize| smap.get(dst[i].as_deref().unwrap_or("")).is_some_and(|&j| ops[j].kind.takes());
+    places(ops, &|i| !bad[i], &|i| src[i] == dst[i], &free, &mut issues);
+    held(ops, &hard, &swaps, &mut issues);
+    Graph { after, hard, class, swaps, issues, inner }
+}
+/// Klasa każdej operacji; pętle trafiają do `issues`.
+fn order(ops: &[Op], after: &[Vec<usize>], issues: &mut Vec<Issue>) -> Vec<u8> {
+    let n = ops.len();
+    let mut before: Vec<Vec<usize>> = vec![vec![]; n];
     for (i, v) in after.iter().enumerate() {
         for &k in v {
             before[k].push(i)
         }
     }
-    let mut wait: Vec<usize> = before.iter().map(Vec::len).collect();
-    // najpierw usuwanie (0), potem to, na co usuwanie czeka (1), na końcu reszta (2)
     let mut class: Vec<u8> = ops.iter().map(|o| if o.kind == Kind::Delete { 0 } else { 2 }).collect();
     let mut todo: Vec<usize> = (0..n).filter(|&i| class[i] == 0).collect();
     while let Some(k) = todo.pop() {
@@ -208,20 +233,26 @@ pub fn graph(ops: &[Op]) -> Graph {
             }
         }
     }
-    let mut ready: BTreeSet<(u8, usize)> = (0..n).filter(|&i| wait[i] == 0).map(|i| (class[i], i)).collect();
-    let mut order = vec![];
-    while let Some((_, i)) = ready.pop_first() {
-        order.push(i);
-        for &k in &after[i] {
-            wait[k] -= 1;
-            if wait[k] == 0 {
-                ready.insert((class[k], k));
+    // odpada to, co nie czeka na pętlę, potem to, na co pętla nie czeka; zostają same pętle
+    let mut left = vec![true; n];
+    for (to, from) in [(&before[..], after), (after, &before[..])] {
+        let count = |i: usize| to[i].iter().filter(|&&k| left[k]).count();
+        let mut wait: Vec<usize> = (0..n).map(count).collect();
+        let mut todo: Vec<usize> = (0..n).filter(|&i| left[i] && wait[i] == 0).collect();
+        while let Some(i) = todo.pop() {
+            left[i] = false;
+            for &k in &from[i] {
+                wait[k] -= 1;
+                if left[k] && wait[k] == 0 {
+                    todo.push(k)
+                }
             }
         }
     }
-    for i in (0..n).filter(|&i| wait[i] > 0) {
+    for i in (0..n).filter(|&i| left[i]) {
         issues.push(err(
             i,
+            Why::Loop,
             tr!("Operacje zależą od siebie nawzajem", "Operations depend on each other"),
             trf!(
                 "Nie da się ustalić kolejności dla {}. Przenieś najpierw jedną z nich w inne miejsce",
@@ -230,55 +261,30 @@ pub fn graph(ops: &[Op]) -> Graph {
             ),
         ))
     }
-
-    for (i, o) in ops.iter().enumerate().filter(|(i, _)| !bad[*i]) {
-        if o.kind != Kind::NewDir && !exists(&o.src) {
-            issues.push(err(
-                i,
-                tr!("Nie ma źródła", "Source is missing"),
-                trf!("{} nie istnieje", "{} does not exist", o.src),
-            ));
-            continue;
-        }
-        if o.kind.takes() {
-            if let Some(w) = protected(&o.src, &[]) {
-                issues.push(err(i, tr!("Miejsce chronione", "Protected place"), format!("{}: {w}", o.src)))
-            }
-        }
-        let Some(t) = o.target() else { continue };
-        if let Some(w) = protected(t, &[]) {
-            issues.push(err(i, tr!("Miejsce chronione", "Protected place"), format!("{t}: {w}")))
-        }
-        if !sys::drive_exists(t.chars().next().unwrap_or('?')) {
-            issues.push(err(
-                i,
-                tr!("Nie ma dysku docelowego", "Target drive is missing"),
-                trf!("Dysk {} nie jest podłączony", "Drive {} is not connected", &t[..2]),
-            ));
-            continue;
-        }
-        if o.kind == Kind::NewDir {
-            if exists(t) && !Path::new(&vp(t)).is_dir() {
+    class
+}
+/// Dopisuje operacje, które same są w porządku, ale nie ruszą przez błąd innej.
+fn held(ops: &[Op], hard: &[Vec<usize>], swaps: &[(usize, usize)], issues: &mut Vec<Issue>) {
+    let mut stuck = vec![false; ops.len()];
+    let mut waits: Vec<Vec<usize>> = vec![vec![]; ops.len()]; // odwrotność `hard`
+    for (i, v) in hard.iter().enumerate() {
+        v.iter().for_each(|&j| waits[j].push(i))
+    }
+    // starego nie wolno usunąć, gdy nowe na pewno go nie zastąpi
+    swaps.iter().for_each(|&(old, new)| waits[new].push(old));
+    let mut todo: Vec<usize> = issues.iter().filter(|i| i.level == Level::Error).filter_map(|i| i.op).collect();
+    todo.iter().for_each(|&i| stuck[i] = true);
+    while let Some(j) = todo.pop() {
+        for &i in &waits[j] {
+            if !std::mem::replace(&mut stuck[i], true) {
+                todo.push(i);
                 issues.push(err(
                     i,
-                    tr!("Cel już istnieje", "Target already exists"),
-                    trf!("{t} jest plikiem", "{t} is a file"),
+                    Why::Held,
+                    tr!("Czeka na inną zmianę", "Waits for another change"),
+                    trf!("{} może ruszyć dopiero po: {}", "{} can start only after: {}", ops[i].src, ops[j].src),
                 ))
             }
-            continue;
-        }
-        if o.src == *t || o.kind == Kind::Copy && src[i] == dst[i] {
-            issues.push(err(i, tr!("Cel taki sam jak źródło", "Target same as source"), o.src.clone()));
-            continue;
-        }
-        let vacated = smap.get(dst[i].as_deref().unwrap_or("")).is_some_and(|&j| ops[j].kind.takes());
-        if exists(t) && !vacated {
-            issues.push(err(
-                i,
-                tr!("Cel już istnieje", "Target already exists"),
-                trf!("{t} już istnieje, nic nie zostanie nadpisane", "{t} already exists, nothing will be overwritten"),
-            ))
         }
     }
-    Graph { order, hard, issues, inner }
 }

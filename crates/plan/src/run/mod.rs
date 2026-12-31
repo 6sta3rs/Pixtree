@@ -3,48 +3,91 @@ mod copy;
 mod delete;
 mod execute;
 mod files;
+mod lanes;
 mod list;
+mod load;
 mod transfer;
 
+pub(crate) use copy::drop_dirs;
 #[cfg(test)]
 pub use delete::refuse;
 pub use delete::{delete_forever, recycle};
 pub use execute::execute;
+pub use lanes::LANES;
+#[cfg(test)]
+pub use lanes::RETRY;
 pub use list::measure;
+#[cfg(test)]
+pub use load::ROOM;
 pub use transfer::transfer;
 
-use crate::{path::*, sys, Exec};
+use crate::{path::*, sys, Exec, Why};
 use px_core::trf;
 use std::io;
 use std::path::Path;
-use std::sync::atomic::Ordering::Relaxed;
+use std::sync::{atomic::Ordering::Relaxed, Condvar, Mutex};
 use std::time::Duration;
 
 #[derive(Debug, PartialEq)]
 pub enum Fail {
     Stopped,
-    Msg(String),
+    Msg(Why, String),
 }
 impl From<String> for Fail {
     fn from(s: String) -> Self {
-        Fail::Msg(s)
+        Fail::Msg(Why::Other, s)
+    }
+}
+impl Fail {
+    pub fn text(self) -> Option<String> {
+        match self {
+            Fail::Stopped => None,
+            Fail::Msg(_, m) => Some(m),
+        }
+    }
+    /// Ten sam powód, inny tekst.
+    fn map(self, f: impl FnOnce(String) -> String) -> Fail {
+        match self {
+            Fail::Stopped => Fail::Stopped,
+            Fail::Msg(w, m) => Fail::Msg(w, f(m)),
+        }
     }
 }
 type Res<T> = Result<T, Fail>;
 
-#[cfg(test)]
-thread_local! {
-    pub static HOOK: std::cell::RefCell<Option<Box<dyn FnMut(&str)>>> = const { std::cell::RefCell::new(None) };
-    /// udaje, że dysk docelowy to FAT
-    pub static FAT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+/// Tyle plików naraz czyta i zapisuje cały program, niezależnie od liczby torów i wątków jednej operacji.
+const FILES: usize = 8;
+static OPEN: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
+/// Miejsce na pracę z jednym plikiem; zwalnia się samo. Wątek trzyma najwyżej jedno, więc nikt nie czeka na siebie.
+struct Slot;
+fn slot() -> Slot {
+    let n = OPEN.0.lock().unwrap_or_else(|e| e.into_inner());
+    *OPEN.1.wait_while(n, |n| *n >= FILES).unwrap_or_else(|e| e.into_inner()) += 1;
+    Slot
 }
+impl Drop for Slot {
+    fn drop(&mut self) {
+        *OPEN.0.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
+        OPEN.1.notify_one()
+    }
+}
+
+/// Wspólne dla wątków, bo operacje biegną w kilku; testy na plikach idą po kolei.
+#[cfg(test)]
+pub type Hook = Box<dyn FnMut(&str) + Send>;
+#[cfg(test)]
+pub static HOOK: Mutex<Option<Hook>> = Mutex::new(None);
+/// udaje, że dysk docelowy to FAT
+#[cfg(test)]
+pub static FAT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 #[cfg(test)]
 pub fn hook(s: &str) {
-    HOOK.with(|h| {
-        if let Some(f) = h.borrow_mut().as_mut() {
-            f(s)
-        }
-    })
+    // wyjęty na czas wywołania, bo może uruchomić coś, co znów tu trafi
+    let f = HOOK.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(mut f) = f {
+        f(s);
+        HOOK.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert(f);
+    }
 }
 #[cfg(not(test))]
 pub fn hook(_: &str) {}
@@ -91,6 +134,19 @@ pub fn why(e: &io::Error, path: &str) -> String {
         _ => format!("{p}: {e}"),
     }
 }
+fn reason(e: &io::Error) -> Why {
+    match e.raw_os_error().unwrap_or(0) {
+        // zniknął plik w środku, sam element sprawdzamy osobno
+        2 | 3 => Why::Changed,
+        5 | 19 | 225 | 226 => Why::Rights,
+        32 | 33 | 1224 => Why::Locked,
+        39 | 112 => Why::Space,
+        80 | 183 => Why::Exists,
+        223 => Why::Unfit,
+        21 | 23 | 55 | 433 | 1006 | 1117 | 1167 => Why::Drive,
+        _ => Why::Other,
+    }
+}
 fn bad(e: io::Error, p: &Path) -> Fail {
-    Fail::Msg(why(&e, &p.to_string_lossy()))
+    Fail::Msg(reason(&e), why(&e, &p.to_string_lossy()))
 }

@@ -1,6 +1,6 @@
 //! Sprawdzanie planu przed wykonaniem: miejsce na dyskach i ostrzeżenia.
 use super::{edit::rest, graph};
-use crate::{path::*, sys, Issue, Kind, Level, Plan};
+use crate::{path::*, sys, Issue, Kind, Level, Plan, Why};
 use px_core::{fmt_size, tr, trf, Tree};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -45,6 +45,7 @@ impl Plan {
         let ops = &self.ops;
         let g = graph(ops);
         let mut out = g.issues;
+        // `out` ma na razie same błędy i operacje, w których nie ma nic do zrobienia
         let broken: HashSet<usize> = out.iter().filter_map(|i| i.op).collect();
         let good = |i: &usize| !broken.contains(i);
         let vols: Vec<_> = ops
@@ -66,21 +67,26 @@ impl Plan {
                 .unwrap_or_else(|| crate::run::measure(p).0)
         };
         // miejsce na dyskach docelowych; pliki w Koszu nadal zajmują miejsce, więc nic nie odejmujemy
-        let mut need: HashMap<String, (u64, String)> = HashMap::new();
+        let mut need: HashMap<String, (u64, String, (u64, usize))> = HashMap::new();
         for (i, o) in ops.iter().enumerate().filter(|(i, _)| good(i)) {
             let Some(v) = &vols[i].1 else { continue };
             if !(hop(i) || o.kind == Kind::Copy) {
                 continue;
             }
             let less: u64 = g.inner[i].iter().filter(|k| good(k)).map(|&k| size(&ops[k].src)).sum();
-            need.entry(v.id.clone()).or_insert((0, v.root.clone())).0 += size(&o.src).saturating_sub(less);
+            let mine = size(&o.src).saturating_sub(less);
+            let e = need.entry(v.id.clone()).or_insert((0, v.root.clone(), (0, i)));
+            e.0 += mine;
+            e.2 = e.2.max((mine, i));
         }
-        for (n, root) in need.values() {
+        for (n, root, (_, top)) in need.values() {
             let free = sys::free_space(&vp(root)).unwrap_or(0);
             if *n > free {
+                // nie błąd: wykona się to, co się zmieści, a usuwanie idzie pierwsze
                 out.push(Issue {
-                    level: Level::Error,
-                    op: None,
+                    level: Level::Warn,
+                    why: Why::Space,
+                    op: Some(*top),
                     title: trf!("Za mało miejsca na {root}", "Not enough space on {root}"),
                     text: trf!(
                         "Potrzeba {}, wolne jest {}. Zabraknie {}",
@@ -93,7 +99,9 @@ impl Plan {
             }
         }
 
-        let mut warn = |op, title: &str, text| out.push(Issue { level: Level::Warn, op, title: title.into(), text });
+        let mut warn = |op, title: &str, text| {
+            out.push(Issue { level: Level::Warn, why: Why::Other, op, title: title.into(), text })
+        };
         let mut disks: HashMap<String, (bool, bool)> = HashMap::new();
         let mut usb: HashMap<&str, Vec<usize>> = HashMap::new();
         let links =

@@ -2,6 +2,8 @@
 //! gdy PIXTREE_TEST_FAR wskazuje folder na innym woluminie; bez tego żaden inny dysk nie jest ruszany.
 mod failures;
 mod history;
+mod lanes;
+mod lanes_more;
 mod moves;
 mod protected;
 mod recycle;
@@ -11,7 +13,7 @@ mod validate;
 
 use crate::{
     path::*,
-    run::{self, HOOK},
+    run::{self, HOOK, LANES, RETRY, ROOM},
     undo::in_bin,
     *,
 };
@@ -59,7 +61,26 @@ impl Drop for T {
             assert!(x.contains("pixtree-test-"));
             let _ = fs::remove_dir_all(vp(x));
         }
+        unhook();
+        *ROOM.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        LANES.store(4, Relaxed);
+        RETRY.store(true, Relaxed)
     }
+}
+/// Po kolei i bez ponawiania, dla testów jednej próby.
+fn one_try() {
+    LANES.store(1, Relaxed);
+    RETRY.store(false, Relaxed)
+}
+fn unhook() {
+    *HOOK.lock().unwrap_or_else(|e| e.into_inner()) = None
+}
+fn on_hook(f: impl FnMut(&str) + Send + 'static) {
+    *HOOK.lock().unwrap() = Some(Box::new(f))
+}
+/// Otwarty przez „inny program”: można czytać, nie można ruszyć.
+fn hold(p: &str) -> fs::File {
+    fs::OpenOptions::new().read(true).share_mode(1).open(p).unwrap()
 }
 impl Removed {
     fn ok(self) -> Option<u64> {
@@ -119,16 +140,14 @@ fn no_junk(d: &str) {
     }
 }
 /// Wywołuje `f` raz, gdy wykonanie dojdzie do etapu `at`.
-fn when(at: &'static str, f: impl FnOnce() + 'static) {
+fn when(at: &'static str, f: impl FnOnce() + Send + 'static) {
     let mut f = Some(f);
-    HOOK.with(|h| {
-        *h.borrow_mut() = Some(Box::new(move |s| {
-            if s == at {
-                if let Some(f) = f.take() {
-                    f()
-                }
+    on_hook(move |s| {
+        if s == at {
+            if let Some(f) = f.take() {
+                f()
             }
-        }))
+        }
     })
 }
 fn fails(r: &Report) -> String {

@@ -3,7 +3,7 @@
 use super::FAT;
 use super::{
     bad,
-    copy::{copy_all, drop_dirs, parents, same_bytes},
+    copy::{copy_all, parents, same_bytes},
     files::{del_listed, free_name, held, mv, scrapped, unmade},
     hook,
     list::{diff, list, sums, Ent, K},
@@ -12,7 +12,7 @@ use super::{
 use crate::{
     path::*,
     plan::{exists, standing, vol_of},
-    sys, Exec,
+    sys, Exec, Why,
 };
 use px_core::{fmt_size, inside, norm, tr, trf};
 use std::ffi::OsString;
@@ -31,12 +31,12 @@ pub struct Moved {
 /// `done` dostaje wynik raz, gdy sprawdzona kopia już stoi, a odłożony oryginał dopiero ma zniknąć.
 pub fn transfer(src: &str, dst: &str, hash: bool, keep: bool, p: &Exec, done: &mut dyn FnMut(&Moved)) -> Res<Moved> {
     if !exists(src) {
-        return Err(trf!("nie ma już: {src}", "no longer there: {src}").into());
+        return Err(Fail::Msg(Why::Gone, trf!("nie ma już: {src}", "no longer there: {src}")));
     }
     let recase = !keep && norm(src) == norm(dst) && src != dst;
     if !recase {
         if exists(dst) {
-            return Err(trf!("cel już istnieje: {dst}", "the target already exists: {dst}").into());
+            return Err(Fail::Msg(Why::Exists, trf!("cel już istnieje: {dst}", "the target already exists: {dst}")));
         }
         if inside(&key(dst), &key(src)) {
             return Err(tr!("cel leży w przenoszonym folderze", "the target is inside the moved folder")
@@ -44,9 +44,8 @@ pub fn transfer(src: &str, dst: &str, hash: bool, keep: bool, p: &Exec, done: &m
                 .into());
         }
     }
-    let made = parents(dst)?;
-    let r = transfer_in(src, dst, hash, keep, p);
-    let r = r.map(|(mut m, rest)| {
+    parents(dst, p)?;
+    transfer_in(src, dst, hash, keep, p).map(|(mut m, rest)| {
         done(&m);
         hook("oryginał znika");
         m.note = rest.and_then(|(old, l)| {
@@ -59,11 +58,13 @@ pub fn transfer(src: &str, dst: &str, hash: bool, keep: bool, p: &Exec, done: &m
             })
         });
         m
-    });
-    if r.is_err() {
-        drop_dirs(&made)
-    }
-    r
+    })
+}
+fn changed(x: String) -> Fail {
+    Fail::Msg(
+        Why::Changed,
+        trf!("oryginał zmienił się w trakcie kopiowania: {x}", "the original changed during copying: {x}"),
+    )
 }
 fn lost(at: &Path, ads: &[(OsString, u64)]) -> Fail {
     let n = ads
@@ -71,11 +72,12 @@ fn lost(at: &Path, ads: &[(OsString, u64)]) -> Fail {
         .map(|x| x.0.to_string_lossy().trim_start_matches(':').trim_end_matches(":$DATA").to_string())
         .collect::<Vec<_>>()
         .join(", ");
-    Fail::Msg(trf!(
+    let text = trf!(
         "dysk docelowy nie zachowa dodatkowych danych ({n}) zapisanych w: {}. Przenieś to na dysk NTFS",
         "the target drive cannot keep the extra data ({n}) stored in: {}. Move it to an NTFS drive",
         show(at)
-    ))
+    );
+    Fail::Msg(Why::Unfit, text)
 }
 /// Wynik i odłożony oryginał do usunięcia razem z jego spisem.
 fn transfer_in(src: &str, dst: &str, hash: bool, keep: bool, p: &Exec) -> Res<(Moved, Option<(PathBuf, Vec<Ent>)>)> {
@@ -93,16 +95,16 @@ fn transfer_in(src: &str, dst: &str, hash: bool, keep: bool, p: &Exec) -> Res<(M
     let up = standing(parent(dst).unwrap_or(dst));
     let (ntfs, named) = vol_of(&up).and_then(|v| sys::fs_kind(&v.root)).unwrap_or((false, true));
     #[cfg(test)]
-    let (ntfs, named) = if FAT.get() { (false, false) } else { (ntfs, named) };
+    let (ntfs, named) = if FAT.load(std::sync::atomic::Ordering::Relaxed) { (false, false) } else { (ntfs, named) };
     for e in &mut l {
         let at = e.at(&s);
         if e.kind == K::File && e.meta.file_attributes() & 0x0044_1000 != 0 {
-            return Err(trf!(
+            let text = trf!(
                 "plik jest tylko w chmurze, najpierw pobierz go na dysk: {}",
                 "the file is only in the cloud, download it first: {}",
                 show(&at)
-            )
-            .into());
+            );
+            return Err(Fail::Msg(Why::Cloud, text));
         }
         // lepiej dowiedzieć się o blokadzie przed kopiowaniem niż po godzinie
         if !keep {
@@ -119,13 +121,13 @@ fn transfer_in(src: &str, dst: &str, hash: bool, keep: bool, p: &Exec) -> Res<(M
     let (bytes, files) = sums(&l);
     if let Some(free) = sys::free_space(&vp(&up)) {
         if free < bytes + l.len() as u64 * 1024 {
-            return Err(trf!(
+            let text = trf!(
                 "za mało miejsca na dysku docelowym: potrzeba {}, wolne {}",
                 "not enough space on the target drive: needs {}, {} free",
                 fmt_size(bytes),
                 fmt_size(free)
-            )
-            .into());
+            );
+            return Err(Fail::Msg(Why::Space, text));
         }
     }
     let part = free_name(dst, "pixtree-part");
@@ -137,7 +139,8 @@ fn transfer_in(src: &str, dst: &str, hash: bool, keep: bool, p: &Exec) -> Res<(M
         *p.current.lock().unwrap() = trf!("Sprawdzanie kopii: {dst}", "Checking the copy: {dst}");
         copy = list(&part, p)?;
         if let Some(x) = diff(&l, &copy, false) {
-            return Err(trf!("kopia różni się od oryginału: {x}", "the copy differs from the original: {x}").into());
+            let text = trf!("kopia różni się od oryginału: {x}", "the copy differs from the original: {x}");
+            return Err(Fail::Msg(Why::Differs, text));
         }
         for e in l.iter().filter(|e| !e.ads.is_empty()) {
             let b = e.at(&part);
@@ -152,27 +155,19 @@ fn transfer_in(src: &str, dst: &str, hash: bool, keep: bool, p: &Exec) -> Res<(M
                 *p.current.lock().unwrap() = trf!("Sprawdzanie: {}", "Checking: {}", show(&a));
                 if !same_bytes(&a, &e.at(&part), e.size, p)? {
                     if let Some(x) = diff(&l, &list(&s, p)?, true) {
-                        return Err(trf!(
-                            "oryginał zmienił się w trakcie kopiowania: {x}",
-                            "the original changed during copying: {x}"
-                        )
-                        .into());
+                        return Err(changed(x));
                     }
-                    return Err(trf!(
+                    let text = trf!(
                         "zawartość kopii różni się od oryginału: {}",
                         "the content of the copy differs from the original: {}",
                         show(&a)
-                    )
-                    .into());
+                    );
+                    return Err(Fail::Msg(Why::Differs, text));
                 }
             }
         }
         if let Some(x) = diff(&l, &list(&s, p)?, true) {
-            return Err(trf!(
-                "oryginał zmienił się w trakcie kopiowania: {x}",
-                "the original changed during copying: {x}"
-            )
-            .into());
+            return Err(changed(x));
         }
         hook("przed zmianą nazwy");
         mv(&part, &d, 20).map_err(|e| bad(e, &d))
@@ -184,32 +179,28 @@ fn transfer_in(src: &str, dst: &str, hash: bool, keep: bool, p: &Exec) -> Res<(M
 
     // Kopia stoi na miejscu. Zmiana nazwy oryginału udaje się tylko, gdy nikt go nie używa, i zamyka drogę do dalszych zmian.
     hook("kopia na miejscu");
-    let undo_copy = |m: String| match mv(&d, &part, 20) {
+    let undo_copy = |f: Fail| match mv(&d, &part, 20) {
         // usuwamy tylko to, co sami skopiowaliśmy: ktoś mógł już coś dopisać do kopii
         Ok(()) => match unmade(&part, &copy) {
-            Some(n) => Fail::Msg(format!("{m}. {n}")),
-            _ => Fail::Msg(m),
+            Some(n) => f.map(|m| format!("{m}. {n}")),
+            _ => f,
         },
-        _ => Fail::Msg(trf!("{m}. Druga kopia została w {dst}", "{m}. A second copy is left in {dst}")),
+        _ => f.map(|m| trf!("{m}. Druga kopia została w {dst}", "{m}. A second copy is left in {dst}")),
     };
     let old = free_name(src, "pixtree-old");
     if let Err(e) = mv(&s, &old, 8) {
-        let Fail::Msg(m) = held(e, &s) else { unreachable!() };
-        return Err(undo_copy(m));
+        return Err(undo_copy(held(e, &s)));
     }
     hook("oryginał odłożony");
-    let changed = match list(&old, &Exec::default()) {
-        // od tego miejsca nie przerywamy
-        Ok(n) => diff(&l, &n, true).map(|x| {
-            trf!("oryginał zmienił się w trakcie kopiowania: {x}", "the original changed during copying: {x}")
-        }),
-        Err(Fail::Msg(m)) => Some(m),
-        _ => None,
+    // od tego miejsca nie przerywamy
+    let late = match list(&old, &Exec::default()) {
+        Ok(n) => diff(&l, &n, true).map(changed),
+        Err(f) => Some(f),
     };
-    if let Some(m) = changed {
+    if let Some(f) = late {
         return Err(undo_copy(match mv(&old, &s, 20) {
-            Ok(()) => m,
-            _ => trf!("{m}. Oryginał jest teraz w {}", "{m}. The original is now in {}", show(&old)),
+            Ok(()) => f,
+            _ => f.map(|m| trf!("{m}. Oryginał jest teraz w {}", "{m}. The original is now in {}", show(&old))),
         }));
     }
     Ok((Moved { bytes, files, cross: true, note: None }, Some((old, l))))

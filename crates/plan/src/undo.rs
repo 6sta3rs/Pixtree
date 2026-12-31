@@ -3,7 +3,7 @@ use crate::{
     hist::{history, now, write, BUSY},
     path::*,
     plan::exists,
-    run::{hook, transfer, why, Fail},
+    run::{drop_dirs, hook, transfer, why},
     sys, Entry, Exec, Step, Undo,
 };
 use px_core::{inside, norm, tr, trf};
@@ -79,11 +79,10 @@ impl Step {
                 if let Some(w) = protected(at, &[]).or_else(|| protected(from, &[])) {
                     return Err(trf!("miejsce chronione, {w}: {at}", "protected, {w}: {at}"));
                 }
-                match transfer(at, from, true, false, &Exec::default(), &mut |_| {}) {
-                    Ok(_) => Ok(()),
-                    Err(Fail::Msg(m)) => Err(m),
-                    Err(Fail::Stopped) => Err(tr!("zatrzymano", "stopped").into()),
-                }
+                let p = Exec::default();
+                let r = transfer(at, from, true, false, &p, &mut |_| {});
+                drop_dirs(&p);
+                r.map(drop).map_err(|f| f.text().unwrap_or(tr!("zatrzymano", "stopped").into()))
             }
         }
     }

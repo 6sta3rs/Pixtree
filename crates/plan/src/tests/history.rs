@@ -3,6 +3,7 @@ use super::*;
 #[test]
 fn history_saved_before_copy() {
     let t = tmp();
+    LANES.store(1, Relaxed);
     for f in ["a", "b", "k"] {
         put(&t.c(f), "x")
     }
@@ -11,7 +12,7 @@ fn history_saved_before_copy() {
     when("plik", move || *s.lock().unwrap() = history().iter().any(|h| back(h, &b)));
     let (r, _) =
         go(vec![op(Move, &t.c("a"), &t.c("a2")), op(Move, &t.c("b"), &t.c("b2")), op(Copy, &t.c("k"), &t.c("k2"))]);
-    HOOK.with(|h| *h.borrow_mut() = None);
+    unhook();
     assert!(r.done == 3 && *seen.lock().unwrap());
 }
 #[test]
@@ -29,7 +30,7 @@ fn undo_waits_its_turn() {
     let g = got.clone();
     when("cofanie", move || g.lock().unwrap().push(undo(id).unwrap_err()));
     undo(id).unwrap();
-    HOOK.with(|h| *h.borrow_mut() = None);
+    unhook();
     assert_eq!(*got.lock().unwrap(), ["Najpierw poczekaj na koniec planu", "Ten wpis jest już cofany"]);
     assert!(there(&t.c("a")) && there(&t.c("b2")));
 }
@@ -117,7 +118,7 @@ fn move_saved_before_original_goes() {
     let n = seen.clone();
     when("oryginał znika", move || *n.lock().unwrap() = history().iter().any(|h| back(h, &s)));
     let (r, _) = go(vec![op(Move, &t.c("s"), &t.d("s"))]);
-    HOOK.with(|h| *h.borrow_mut() = None);
+    unhook();
     assert!(r.done == 1 && *seen.lock().unwrap());
 }
 /// Raport wskazuje wpis tylko wtedy, gdy jest co cofnąć: przeniesienie, a nie kopia czy usunięcie na stałe.

@@ -161,7 +161,7 @@ pub(crate) fn result(a: &mut App, ui: &Ui, r: Rect) {
                     AD,
                     Ic::Check,
                 ),
-                Some(Status::Failed(e)) => (e.clone(), RM, Ic::Cross),
+                Some(Status::Failed(_, e)) => (e.clone(), RM, Ic::Cross),
                 _ => (tr!("pominięty", "skipped").into(), DIM, Ic::Cross),
             };
             (o.clone(), 0, t, c, ic)
