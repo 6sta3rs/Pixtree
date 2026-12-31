@@ -43,7 +43,7 @@ impl App {
                 &gone_text(v),
                 tr!(
                     "Czekało na zmianę, której nie ma już w planie. Ctrl+Z przywraca.",
-                    "It waited for a change that is no longer in the plan. Ctrl+Z restores it."
+                    "The change it waited for is gone. Ctrl+Z restores it."
                 ),
                 false,
             )
