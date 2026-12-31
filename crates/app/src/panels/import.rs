@@ -43,13 +43,7 @@ pub(crate) fn import_box(a: &mut App, ui: &egui::Ui) {
                 &p,
                 r.left() + 14.0,
                 r.top() + 50.0,
-                &trf!(
-                    "„{}”: {} z {} pozycji nie ma już na dysku.",
-                    "“{}”: {} of {} items are no longer on disk.",
-                    i.name,
-                    k,
-                    all
-                ),
+                &trf!("„{}”: {} z {} pozycji nie da się wykonać.", "“{}”: {} of {} items cannot run.", i.name, k, all),
                 TX,
                 12.0,
             );
@@ -57,7 +51,17 @@ pub(crate) fn import_box(a: &mut App, ui: &egui::Ui) {
             let mut y = r.top() + 76.0;
             for &m in i.missing.iter().take(ROWS) {
                 let o = &i.plan.ops[m];
+                let from = |&j: &usize| {
+                    let x = &i.plan.ops[j];
+                    !matches!(x.kind, Kind::Delete | Kind::NewDir) && px_core::inside(&x.src, &o.src)
+                };
                 let what = match o.kind {
+                    Kind::Delete if i.missing.iter().any(from) => {
+                        tr!(
+                            "miało być usunięte dopiero po brakującej pozycji",
+                            "was to be deleted only after a missing item"
+                        )
+                    }
                     Kind::Move => tr!("miało być przeniesione", "was to be moved"),
                     Kind::Copy => tr!("miało być skopiowane", "was to be copied"),
                     Kind::Rename => tr!("miała się zmienić nazwa", "was to be renamed"),

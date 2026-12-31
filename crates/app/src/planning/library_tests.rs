@@ -42,6 +42,13 @@ fn missing_source_takes_its_followers_along() {
     // późniejsza kopia w to samo miejsce jest już w porządku
     assert_eq!(missing(&p, |s| s == "C:\\ok"), vec![0, 1, 2]);
     assert!(missing(&Plan::default(), |_| false).is_empty());
+    // folder, z którego plan chciał coś najpierw zabrać, nie może zniknąć bez tego
+    let q = plan(vec![
+        op(Kind::Delete, "C:\\old", ""),
+        op(Kind::Delete, "C:\\other", ""),
+        op(Kind::Move, "C:\\old\\keep", "D:\\keep"),
+    ]);
+    assert_eq!(missing(&q, |s| ["C:\\old", "C:\\other"].contains(&s)), vec![0, 2]);
 }
 #[test]
 fn routes_and_names() {

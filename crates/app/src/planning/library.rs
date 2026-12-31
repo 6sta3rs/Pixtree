@@ -149,7 +149,7 @@ pub fn route(p: &Plan) -> String {
     }
 }
 /// Numery operacji, których źródła nie będzie w chwili wykonania: nie ma go na dysku
-/// i nie zrobi go wcześniejsza, wykonalna operacja tego samego planu.
+/// i nie zrobi go wcześniejsza, wykonalna operacja tego samego planu. Razem z usunięciami, które na nie czekały.
 pub fn missing(p: &Plan, exists: impl Fn(&str) -> bool) -> Vec<usize> {
     // (cel, źródło) wcześniejszych operacji; nowy folder nie ma źródła
     let mut made: Vec<(&str, Option<&str>)> = vec![];
@@ -164,6 +164,9 @@ pub fn missing(p: &Plan, exists: impl Fn(&str) -> bool) -> Vec<usize> {
             made.push((&o.dst, Some(&o.src)))
         }
     }
+    // folder, z którego brakująca pozycja miała coś zabrać: może to tam nadal leżeć pod inną nazwą
+    out = super::problems::with_deletes(&p.ops, &out);
+    out.sort();
     out
 }
 /// Czy `path` będzie istnieć: jest na dysku albo trafi tam z istniejącego źródła wcześniejszej operacji.
