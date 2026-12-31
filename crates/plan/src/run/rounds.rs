@@ -24,6 +24,18 @@ pub(super) fn changed(x: String) -> Fail {
         trf!("oryginał zmienił się w trakcie kopiowania: {x}", "the original changed during copying: {x}"),
     )
 }
+/// Otwarcie pliku, który jest tylko w chmurze, zaczęłoby go pobierać.
+pub(super) fn cloud(e: &Ent, at: &Path) -> Res<()> {
+    if e.kind != K::File || e.meta.file_attributes() & 0x0044_1000 == 0 {
+        return Ok(());
+    }
+    let text = trf!(
+        "plik jest tylko w chmurze, najpierw pobierz go na dysk: {}",
+        "the file is only in the cloud, download it first: {}",
+        show(at)
+    );
+    Err(Fail::Msg(Why::Cloud, text))
+}
 fn lost(at: &Path, ads: &[(OsString, u64)]) -> Fail {
     let n = ads
         .iter()
@@ -65,14 +77,7 @@ impl<'a> Copying<'a> {
         let (keep, ntfs, named) = (self.how.keep, self.how.ntfs, self.named);
         for e in l {
             let at = e.at(self.s);
-            if e.kind == K::File && e.meta.file_attributes() & 0x0044_1000 != 0 {
-                let text = trf!(
-                    "plik jest tylko w chmurze, najpierw pobierz go na dysk: {}",
-                    "the file is only in the cloud, download it first: {}",
-                    show(&at)
-                );
-                return Err(Fail::Msg(Why::Cloud, text));
-            }
+            cloud(e, &at)?;
             // lepiej dowiedzieć się o blokadzie przed kopiowaniem niż po godzinie
             if !keep {
                 sys::probe(&at).map_err(|x| bad(x, &at))?

@@ -63,7 +63,7 @@ pub fn clean(p: &str) -> Result<String, String> {
     }
     Ok(o)
 }
-fn check_name(c: &str) -> Result<(), &'static str> {
+pub(crate) fn check_name(c: &str) -> Result<(), &'static str> {
     if c == ".." {
         return Err(tr!("„..” jest niedozwolone", "“..” is not allowed"));
     }

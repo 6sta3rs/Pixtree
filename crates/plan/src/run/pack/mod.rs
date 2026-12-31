@@ -1,0 +1,38 @@
+//! Archiwum `.pxt`: zwykły tar w ramkach zstd po 8 MB, każda z własną sumą. Po zmianie nazwy na `.tar.zst` otworzą go inne programy.
+mod belt;
+mod flow;
+mod names;
+mod read;
+mod write;
+
+pub use read::{unpack, Unpacked};
+pub use write::{pack, Packed};
+
+use super::{
+    bad,
+    files::{fit, mv},
+    Res,
+};
+use crate::{path::vp, plan::exists};
+use std::path::Path;
+
+pub const EXT: &str = ".pxt";
+/// Tyle danych ma jedna ramka; ramki pakują się i rozpakowują niezależnie, więc na wielu wątkach naraz.
+const BLOCK: usize = 8 << 20;
+
+/// Nadaje gotowej rzeczy docelową nazwę w `dir`. Zajęta nazwa dostaje numer, nic nie jest nadpisywane.
+fn place(from: &Path, dir: &str, stem: &str, ext: &str) -> Res<String> {
+    let mut i = 1;
+    loop {
+        let n = if i == 1 { String::new() } else { format!(" ({i})") };
+        let to = format!("{}\\{}{n}{ext}", dir.trim_end_matches('\\'), fit(stem));
+        i += 1;
+        if exists(&to) {
+            continue;
+        }
+        match mv(from, &vp(&to), 20) {
+            Err(e) if matches!(e.raw_os_error(), Some(80 | 183)) => {}
+            r => return r.map(|_| to.clone()).map_err(|e| bad(e, &vp(&to))),
+        }
+    }
+}

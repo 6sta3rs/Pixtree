@@ -6,6 +6,7 @@ mod files;
 mod lanes;
 mod list;
 mod load;
+mod pack;
 mod rounds;
 mod transfer;
 
@@ -20,6 +21,7 @@ pub use lanes::RETRY;
 pub use list::measure;
 #[cfg(test)]
 pub use load::ROOM;
+pub use pack::{pack, unpack, Packed, Unpacked, EXT};
 pub use transfer::transfer;
 
 use crate::{path::*, sys, Exec, Why};

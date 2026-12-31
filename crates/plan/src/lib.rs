@@ -21,7 +21,7 @@ pub use path::{key, protected, real, set_protected};
 pub use plan::{exists, follow, Index, Ties};
 #[doc(hidden)]
 pub use run::LANES;
-pub use run::{delete_forever, execute, recycle};
+pub use run::{delete_forever, execute, pack, recycle, unpack, Packed, Unpacked, EXT};
 pub use undo::undo;
 pub use verbs::{open, open_recycle_bin, open_terminal, properties, show_in_explorer};
 

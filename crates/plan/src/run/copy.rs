@@ -31,7 +31,7 @@ const BIG: u64 = if cfg!(test) { 1 << 20 } else { 128 << 20 };
 /// a na antywirusa czeka się przy nich krótko w porównaniu z zapisem.
 const ALONE: u64 = 16 << 20;
 /// Ile jeden plik dodał już do `done` i `checked`.
-type Counted = (Cell<u64>, Cell<u64>);
+pub(super) type Counted = (Cell<u64>, Cell<u64>);
 
 /// Kopiuje wpisy z `l`. Foldery najpierw i po kolei, reszta na kilku wątkach.
 pub(super) fn copy_all(l: &[Ent], src: &Path, part: &Path, how: &How, p: &Exec) -> Res<()> {
@@ -165,7 +165,13 @@ fn copy_one(e: &Ent, a: &Path, b: &Path, how: &How, n: &Counted, p: &Exec) -> Re
 }
 const N: usize = 1 << 20;
 /// Czyta plik z pominięciem pamięci podręcznej, czyli naprawdę z dysku. `f` zwraca false, by przerwać.
-fn from_disk(b: &Path, size: u64, c: &Counted, p: &Exec, f: &mut dyn FnMut(&[u8]) -> Res<bool>) -> Res<bool> {
+pub(super) fn from_disk(
+    b: &Path,
+    size: u64,
+    c: &Counted,
+    p: &Exec,
+    f: &mut dyn FnMut(&[u8]) -> Res<bool>,
+) -> Res<bool> {
     let plain = || OpenOptions::new().read(true).open(b);
     let mut fb =
         OpenOptions::new().read(true).custom_flags(0x2000_0000).open(b).or_else(|_| plain()).map_err(|x| bad(x, b))?;

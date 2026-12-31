@@ -8,6 +8,8 @@ mod kept;
 mod lanes;
 mod lanes_more;
 mod moves;
+mod pack;
+mod pack_bad;
 mod protected;
 mod recycle;
 mod state;

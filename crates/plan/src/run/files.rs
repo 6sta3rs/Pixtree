@@ -49,15 +49,19 @@ pub(super) fn held(e: io::Error, src: &Path) -> Fail {
     };
     Fail::Msg(Why::Locked, text)
 }
-/// Wolna nazwa tymczasowa obok `base`; długa nazwa jest skracana, bo Windows przyjmuje najwyżej 255 znaków.
-pub(super) fn free_name(base: &str, ext: &str) -> PathBuf {
-    let n = name(base);
+/// Początek nazwy, po którym zostaje miejsce na dopisek.
+pub(super) fn fit(n: &str) -> &str {
     let mut len = 0;
     let fit = n.chars().take_while(|c| {
         len += c.len_utf16();
         len <= 230
     });
-    let fit = fit.map(char::len_utf8).sum::<usize>();
+    &n[..fit.map(char::len_utf8).sum()]
+}
+/// Wolna nazwa tymczasowa obok `base`; długa nazwa jest skracana, bo Windows przyjmuje najwyżej 255 znaków.
+pub(super) fn free_name(base: &str, ext: &str) -> PathBuf {
+    let n = name(base);
+    let fit = fit(n).len();
     // skrócone nazwy dwóch operacji bywają takie same, więc każda dostaje własny numer
     static CUT: AtomicU32 = AtomicU32::new(2);
     let from = if fit < n.len() { CUT.fetch_add(1, Relaxed) } else { 1 };
