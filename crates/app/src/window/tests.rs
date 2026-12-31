@@ -208,3 +208,41 @@ fn esc_forgets_the_waiting_enter() {
     a.end_search();
     assert!(!a.qenter);
 }
+/// Prawdziwy plik w %TEMP%: karta pokazuje postęp, wynik i daje się zamknąć, a okno nie zamyka się w połowie pracy.
+#[test]
+fn archive_card_shows_the_work_and_the_result() {
+    let (_g, mut a) = screen();
+    let has = |v: &[String], s: &str| v.iter().any(|l| l.contains(s));
+    let film = a.views[&0].active.unwrap();
+    let rows = |a: &App, k: Key| -> Vec<Cmd> {
+        let it = crate::menu::row_menu(a, k, egui::pos2(0.0, 0.0), false).items.into_iter();
+        it.filter_map(|i| if let crate::menu::Item::Act(x) = i { Some(x.cmd) } else { None }).collect()
+    };
+    let has_only = |v: Vec<Cmd>, x: bool| v.contains(&Cmd::Archive(x)) && !v.contains(&Cmd::Archive(!x));
+    assert!(has_only(rows(&a, film), false));
+    let mut b = px_core::Builder::new(2);
+    b.push(px_core::ROOT, "syslog.PXT", 5, 5, 0, 0);
+    a.trees[1] = Some(std::sync::Arc::new(b.finish("D:\\")));
+    let arc = a.trees[1].as_ref().unwrap().find("D:\\syslog.PXT").unwrap();
+    assert!(has_only(rows(&a, (1, RKey::Real(arc))), true));
+
+    let d = std::env::temp_dir().join(format!("pixtree-card-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    let f = d.join("telemetry.log").to_string_lossy().into_owned();
+    std::fs::write(&f, vec![b'x'; 64 << 20]).unwrap();
+    a.arc = crate::archive::Archive::new([(f.clone(), false)].into());
+    a.arc.as_ref().unwrap().p.pause.store(true, Relaxed);
+    frame(&mut a, vec![]); // w pierwszej klatce egui tylko mierzy nową nakładkę
+    let v = frame(&mut a, vec![]);
+    assert!(has(&v, "Wstrzymane: telemetry.log") && has(&v, "Wznów") && has(&v, "Zatrzymaj"), "{v:?}");
+    assert!(a.archiving() && a.held_up().is_some_and(|h| h.contains("archiwum")), "plan czeka");
+    a.arc.as_ref().unwrap().p.pause.store(false, Relaxed);
+    while a.archiving() {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        frame(&mut a, vec![]);
+    }
+    let v = frame(&mut a, vec![]);
+    assert!(has(&v, "Spakowane: telemetry.log.pxt") && has(&v, "% mniej") && has(&v, "Zamknij"), "{v:?}");
+    assert!(std::path::Path::new(&f).exists(), "oryginał zostaje");
+    std::fs::remove_dir_all(&d).unwrap();
+}

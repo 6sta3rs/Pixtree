@@ -31,7 +31,7 @@ pub(super) fn column(
     }
 }
 /// Dzieli tekst na najwyżej `rows` wierszy po `n` znaków; długie ścieżki łamie w dowolnym miejscu.
-fn wrap(s: &str, n: usize, rows: usize) -> Vec<String> {
+pub(crate) fn wrap(s: &str, n: usize, rows: usize) -> Vec<String> {
     let mut out = vec![String::new()];
     for w in s.split_inclusive([' ', '\\']) {
         for c in w.chars().collect::<Vec<_>>().chunks(n.max(1)) {

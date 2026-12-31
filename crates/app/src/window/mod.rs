@@ -14,6 +14,7 @@ mod title_bar;
 mod toast;
 
 pub(crate) use icon::icon;
+pub(crate) use toast::seat;
 
 use crate::system::update;
 use crate::{commands::*, model::*, state::*, widgets::*};
@@ -29,6 +30,7 @@ impl eframe::App for App {
         if let Some(mut s) = self.script.take() {
             s.busy = self.boot.is_some()
                 || self.deleting
+                || self.archiving()
                 || self.disks.iter().any(|d| d.job.is_some())
                 || self.dupjob.is_some()
                 || self.bench.is_some()

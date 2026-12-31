@@ -1,6 +1,7 @@
 //! Polecenia: każde kliknięcie i skrót kończy się jednym `Cmd`, który `run` kieruje dalej.
 mod agents;
 mod ai;
+mod archive;
 mod delete;
 mod editing;
 mod files;
@@ -55,6 +56,8 @@ pub enum Cmd {
     Protect,
     Recycle,
     Forever,
+    /// pakuje zaznaczone (false) albo wypakowuje archiwum (true)
+    Archive(bool),
     ExplorerPath(String),
     RecycleBin,
     PlanTo(Kind, String),
@@ -144,6 +147,7 @@ impl App {
             Cmd::Props => self.properties(),
             Cmd::Protect => self.toggle_protect(),
             Cmd::Recycle | Cmd::Forever => self.delete_now(c == Cmd::Forever),
+            Cmd::Archive(extract) => self.archive(extract),
             Cmd::PlanTo(k, dir) => self.plan_targets(k, dir),
             Cmd::DragTo(keys, to) => self.drag_to(keys, to),
             Cmd::SetDisk(i, root) => self.set_disk(i, root),

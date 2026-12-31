@@ -2,6 +2,7 @@
 //! Okno programu: pasek tytułu, dyski, ścieżka, panele i stopka.
 #[macro_use]
 extern crate px_core;
+mod archive;
 mod cards;
 mod commands;
 mod icons;

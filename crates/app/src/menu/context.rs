@@ -196,6 +196,12 @@ pub fn row_menu(a: &App, k: Key, at: Pos2, map: bool) -> Menu {
     if here && real.is_some() {
         v.push(Item::Sep);
         v.push(Item::Head(tr!("Od razu", "Right away").into()));
+        let pxt = real.is_some_and(|(d, i)| !cx.is_dir(k) && cx.tree(d).name(i).to_lowercase().ends_with(px_plan::EXT));
+        v.push(if n == 1 && pxt {
+            act(Ic::Archive, tr!("Wypakuj tutaj", "Extract here"), "", Archive(true))
+        } else {
+            act(Ic::Archive, tr!("Kompresuj", "Compress"), "", Archive(false))
+        });
         v.push(act(Ic::Trash, tr!("Do Kosza", "Move to Recycle Bin"), "Del", Recycle));
         v.push(forever());
         if n == 1 {

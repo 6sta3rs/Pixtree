@@ -3,6 +3,19 @@ use super::*;
 use crate::icons::Ic;
 use eframe::egui::{self, Rect, Sense};
 
+/// Miejsce na dole obszaru `r` dla dymku albo karty; gdy zasłoniłyby panel planu, to nad nim.
+pub(crate) fn seat(a: &App, r: Rect, plan: Option<Rect>, wd: f32, h: f32) -> Rect {
+    // na tych stronach po prawej stoją przyciski planu: dymek leży na liście, a nie na „Wróć do edycji”
+    let list = matches!(a.page, Page::Review | Page::Result);
+    let r = if list { r.with_max_x(r.right() - 400.0f32.min(r.width() * 0.42)) } else { r };
+    let wd = wd.min(r.width() - 24.0);
+    let up = if a.page == Page::Tree && (a.any_hits() || a.map_full) || a.page == Page::Dups { 58.0 } else { 14.0 };
+    let q = r4((r.center().x - wd / 2.0).round(), r.bottom() - h - up, wd, h);
+    match plan.filter(|z| z.expand(8.0).intersects(q)) {
+        Some(z) => q.translate(egui::vec2(0.0, z.top() - 8.0 - q.bottom())),
+        None => q,
+    }
+}
 /// Dymek na dole obszaru `r`, a gdy zasłoniłby panel planu, to nad nim.
 pub(crate) fn toast(a: &mut App, ctx: &egui::Context, r: Rect, plan: Option<Rect>) {
     let Some(x) = &a.toast else { return };
@@ -13,22 +26,9 @@ pub(crate) fn toast(a: &mut App, ctx: &egui::Context, r: Rect, plan: Option<Rect
     let bw = x.btn.as_ref().map_or(0.0, |b| w(&b.0, 12.0) + 44.0);
     let wd =
         (w(&x.title, 12.0).max(w(&x.text, 12.0)) + bw + 84.0).clamp(280.0, (r.width() - 600.0).clamp(540.0, 860.0));
-    // na tych stronach po prawej stoją przyciski planu: dymek leży na liście, a nie na „Wróć do edycji”
-    let list = matches!(a.page, Page::Review | Page::Result);
-    let r = if list { r.with_max_x(r.right() - 400.0f32.min(r.width() * 0.42)) } else { r };
-    let wd = wd.min(r.width() - 24.0);
     let h = if x.text.is_empty() { 34.0 } else { 46.0 };
-    let mut q = r4(
-        (r.center().x - wd / 2.0).round(),
-        r.bottom()
-            - h
-            - if a.page == Page::Tree && (a.any_hits() || a.map_full) || a.page == Page::Dups { 58.0 } else { 14.0 },
-        wd,
-        h,
-    );
-    if let Some(z) = plan.filter(|z| z.expand(8.0).intersects(q)) {
-        q = q.translate(egui::vec2(0.0, z.top() - 8.0 - q.bottom()))
-    }
+    let q = seat(a, r, plan, wd, h);
+    let wd = q.width();
     let (mut run, mut shut) = (None, false);
     egui::Area::new(egui::Id::unique("toast")).order(egui::Order::Foreground).fixed_pos(q.min).constrain(false).show(
         ctx,

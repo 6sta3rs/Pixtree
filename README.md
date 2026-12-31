@@ -7,6 +7,7 @@ Pokazuje, co zajmuje miejsce na dyskach, i pomaga zaplanować porządki. Windows
 - plan przenoszenia i usuwania: nic się nie rusza, dopóki nie klikniesz „Wykonaj plan"
 - niezależne zmiany z planu biegną naraz, a problem jednej nie zatrzymuje reszty; każdy problem ma na karcie gotowe rozwiązania
 - kopia jest sprawdzana, dopiero potem znika oryginał; większość zmian da się cofnąć w Historii
+- kompresowanie plików i folderów do archiwum `.pxt` i wypakowywanie
 - szukanie, typy plików, duplikaty, eksport CSV, test prędkości dysków
 - agenci (MCP i wiersz poleceń) mogą szukać i proponować zmiany, ale ich nie wykonują: [docs/agents.md](docs/agents.md)
 - po polsku i po angielsku: domyślnie w języku Windows (gdy to nie polski, po angielsku); wybór w Ustawienia, Widok, „Język / Language", działa od razu
@@ -32,6 +33,11 @@ Programy są potem w `target\release`: `pixtree.exe` (okno) i `pixtree-cli.exe` 
 Skan jest zapisywany w `%APPDATA%\pixtree`, więc przy następnym uruchomieniu dysk pojawia się od razu.
 
 Szerokość kolumn zmienisz, przeciągając kreskę w nagłówku listy. Każdy dysk ma własne szerokości. Dwuklik na kresce przywraca domyślną.
+
+## Archiwa .pxt
+Prawy przycisk na pliku albo folderze, potem Kompresuj. Archiwum staje obok, a oryginał zostaje. Na pliku `.pxt` jest Wypakuj tutaj. Nic nie jest nadpisywane: zajęta nazwa dostaje numer.
+
+`.pxt` to zwykły tar w ramkach zstd. Otworzy go też `tar -xf` w Windows, a po zmianie nazwy na `.tar.zst` inne programy. Archiwum nie przechowuje uprawnień, atrybutów ani dodatkowych strumieni NTFS.
 
 ## Aktualizacje
 Program przy starcie sprawdza, czy na GitHubie jest nowsza wersja. Instaluje ją dopiero po kliknięciu: Narzędzia, potem Sprawdź aktualizacje. Nie trzeba się nigdzie logować.

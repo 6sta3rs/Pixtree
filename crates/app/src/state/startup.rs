@@ -14,6 +14,7 @@ impl App {
         let (plan, bad_plan) = lib.startup(&plan_file());
         let mut a = App {
             saved_json: serde_json::to_string(&s).unwrap_or_default(),
+            arc: None,
             disks: vec![],
             trees: vec![],
             views: HashMap::new(),

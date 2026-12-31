@@ -4,6 +4,7 @@ mod exec;
 mod result;
 mod review;
 
+pub(crate) use cards::wrap;
 use cards::{column, heading, number};
 pub(super) use exec::exec;
 pub(super) use result::result;

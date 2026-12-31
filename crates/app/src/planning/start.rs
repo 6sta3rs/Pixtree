@@ -15,6 +15,8 @@ impl App {
     pub(crate) fn held_up(&self) -> Option<&'static str> {
         if self.deleting {
             Some(tr!("Ruszy po trwającym usuwaniu albo cofaniu.", "Starts after the current delete or undo."))
+        } else if self.archiving() {
+            Some(tr!("Ruszy, gdy skończy się archiwum.", "Starts when the archive finishes."))
         } else if self.disks.iter().any(|d| d.job.is_some()) {
             Some(tr!("Ruszy, gdy skończy się skan.", "Starts when the scan finishes."))
         } else if self.checking || self.dirty {

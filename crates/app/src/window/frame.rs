@@ -1,7 +1,7 @@
 //! Jedna klatka: kolejność pasów, nakładek i wykonanie zebranych poleceń.
 use super::*;
 use super::{content::*, footer::*, keys::*, path_bar::*, strip::*, title_bar::*, toast::*};
-use crate::cards;
+use crate::{archive, cards};
 use crate::{menu, pages, panels};
 use eframe::egui::{pos2, Rect, Ui, ViewportCommand};
 
@@ -57,7 +57,7 @@ impl App {
         panels::import_box(a, ui);
         menu::draw(a, ui);
         if ctx.input(|i| i.viewport().close_requested())
-            && (a.deleting || a.exec.as_ref().is_some_and(|e| e.report.is_none()))
+            && (a.deleting || a.archiving() || a.exec.as_ref().is_some_and(|e| e.report.is_none()))
         {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             a.note(
@@ -67,6 +67,8 @@ impl App {
                         "Zamknij okno, gdy usuwanie albo cofanie się skończy.",
                         "Close the window when deleting or undo finishes."
                     )
+                } else if a.archiving() {
+                    tr!("Zatrzymaj archiwum albo poczekaj na koniec.", "Stop the archive or wait for it to finish.")
                 } else {
                     tr!(
                         "Zatrzymaj wykonywanie planu albo poczekaj na koniec.",
@@ -76,7 +78,11 @@ impl App {
                 true,
             );
         }
-        toast(a, &ctx, if full { r } else { body }, plan);
+        let mut z = if full { r } else { body };
+        if let Some(top) = archive::draw(a, &ctx, z, plan) {
+            z.max.y = top
+        }
+        toast(a, &ctx, z, plan);
         focus_ring(&ctx);
         if !ctx.input(|i| i.viewport().maximized.unwrap_or(false)) {
             edges(ui, r);

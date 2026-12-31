@@ -14,6 +14,7 @@ impl App {
         if self.dirty {
             self.rebuild()
         }
+        self.archive_tick();
         self.start_waiting();
         // wyjście ze Struktury: klawisze mają znów dotyczyć widocznego panelu
         if self.page != Page::Struct && self.focus >= ST_L {
@@ -73,6 +74,7 @@ impl App {
         let busy = matches!(self.upd, update::State::Installing(..))
             || self.boot.is_some()
             || self.deleting
+            || self.archiving()
             || self.disks.iter().any(|d| d.job.is_some())
             || self.bench.is_some()
             || self.dupjob.is_some()

@@ -33,6 +33,8 @@ pub const ST_R: u8 = 201;
 
 pub struct App {
     pub s: Settings,
+    /// pakowanie albo rozpakowywanie, które trwa lub właśnie się skończyło
+    pub(crate) arc: Option<crate::archive::Archive>,
     pub(crate) saved_json: String,
     pub disks: Vec<Disk>,
     pub trees: Trees,
