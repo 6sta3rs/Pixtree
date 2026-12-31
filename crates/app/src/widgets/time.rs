@@ -19,6 +19,11 @@ pub fn when(secs: u64) -> String {
         }
     }
 }
+/// Sama godzina, „14:32”.
+pub fn clock(secs: u64) -> String {
+    let s = (secs as i64 + tz_offset()).rem_euclid(86400);
+    format!("{:02}:{:02}", s / 3600, s % 3600 / 60)
+}
 pub fn date(secs: u64) -> String {
     let (y, m, d) = civil((secs as i64 + tz_offset()).div_euclid(86400));
     if px_core::lang::en() {

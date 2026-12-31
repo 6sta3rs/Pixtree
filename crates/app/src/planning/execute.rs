@@ -1,108 +1,12 @@
-//! Wykonanie planu i drzewa po nim.
-use crate::{model::*, state::*, work::*};
+//! Drzewa po wykonaniu planu.
+use crate::model::*;
 use px_core::{Id, Tree, ROOT};
 use px_plan::{Kind, Op, Plan};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::Instant;
 
-impl App {
-    pub(crate) fn execute(&mut self) {
-        if self.exec.as_ref().is_some_and(|e| e.report.is_none()) {
-            return;
-        }
-        if self.working() {
-            return;
-        }
-        if self.disks.iter().any(|d| d.job.is_some()) {
-            self.note(
-                tr!("Trwa skan", "A scan is running"),
-                tr!("Wykonaj plan, gdy się skończy.", "Run the plan when it finishes."),
-                true,
-            );
-            return;
-        }
-        if self.checking || self.dirty {
-            self.note(
-                tr!("Jeszcze sprawdzam plan", "Still checking the plan"),
-                tr!("Spróbuj za chwilę.", "Try again in a moment."),
-                false,
-            );
-            return;
-        }
-        let (e, _) = self.count_issues();
-        if e > 0 || self.plan.ops.is_empty() {
-            self.page = Page::Review;
-            self.note(
-                tr!("Plan ma błędy", "The plan has errors"),
-                tr!("Popraw je przed startem.", "Fix them before running."),
-                true,
-            );
-            return;
-        }
-        // duplikat wolno usunąć tylko wtedy, gdy ani on, ani kopia się nie zmieniły i kopia sama nie znika
-        // (lista jest wspólna dla wszystkich planów, tu liczą się tylko wpisy tego)
-        let del: HashSet<&str> =
-            self.plan.ops.iter().filter(|o| o.kind == Kind::Delete).map(|o| o.src.as_str()).collect();
-        let ix = self.plan.index();
-        let bad = self
-            .s
-            .guard
-            .iter()
-            .filter(|g| del.contains(g.0 .0.as_str()))
-            .find(|(a, k)| {
-                !same(&a.0, a.1, a.2)
-                    || !k.iter().any(|k| same(&k.0, k.1, k.2) && !matches!(ix.state(&k.0), px_plan::State::Delete(_)))
-            })
-            .map(|x| x.0 .0.clone());
-        if let Some(p) = bad {
-            self.page = Page::Review;
-            return self.note(
-                tr!("Duplikat albo jego kopia się zmieniły", "A duplicate or its copy has changed"),
-                &trf!(
-                    "Wycofaj z planu i poszukaj jeszcze raz: {}",
-                    "Remove it from the plan and search again: {}",
-                    tail(&p, 44)
-                ),
-                true,
-            );
-        }
-        let p = Arc::new(px_plan::Exec::default());
-        let free = self.disks.iter().enumerate().map(|(i, d)| (d.d.free, self.ov.free_after(i, d.d.free).0)).collect();
-        self.exec = Some(ExecJob {
-            p: p.clone(),
-            plan: self.plan.clone(),
-            start: Instant::now(),
-            report: None,
-            free,
-            speed: vec![],
-            saved: 0,
-        });
-        self.page = Page::Exec;
-        let (plan, o, trees, roots) = (
-            self.plan.clone(),
-            px_plan::Opts { hash: self.s.hash, permanent: self.s.permanent },
-            self.trees.clone(),
-            self.roots(),
-        );
-        self.bg(move || {
-            let r = safe(|| px_plan::execute(&plan, o, &p)).unwrap_or_else(|| px_plan::Report {
-                failed: vec![(String::new(), crash().into())],
-                ..Default::default()
-            });
-            let st = p.status.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            let went = p.went.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            let (left, t) = after_exec(&plan, &st, &went, &trees, &roots);
-            Msg::Exec(left, r, t)
-        });
-    }
-    pub fn count_issues(&self) -> (u64, u64) {
-        let e = self.issues.iter().filter(|i| i.level == px_plan::Level::Error).count() as u64;
-        (e, self.issues.len() as u64 - e)
-    }
-}
 /// Plan bez wykonanych operacji i drzewa po zmianach.
-fn after_exec(
+pub(super) fn after_exec(
     plan: &Plan,
     st: &[px_plan::Status],
     went: &[(usize, String, String)],

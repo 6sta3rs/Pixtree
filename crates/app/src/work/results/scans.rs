@@ -8,7 +8,13 @@ impl App {
     pub(crate) fn got_drives(&mut self, v: Vec<Drive>) {
         self.drives_busy = false;
         let b = self.boot.take();
+        let seen = |a: &App| a.disks.iter().map(|d| (d.d.root.clone(), d.gone)).collect::<Vec<_>>();
+        let old = seen(self);
         self.set_drives(v, b.is_some());
+        // podłączony dysk sam rozwiązuje problem „dysk nie odpowiada”
+        if old != seen(self) && self.issues.iter().any(|i| i.why == px_plan::Why::Drive) {
+            self.dirty = true
+        }
         if let Some(x) = b {
             self.restore(x)
         }

@@ -96,12 +96,6 @@ impl App {
         });
         self.s.plan_open = true;
     }
-    pub(crate) fn plan_drop(&mut self, p: String) {
-        self.edit_plan(|q| {
-            q.remove(&p);
-            Ok(())
-        });
-    }
     pub(crate) fn plan_remove(&mut self) {
         let cx = self.cx();
         let mut v: Vec<String> = vec![];
@@ -133,12 +127,7 @@ impl App {
                 }
             }
         }
-        self.edit_plan(|p| {
-            for x in v {
-                p.remove(&x)
-            }
-            Ok(())
-        });
+        self.drop_ops(v)
     }
     pub(crate) fn plan_clear(&mut self) {
         self.edit_plan(|p| {

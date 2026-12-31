@@ -70,6 +70,14 @@ pub struct App {
     pub(crate) plan_reveal: bool,
     pub issues: Vec<px_plan::Issue>,
     pub checking: bool,
+    /// problemy z `issues` razem z wyborami
+    pub cards: Vec<crate::planning::problems::Card>,
+    /// zlecony start planu czeka na koniec skanu, sprawdzania albo usuwania: (plan, ile operacji już wtedy stało)
+    pub(crate) waiting: Option<(Plan, usize)>,
+    /// polecenie, które czeka na drugie, potwierdzające kliknięcie
+    pub sure: Option<(Cmd, Instant)>,
+    /// operacja, dla której otwarte jest okno wyboru
+    pub(crate) fixing: Option<px_plan::Op>,
     pub page: Page,
     pub prev: Page,
     pub menu: Option<Menu>,

@@ -14,11 +14,11 @@ pub fn button(ui: &Ui, r: Rect, label: &str, icon: Option<Ic>, st: St) -> bool {
     button_sz(ui, r, label, icon, st, 12.0)
 }
 pub fn button_sz(ui: &Ui, r: Rect, label: &str, icon: Option<Ic>, st: St, size: f32) -> bool {
-    let re = ui.interact(
-        r,
-        ui.scope_id().with(("b", label, r.min.x as i32, r.min.y as i32)),
-        if st == St::Off { Sense::hover() } else { Sense::click() },
-    );
+    button_id(ui, ui.scope_id().with(("b", label, r.min.x as i32, r.min.y as i32)), r, label, icon, st, size)
+}
+/// Przycisk, który się przewija: bez stałego `id` zgubiłby fokus.
+pub fn button_id(ui: &Ui, id: Id, r: Rect, label: &str, icon: Option<Ic>, st: St, size: f32) -> bool {
+    let re = ui.interact(r, id, if st == St::Off { Sense::hover() } else { Sense::click() });
     re.widget_info(|| WidgetInfo::labeled(Role::Button, st != St::Off, label));
     let hov = re.hovered() && st != St::Off;
     let (f, bg, e) = match st {

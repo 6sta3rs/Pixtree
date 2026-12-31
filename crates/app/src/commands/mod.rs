@@ -4,6 +4,7 @@ mod ai;
 mod delete;
 mod editing;
 mod files;
+mod fix;
 mod layout;
 mod navigation;
 mod plan;
@@ -20,6 +21,7 @@ use crate::planning::*;
 use crate::{model::*, state::*, work::*};
 pub use ai::AiCmd;
 use eframe::egui;
+pub use fix::Fix;
 pub use plans::PlanCmd;
 use px_core::Id;
 use px_plan::Kind;
@@ -53,7 +55,6 @@ pub enum Cmd {
     ExplorerPath(String),
     RecycleBin,
     PlanTo(Kind, String),
-    PlanDrop(String),
     PlanDel,
     PlanRemove,
     Rename,
@@ -65,6 +66,10 @@ pub enum Cmd {
     Junk,
     Execute,
     Retry,
+    /// odwołuje start, który czeka na koniec innej pracy
+    NoWait,
+    /// naprawy razem, jako jedna zmiana planu
+    Fix(Vec<Fix>),
     SkipFailed,
     HistUndo(u64),
     Map,
@@ -74,7 +79,7 @@ pub enum Cmd {
     Reveal(Key),
     /// rozwiń (true) albo zwiń (false) folder z całą zawartością
     ExpandAll(Key, bool),
-    /// wycofuje z planu operacje na tych ścieżkach (z listy błędów w przeglądzie)
+    /// wycofuje z planu operacje na tych ścieżkach
     DropOps(Vec<String>),
     Dense(u8),
     PlanPanel,
@@ -94,7 +99,6 @@ pub enum Cmd {
     DupSelect,
     DragTo(Vec<Key>, Key),
     SetDisk(usize, String),
-    UnknownOp,
     Updates,
     CheckUpdate,
     InstallUpdate,
@@ -103,6 +107,7 @@ pub enum Cmd {
 
 impl App {
     pub fn run(&mut self, c: Cmd) {
+        self.sure = None;
         match c {
             Cmd::Page(p) => self.go_to(p),
             Cmd::Settings(tab) => {
@@ -141,7 +146,6 @@ impl App {
             Cmd::DragTo(keys, to) => self.drag_to(keys, to),
             Cmd::SetDisk(i, root) => self.set_disk(i, root),
             Cmd::PlanDel => self.plan_delete(),
-            Cmd::PlanDrop(p) => self.plan_drop(p),
             Cmd::PlanRemove => self.plan_remove(),
             Cmd::NoteEdit => self.start_note(),
             Cmd::Rename => self.start_rename(),
@@ -153,6 +157,8 @@ impl App {
             Cmd::Junk => self.junk(),
             Cmd::Execute => self.execute(),
             Cmd::Retry => self.execute(),
+            Cmd::NoWait => self.waiting = None,
+            Cmd::Fix(v) => self.fix(v),
             Cmd::SkipFailed => self.skip_failed(),
             Cmd::Map => self.toggle_map(),
             Cmd::MapFull => self.toggle_full_map(),
@@ -160,14 +166,7 @@ impl App {
             Cmd::MapUp => self.map_up(),
             Cmd::Reveal(k) => self.reveal_key(k),
             Cmd::ExpandAll(k, open) => self.expand_all(k, open),
-            Cmd::DropOps(v) => {
-                if self.edit_plan(|q| {
-                    v.iter().for_each(|s| q.remove(s));
-                    Ok(())
-                }) {
-                    self.dirty = true
-                }
-            }
+            Cmd::DropOps(v) => self.drop_ops(v),
             Cmd::Dense(n) => self.set_density(n),
             Cmd::PlanPanel => self.toggle_plan_panel(),
             Cmd::Plans(c) => self.plans(c),
@@ -184,7 +183,6 @@ impl App {
             Cmd::PauseAgents => self.pause_agents(),
             Cmd::DupScan => self.scan_duplicates(),
             Cmd::DupSelect => self.select_duplicates(),
-            Cmd::UnknownOp => {}
         }
     }
 }

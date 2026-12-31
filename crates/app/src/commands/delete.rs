@@ -94,7 +94,7 @@ impl App {
             self.start_delete(j, false)
         }
     }
-    fn start_delete(&mut self, j: DelJob, tell: bool) {
+    pub(super) fn start_delete(&mut self, j: DelJob, tell: bool) {
         let DelJob { ids, paths, forever, epoch, was, keep, label } = j;
         if tell {
             self.note(

@@ -92,6 +92,7 @@ fn enter_never_changes_files_or_the_plan() {
         Cmd::PlanRemove,
         Cmd::PlanClear,
         Cmd::DropOps(v),
+        Cmd::Fix(vec![]),
         Cmd::Junk,
         Cmd::Execute,
         Cmd::Retry,

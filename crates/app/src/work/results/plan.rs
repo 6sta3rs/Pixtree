@@ -20,6 +20,7 @@ impl App {
                 .collect();
             self.s.guard.retain(|g| !gone.contains(g.0 .0.as_str()))
         }
+        self.learn();
         for (d, t) in trees {
             self.swapped(d);
             self.trees[d as usize] = Some(t);
@@ -56,6 +57,9 @@ impl App {
         let ids = if epoch == self.epoch { ids } else { vec![] };
         match r {
             Ok(()) => {
+                if let Some(e) = &mut self.exec {
+                    e.undone |= e.report.as_ref().is_some_and(|r| r.0.id == Some(id))
+                }
                 if ids.is_empty() {
                     self.refresh_loaded()
                 }

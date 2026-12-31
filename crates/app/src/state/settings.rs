@@ -42,6 +42,8 @@ pub struct Settings {
     #[allow(clippy::type_complexity)]
     pub guard: Vec<((String, u64, u32), Vec<(String, u64, u32)>)>,
     pub bench: HashMap<String, Vec<BenchResult>>,
+    /// tempo zmierzone przy wykonywaniu planu, osobno dla każdej drogi między dyskami
+    pub rates: HashMap<String, crate::planning::eta::Rate>,
     pub known: Vec<String>,
     pub size: (f32, f32),
     pub update_check: bool,
@@ -75,6 +77,7 @@ impl Default for Settings {
             lay: None,
             guard: vec![],
             bench: HashMap::new(),
+            rates: HashMap::new(),
             known: vec![],
             size: (1440.0, 900.0),
             update_check: true,

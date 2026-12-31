@@ -25,4 +25,9 @@ pub enum Pick {
     Csv,
     Report,
     Rule(usize),
+    /// źródło operacji, którego nie ma tam, gdzie widzi je plan
+    Source,
+    SourceFile,
+    /// inny folder docelowy
+    Target,
 }

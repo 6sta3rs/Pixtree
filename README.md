@@ -5,6 +5,7 @@ Pokazuje, co zajmuje miejsce na dyskach, i pomaga zaplanować porządki. Windows
 - drzewo folderów z rozmiarami i treemapa
 - kilka dysków obok siebie, panele można przeciągać
 - plan przenoszenia i usuwania: nic się nie rusza, dopóki nie klikniesz „Wykonaj plan"
+- niezależne zmiany z planu biegną naraz, a problem jednej nie zatrzymuje reszty; każdy problem ma na karcie gotowe rozwiązania
 - kopia jest sprawdzana, dopiero potem znika oryginał; większość zmian da się cofnąć w Historii
 - szukanie, typy plików, duplikaty, eksport CSV, test prędkości dysków
 - agenci (MCP i wiersz poleceń) mogą szukać i proponować zmiany, ale ich nie wykonują: [docs/agents.md](docs/agents.md)

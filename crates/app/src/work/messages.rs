@@ -1,4 +1,5 @@
 //! Wiadomości z wątków w tle i komu je przekazać.
+use crate::planning::problems::Card;
 use crate::system::update;
 use crate::{state::*, work::*};
 use eframe::egui;
@@ -17,13 +18,13 @@ pub enum Msg {
     /// (wersja drzew, węzły, ścieżki, na stałe, wynik)
     Deleted(u64, Vec<(u8, Id)>, Vec<String>, bool, px_plan::Removed),
     NeedFull(String, bool),
-    Exec(Plan, px_plan::Report, Vec<(u8, Arc<Tree>)>),
+    Exec(Plan, px_plan::Report, Vec<(u8, Arc<Tree>)>, Vec<Card>),
     Bench(String, Result<BenchResult, String>),
     Picked(Pick, std::path::PathBuf),
     Note(String, bool),
     Undone(u64, u64, Vec<(u8, Id)>, Result<(), String>),
     Admin(Result<(), String>),
-    Issues(u64, Vec<px_plan::Issue>),
+    Issues(u64, Vec<px_plan::Issue>, Vec<Card>),
     /// (sprawdzenie ciche, przy starcie; wynik)
     Update(bool, Result<Option<update::Release>, String>),
     Installed(u32, Result<(), String>),
@@ -54,16 +55,21 @@ impl App {
             Msg::Types(rev, t, l) => self.got_types(rev, t, l),
             Msg::Dups(p, v) => self.got_dups(p, v),
             Msg::Deleted(epoch, ids, paths, forever, rm) => self.got_deleted(epoch, ids, paths, forever, rm),
-            Msg::Exec(left, rep, trees) => self.got_exec(left, rep, trees),
+            Msg::Exec(left, rep, trees, cards) => {
+                self.got_exec(left, rep, trees);
+                if let Some(e) = &mut self.exec {
+                    e.cards = cards
+                }
+            }
             Msg::Bench(root, r) => self.got_bench(root, r),
             Msg::Picked(k, p) => self.got_picked(k, p),
             Msg::Note(t, e) => self.note(&t, "", e),
             Msg::Update(quiet, r) => self.got_update(quiet, r),
             Msg::Installed(n, r) => self.got_installed(n, r),
             Msg::Undone(epoch, id, ids, r) => self.got_undone(epoch, id, ids, r),
-            Msg::Issues(rev, v) => {
+            Msg::Issues(rev, v, cards) => {
                 if rev == self.trev {
-                    (self.issues, self.checking) = (v, false)
+                    (self.issues, self.cards, self.checking) = (v, cards, false)
                 }
             }
             Msg::Admin(r) => match r {
