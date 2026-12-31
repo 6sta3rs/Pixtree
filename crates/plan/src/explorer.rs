@@ -10,11 +10,12 @@ const TYPE: &str = "Pixtree.Archive";
 const EXT: &str = ".pxt";
 
 fn get(key: &str, name: &str) -> Option<String> {
+    read(HKEY_CURRENT_USER, key, name)
+}
+fn read(root: HKEY, key: &str, name: &str) -> Option<String> {
     let (mut b, mut n) = (vec![0u16; 4096], 8192);
     let (k, v) = (HSTRING::from(key), HSTRING::from(name));
-    let r = unsafe {
-        RegGetValueW(HKEY_CURRENT_USER, &k, &v, RRF_RT_REG_SZ, None, Some(b.as_mut_ptr() as _), Some(&mut n))
-    };
+    let r = unsafe { RegGetValueW(root, &k, &v, RRF_RT_REG_SZ, None, Some(b.as_mut_ptr() as _), Some(&mut n)) };
     r.is_ok().then(|| crate::sys::until0(&b))
 }
 fn put(key: &str, name: &str, text: &str) -> windows::core::Result<()> {
@@ -63,7 +64,11 @@ fn refresh() {
 fn registered(base: &str) -> Option<String> {
     get(&format!(r"{base}\{FILE}\command"), "")?.split('"').nth(1).map(Into::into)
 }
-fn add(base: &str, exe: &str) -> Result<(), String> {
+/// Czyje są pliki .pxt. Ten widok łączy wpisy użytkownika z wpisami całego komputera, a nasz wpis zasłoniłby te drugie.
+fn owner() -> Option<String> {
+    read(HKEY_CLASSES_ROOT, EXT, "")
+}
+fn add(base: &str, exe: &str, owner: Option<String>) -> Result<(), String> {
     let no = |e: windows::core::Error| {
         trf!("Nie zapisałem wpisu w menu Windows: {e}", "Could not write the Windows menu entry: {e}")
     };
@@ -71,7 +76,7 @@ fn add(base: &str, exe: &str) -> Result<(), String> {
         put(&format!(r"{base}\{k}"), n, &t).map_err(no)?
     }
     let ext = format!(r"{base}\{EXT}");
-    match get(&ext, "").filter(|t| !t.is_empty() && t != TYPE) {
+    match owner.filter(|t| !t.is_empty() && t != TYPE) {
         None => put(&ext, "", TYPE).map_err(no),
         // cudzego powiązania nie zabieramy
         Some(_) => Err(tr!(
@@ -106,7 +111,7 @@ fn mend(base: &str, exe: &str) -> bool {
     if !mine || entries(exe).iter().all(|(k, n, t)| get(&format!(r"{base}\{k}"), n).as_ref() == Some(t)) {
         return false;
     }
-    let _ = add(base, exe);
+    let _ = add(base, exe, owner());
     true
 }
 /// Czy wpisy są w menu Windows.
@@ -114,7 +119,7 @@ pub fn in_explorer() -> bool {
     registered(BASE).is_some()
 }
 pub fn set_in_explorer(on: bool) -> Result<(), String> {
-    let r = if on { add(BASE, &exe()?) } else { remove(BASE) };
+    let r = if on { add(BASE, &exe()?, owner()) } else { remove(BASE) };
     refresh();
     r
 }
@@ -144,7 +149,7 @@ mod tests {
         assert!(registered(base).is_none() && !mend(base, &new), "wyłączone zostaje wyłączone");
 
         put(&at("Directory"), "cudze", "x").unwrap();
-        add(base, old).unwrap();
+        add(base, old, None).unwrap();
         assert_eq!(registered(base).as_deref(), Some(old));
         assert_eq!(get(&at(&format!(r"{DIR}\command")), ""), Some(format!("\"{old}\" --compress \"%1\"")));
         assert_eq!(get(&at(r"Pixtree.Archive\shell\open\command"), ""), Some(format!("\"{old}\" --extract \"%1\"")));
@@ -166,8 +171,13 @@ mod tests {
         }
         // rozszerzenie zajęte przez inny program zostaje jego
         put(&at(EXT), "", "Inny.Program").unwrap();
-        assert!(add(base, &new).is_err() && registered(base).is_some());
+        assert!(add(base, &new, get(&at(EXT), "")).is_err() && registered(base).is_some());
         remove(base).unwrap();
         assert_eq!(get(&at(EXT), "").as_deref(), Some("Inny.Program"));
+        // także wtedy, gdy zajął je dla całego komputera i u użytkownika nic nie widać
+        assert!(read(HKEY_CLASSES_ROOT, ".txt", "").is_some());
+        remove(base).unwrap();
+        unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(at(EXT))) }.ok().unwrap();
+        assert!(add(base, &new, Some("Inny.Program".into())).is_err() && get(&at(EXT), "").is_none());
     }
 }
