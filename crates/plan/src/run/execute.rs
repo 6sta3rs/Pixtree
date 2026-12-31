@@ -5,14 +5,16 @@ use super::{
     delete::{bin, destroy},
     hook,
     lanes::{say, Did, Work, LANES},
-    load::weigh,
+    list::{list, K},
+    load::{space, weigh},
     transfer::transfer,
     Fail, Res,
 };
 use crate::{
-    hist::BUSY,
+    hist::{now, BUSY},
     path::*,
     plan::{exists, follow, gone, graph},
+    sys,
     undo::binned,
     Exec, Kind, Level, Op, Opts, Plan, Report, Status, Step, Undo, Why,
 };
@@ -109,20 +111,32 @@ impl Work<'_> {
             Kind::NewDir => {
                 guard(&src)?;
                 fs::create_dir_all(vp(&src)).map_err(|e| bad(e, &vp(&src)))?;
-                self.lock().books[0].add(&src, "+", 0, Undo::Nothing, 0);
+                let made = self.made(i, &src);
+                self.lock().books[if made == Undo::Nothing { 0 } else { 2 }].add(&src, "+", 0, made, 0);
                 done(trf!("Utworzono folder {src}", "Created folder {src}"))
             }
             Kind::Delete if gone(&src) => done(trf!("Już nie ma, nie trzeba usuwać: {src}", "Already gone: {src}")),
             Kind::Delete => {
                 guard(&src)?;
+                let new = self.g.swaps.iter().find(|s| s.0 == i).map(|s| s.1);
+                if let Some(n) = new {
+                    self.can_come(n, q).map_err(|f| {
+                        f.map(|m| {
+                            trf!(
+                                "stare zostaje, bo nowe nie może zająć jego miejsca: {m}",
+                                "the old item stays, because the new one cannot take its place: {m}"
+                            )
+                        })
+                    })?
+                }
                 // stare, które ustępuje miejsca nowemu, zawsze do Kosza: zamiana ma dać się cofnąć
-                let forever = self.o.permanent && !self.g.swaps.iter().any(|s| s.0 == i);
+                let forever = self.o.permanent && new.is_none();
                 let (b, f) = if forever {
-                    let r = destroy(&src, q)?;
+                    let r = destroy(&src, true, q)?;
                     self.lock().books[1].add(&src, "", r.0, Undo::Impossible, r.0);
                     r
                 } else {
-                    let (r, step) = binned(&src, || bin(&src, q))?;
+                    let (r, step) = binned(&src, |s| bin(s, true, q))?;
                     self.lock().books[2].add(&src, "", r.0, Undo::Steps(vec![step]), 0);
                     r
                 };
@@ -143,12 +157,14 @@ impl Work<'_> {
                     guard(&src)?
                 }
                 guard(dst)?;
+                let from = own(&src); // pełna nazwa, póki element tu stoi: krótkiej 8.3 cofnięcie nie umiałoby oddać
                 let m = transfer(&src, dst, self.o.hash, keep, q, &mut |m| {
                     let mut r = self.lock();
                     if keep {
-                        return r.books[0].add(&src, dst, m.bytes, Undo::Nothing, 0);
+                        let made = self.made(i, dst);
+                        return r.books[if made == Undo::Nothing { 0 } else { 2 }].add(&src, dst, m.bytes, made, 0);
                     }
-                    let (step, freed) = (Step::Back(dst.clone(), src.clone()), if m.cross { m.bytes } else { 0 });
+                    let (step, freed) = (Step::Back(own(dst), from.clone()), if m.cross { m.bytes } else { 0 });
                     r.books[2].add(&src, dst, m.bytes, Undo::Steps(vec![step]), freed);
                     self.p.went.lock().unwrap().push((i, src.clone(), dst.clone()));
                     // usuwanie oryginału może trwać, a droga powrotna ma przetrwać awarię
@@ -163,6 +179,45 @@ impl Work<'_> {
                 let files = if m.cross || keep { 0 } else { m.files };
                 Ok((format!("{t}: {src} -> {dst}"), m.bytes, files, if m.cross { m.bytes } else { 0 }))
             }
+        }
+    }
+    /// Droga powrotna kopii albo nowego folderu: potrzebna tylko, gdy zajęły miejsce czegoś, co poszło do Kosza.
+    fn made(&self, i: usize, at: &str) -> Undo {
+        if self.g.swaps.iter().any(|s| s.1 == i) {
+            Undo::Steps(vec![Step::Made(own(at), now().as_secs())])
+        } else {
+            Undo::Nothing
+        }
+    }
+    /// Czy operacja, która ma zająć miejsce starego, da się teraz wykonać. Sprawdzane, zanim stare zniknie.
+    fn can_come(&self, i: usize, q: &Exec) -> Res<()> {
+        let o = &self.ops[i];
+        if o.kind == Kind::NewDir {
+            return Ok(());
+        }
+        let s = vp(&follow(&o.src, false, self.p.went.lock().unwrap().iter()));
+        for e in list(&s, q)? {
+            let at = e.at(&s);
+            match (o.kind, e.kind) {
+                (Kind::Copy, K::File) => fs::File::open(&at).map(drop),
+                (Kind::Copy, _) => Ok(()),
+                _ => sys::probe(&at),
+            }
+            .map_err(|x| bad(x, &at))?
+        }
+        let need = self.load[i].size.0;
+        // w obrębie dysku `fills` jest puste i miejsca nie trzeba
+        match self.load[i].fills.as_ref().and_then(|v| space(&v.root)) {
+            Some(f) if f < need => {
+                let text = trf!(
+                    "za mało miejsca: potrzeba {}, wolne {}",
+                    "not enough space: needs {}, {} free",
+                    fmt_size(need),
+                    fmt_size(f)
+                );
+                Err(Fail::Msg(Why::Space, text))
+            }
+            _ => Ok(()),
         }
     }
 }

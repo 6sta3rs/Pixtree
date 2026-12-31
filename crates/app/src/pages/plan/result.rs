@@ -4,6 +4,7 @@ use crate::planning::{
     eta::{span, Before},
     problems::{stuck, Card},
 };
+use px_core::norm;
 use px_plan::Status;
 
 pub(crate) fn result(a: &mut App, ui: &Ui, r: Rect) {
@@ -104,7 +105,7 @@ fn rest(a: &mut App, ui: &Ui, s: Rect, cards: &[Card], failed: bool) {
     });
     let l = trf!("Wykonaj resztę ({go})", "Run the rest ({go})");
     if button(ui, r4(x, foot + 10.0, e - x, 32.0), &l, Some(Ic::Move), if go > 0 { St::Primary } else { St::Off }) {
-        a.cmds.push(Cmd::Retry)
+        a.cmds.push(Cmd::Execute)
     }
     let l = tr!("Wycofaj nieudane z planu", "Remove the failed ones from the plan");
     if failed && button(ui, r4(x, foot + 50.0, e - x, 28.0), l, Some(Ic::Undo), St::Plain) {
@@ -112,8 +113,14 @@ fn rest(a: &mut App, ui: &Ui, s: Rect, cards: &[Card], failed: bool) {
     }
 }
 /// Cofnięcie nie usuwa kopii ani nowych folderów i nie przywróci usuniętych na stałe, więc przycisk obiecuje tylko to, co zrobi.
+/// Wyjątek: zastąpienie starego nowym zawsze da się cofnąć w całości.
 fn undo_label(done: &[&Op], permanent: bool) -> &'static str {
-    let stays = |o: &&Op| matches!(o.kind, Kind::Copy | Kind::NewDir) || o.kind == Kind::Delete && permanent;
+    let to = |o: &Op| norm(if o.kind == Kind::NewDir { &o.src } else { &o.dst });
+    let stays = |o: &&Op| match o.kind {
+        Kind::Copy | Kind::NewDir => !done.iter().any(|d| d.kind == Kind::Delete && norm(&d.src) == to(o)),
+        Kind::Delete => permanent && !done.iter().any(|n| n.kind != Kind::Delete && to(n) == norm(&o.src)),
+        _ => false,
+    };
     if done.iter().any(|o| stays(&o)) {
         tr!("Cofnij przeniesienia i Kosz", "Undo moves and Recycle Bin")
     } else {
@@ -133,5 +140,7 @@ mod tests {
         assert_eq!(undo_label(&[&m, &d], false), "Cofnij wszystko");
         assert_eq!(undo_label(&[&m, &d], true), "Cofnij przeniesienia i Kosz");
         assert_eq!(undo_label(&[&m, &c], false), "Cofnij przeniesienia i Kosz");
+        let old = op(Kind::Delete, "D:\\c", "");
+        assert_eq!(undo_label(&[&old, &c], true), "Cofnij wszystko", "zastąpione kopią");
     }
 }

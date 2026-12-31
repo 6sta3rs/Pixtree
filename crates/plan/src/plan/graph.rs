@@ -101,6 +101,12 @@ pub fn graph(ops: &[Op]) -> Graph {
                         hard[j].push(i)
                     }
                 }
+                // a starego, którego miejsce miała zająć, nikt by nie zastąpił
+                if let Some(&j) = smap.get(&key(&clean(&o.dst).unwrap_or(o.dst.clone()))) {
+                    if ops[j].kind == Kind::Delete {
+                        swaps.push((j, i))
+                    }
+                }
             }
             continue;
         }

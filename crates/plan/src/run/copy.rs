@@ -6,7 +6,8 @@ use super::{
     list::{Ent, K, SYMLINK},
     slot, wait, Fail, Res,
 };
-use crate::{path::*, plan::exists, sys, Exec};
+use crate::{path::*, plan::exists, sys, Exec, Why};
+use px_core::trf;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read};
 use std::os::windows::fs::{symlink_dir, symlink_file, MetadataExt, OpenOptionsExt};
@@ -109,6 +110,12 @@ pub(super) fn parents(dst: &str, p: &Exec) -> Res<()> {
     let (mut need, mut up) = (vec![], parent(dst));
     while let Some(q) = up {
         if exists(q) {
+            if !vp(q).is_dir() {
+                return Err(Fail::Msg(
+                    Why::UnderFile,
+                    trf!("{q} jest plikiem, a nie folderem", "{q} is a file, not a folder"),
+                ));
+            }
             break;
         }
         need.push(vp(q));

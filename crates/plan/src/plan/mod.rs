@@ -5,11 +5,13 @@ mod edit;
 mod graph;
 mod places;
 mod text;
+mod ties;
 
 pub use after::follow;
 pub use check::{standing, vol_of};
 pub use edit::Index;
 pub use graph::{exists, gone, graph, Graph};
+pub use ties::Ties;
 
 use crate::{Kind, Op};
 

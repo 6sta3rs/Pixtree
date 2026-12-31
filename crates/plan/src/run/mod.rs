@@ -11,7 +11,7 @@ mod transfer;
 pub(crate) use copy::drop_dirs;
 #[cfg(test)]
 pub use delete::refuse;
-pub use delete::{delete_forever, recycle};
+pub use delete::{bin, delete_forever, recycle};
 pub use execute::execute;
 pub use lanes::LANES;
 #[cfg(test)]

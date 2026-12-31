@@ -10,6 +10,7 @@ use std::fs;
 use std::io;
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::time::Duration;
 
 /// Krótkie ponawianie (antywirus i indeksowanie chwilowo trzymają świeże pliki).
@@ -56,8 +57,12 @@ pub(super) fn free_name(base: &str, ext: &str) -> PathBuf {
         len += c.len_utf16();
         len <= 230
     });
-    let base = &base[..base.len() - n.len() + fit.map(char::len_utf8).sum::<usize>()];
-    (1..)
+    let fit = fit.map(char::len_utf8).sum::<usize>();
+    // skrócone nazwy dwóch operacji bywają takie same, więc każda dostaje własny numer
+    static CUT: AtomicU32 = AtomicU32::new(2);
+    let from = if fit < n.len() { CUT.fetch_add(1, Relaxed) } else { 1 };
+    let base = &base[..base.len() - n.len() + fit];
+    (from..)
         .map(|i| format!("{base}.{ext}{}", if i == 1 { String::new() } else { i.to_string() }))
         .find(|p| !exists(p))
         .map(|p| vp(&p))

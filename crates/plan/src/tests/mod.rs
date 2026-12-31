@@ -2,6 +2,7 @@
 //! gdy PIXTREE_TEST_FAR wskazuje folder na innym woluminie; bez tego żaden inny dysk nie jest ruszany.
 mod failures;
 mod history;
+mod kept;
 mod lanes;
 mod lanes_more;
 mod moves;
@@ -59,7 +60,13 @@ impl Drop for T {
     fn drop(&mut self) {
         for x in [&self.0, &self.1] {
             assert!(x.contains("pixtree-test-"));
-            let _ = fs::remove_dir_all(vp(x));
+            // wątek testu albo antywirus może jeszcze chwilę trzymać plik
+            for _ in 0..50 {
+                if fs::remove_dir_all(vp(x)).is_ok() || !there(x) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20))
+            }
         }
         unhook();
         *ROOM.lock().unwrap_or_else(|e| e.into_inner()) = None;

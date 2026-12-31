@@ -17,8 +17,8 @@ use std::sync::{
 };
 
 pub use hist::history;
-pub use path::{protected, set_protected};
-pub use plan::{exists, follow, Index};
+pub use path::{key, protected, real, set_protected};
+pub use plan::{exists, follow, Index, Ties};
 #[doc(hidden)]
 pub use run::LANES;
 pub use run::{delete_forever, execute, recycle};
@@ -90,6 +90,8 @@ pub enum Why {
     Differs,
     /// usunięta tylko część
     Part,
+    /// w folderze zostało coś z oryginału, który przeniosło wcześniejsze wykonanie
+    Leftover,
     /// zła ścieżka
     Path,
     /// dwie operacje na jednym elemencie
@@ -99,6 +101,8 @@ pub enum Why {
     Doomed,
     /// cel w przenoszonym folderze
     Inside,
+    /// cel pod czymś, co jest plikiem
+    UnderFile,
     /// operacje czekają na siebie nawzajem
     Loop,
     Protected,
@@ -224,7 +228,7 @@ pub struct Report {
     pub failed: Vec<(String, String)>,
     pub freed: u64,
     pub secs: f32,
-    /// wpis w historii, który da się cofnąć (przeniesienia i Kosz); kopie i usunięcia na stałe go nie mają
+    /// wpis w historii, który da się cofnąć (przeniesienia, Kosz i to, co zajęło miejsce usuniętego); kopie i usunięcia na stałe go nie mają
     #[serde(default)]
     pub id: Option<u64>,
 }
@@ -268,4 +272,6 @@ pub enum Step {
     Back(String, String),
     /// (oryginalna ścieżka, początek i koniec usuwania w sekundach od 1970)
     Bin(String, u64, u64),
+    /// kopia albo nowy folder w miejscu tego, co poszło do Kosza: (ścieżka, kiedy powstała)
+    Made(String, u64),
 }

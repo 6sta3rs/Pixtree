@@ -113,7 +113,7 @@ fn failed_undo_of_a_run_can_be_tried_again() {
         let e = a.epoch;
         a.got_undone(e, 7, vec![], Err("plik zajęty".into()));
         assert!(matches!(&a.undo[..], [Und::History(7, _)]), "wpis zostaje do ponowienia");
-        a.got_undone(e, 7, vec![], Ok(()));
+        a.got_undone(e, 7, vec![], Ok(String::new()));
         assert!(a.undo.is_empty(), "cofnięte raz, nie wraca");
         // nieudane cofnięcie starego wpisu z Historii nie trafia pod Ctrl+Z
         a.got_undone(e, 3, vec![], Err("plik zajęty".into()));

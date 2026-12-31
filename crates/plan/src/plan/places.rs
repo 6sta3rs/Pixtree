@@ -1,7 +1,10 @@
 //! Czy źródło i cel każdej operacji są tam, gdzie plan je widzi.
-use super::graph::{err, exists, gone};
+use super::{
+    check::standing,
+    graph::{err, exists, gone},
+};
 use crate::{path::*, sys, Issue, Kind, Level, Op, Why};
-use px_core::{tr, trf};
+use px_core::{norm, tr, trf};
 use std::path::Path;
 
 /// `same`: źródło i cel to ten sam element. `free`: miejsce celu zwolni inna operacja.
@@ -36,6 +39,16 @@ pub(super) fn places(
             ));
             continue;
         }
+        let up = parent(t).map(standing).unwrap_or_default();
+        if exists(&up) && !vp(&up).is_dir() {
+            issues.push(err(
+                i,
+                Why::UnderFile,
+                tr!("Cel leży w pliku, a nie w folderze", "Target is inside a file, not a folder"),
+                trf!("{up} jest plikiem, a nie folderem", "{up} is a file, not a folder"),
+            ));
+            continue;
+        }
         if o.kind == Kind::NewDir {
             if exists(t) && !Path::new(&vp(t)).is_dir() {
                 issues.push(err(
@@ -47,7 +60,8 @@ pub(super) fn places(
             }
             continue;
         }
-        if o.src == *t || o.kind == Kind::Copy && same(i) {
+        // to samo miejsce pod inną nazwą (dowiązanie, nazwa 8.3); zmiana samej wielkości liter jest zmianą
+        if o.src == *t || same(i) && (o.kind == Kind::Copy || norm(&o.src) != norm(t)) {
             issues.push(Issue {
                 level: Level::Warn,
                 why: Why::Done,

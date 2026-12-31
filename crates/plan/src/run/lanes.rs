@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{hist::Book, plan::Graph, sys, Exec, Op, Opts, Report, Status, Why};
 use px_core::{tr, trf};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{
     atomic::{AtomicUsize, Ordering::Relaxed},
     Arc, Condvar, Mutex, MutexGuard,
@@ -91,9 +91,14 @@ impl<'a> Work<'a> {
     }
     fn next(&self) -> Option<usize> {
         loop {
+            // pauza bywa ostatnią rzeczą przed wyłączeniem komputera, więc najpierw droga powrotna, bez czekania na swoją sekundę
+            while self.p.pause.load(Relaxed) && !self.p.stop.load(Relaxed) {
+                self.save(&mut self.lock(), true);
+                std::thread::sleep(Duration::from_millis(50))
+            }
             wait(self.p).ok()?;
             let mut r = self.lock();
-            while let Some(x) = r.ready.iter().copied().find(|x| self.fits(x.1, &r)) {
+            while let Some(x) = self.pick(&r) {
                 r.ready.remove(&x);
                 let i = x.1;
                 if let Some(&j) = self.g.hard[i].iter().find(|j| !r.ok.contains(j)) {
@@ -137,24 +142,30 @@ impl<'a> Work<'a> {
             }
         }
     }
-    /// Czy operację wolno zacząć obok trwających. Gdy nic nie trwa, zawsze znajdzie się taka, którą wolno.
-    fn fits(&self, i: usize, r: &Run) -> bool {
-        let l = &self.load[i];
-        if r.busy.is_empty() {
-            // brak miejsca: najpierw to, co się zmieści; gdy nic, `transfer` poda dokładny błąd
-            return self.room(i, r) || !r.ready.iter().any(|x| self.room(x.1, r));
-        }
-        let clash = |&b: &usize| {
+    /// Pierwsza z kolejki, którą wolno zacząć obok trwających. Gdy nic nie trwa, zawsze jakaś jest.
+    fn pick(&self, r: &Run) -> Option<((u8, u64), usize)> {
+        let clash = |l: &Load, &b: &usize| {
             let k = &self.load[b];
             // dwa usuwania do Kosza i tak czekałyby na siebie w `bin`
             l.bin && k.bin || l.heavy && k.heavy && k.disks.iter().any(|d| l.disks.contains(d))
         };
-        !r.busy.iter().any(clash) && self.room(i, r)
+        // o wolne miejsce pytamy raz na dysk: przy tysiącu kopii, które się nie mieszczą, pytanie o każdą trwało minutę
+        let mut free: HashMap<String, Option<u64>> = HashMap::new();
+        let mut room = |l: &Load| {
+            let Some(v) = &l.fills else { return true };
+            let free = free.entry(v.id.clone()).or_insert_with(|| self.free(v, r));
+            free.is_none_or(|f| f >= l.size.0 + l.size.1 * 4096)
+        };
+        let mut queue = r.ready.iter().copied();
+        let fits = queue.find(|x| {
+            let l = &self.load[x.1];
+            !r.busy.iter().any(|b| clash(l, b)) && room(l)
+        });
+        // nic się nie mieści i nic już miejsca nie zwolni: `transfer` poda dokładny błąd
+        fits.or_else(|| r.ready.first().copied().filter(|_| r.busy.is_empty()))
     }
-    /// Czy jest miejsce po odjęciu tego, co jeszcze zapiszą trwające kopie.
-    fn room(&self, i: usize, r: &Run) -> bool {
-        let l = &self.load[i];
-        let Some(v) = &l.fills else { return true };
+    /// Wolne miejsce na dysku po odjęciu tego, co jeszcze zapiszą trwające kopie.
+    fn free(&self, v: &sys::Vol, r: &Run) -> Option<u64> {
         let lanes = self.p.lanes.lock().unwrap();
         let soon = |&b: &usize| {
             let k = &self.load[b];
@@ -165,8 +176,7 @@ impl<'a> Work<'a> {
                 0
             }
         };
-        let need = r.busy.iter().map(soon).sum::<u64>() + l.size.0 + l.size.1 * 4096;
-        space(&self.ops[i].dst).is_none_or(|f| f >= need)
+        space(&v.root).map(|f| f.saturating_sub(r.busy.iter().map(soon).sum()))
     }
     fn fail(&self, i: usize, w: Why, m: String, r: &mut Run) {
         self.p.errors.fetch_add(1, Relaxed);

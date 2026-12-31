@@ -22,7 +22,7 @@ pub enum Msg {
     Bench(String, Result<BenchResult, String>),
     Picked(Pick, std::path::PathBuf),
     Note(String, bool),
-    Undone(u64, u64, Vec<(u8, Id)>, Result<(), String>),
+    Undone(u64, u64, Vec<(u8, Id)>, Result<String, String>),
     Admin(Result<(), String>),
     Issues(u64, Vec<px_plan::Issue>, Vec<Card>),
     /// (sprawdzenie ciche, przy starcie; wynik)

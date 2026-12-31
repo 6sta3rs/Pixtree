@@ -50,14 +50,14 @@ impl App {
             }
         }
     }
-    pub(crate) fn got_undone(&mut self, epoch: u64, id: u64, ids: Vec<(u8, Id)>, r: Result<(), String>) {
+    pub(crate) fn got_undone(&mut self, epoch: u64, id: u64, ids: Vec<(u8, Id)>, r: Result<String, String>) {
         if !self.query.is_empty() {
             self.qwhen = Some(Instant::now())
         }
         self.deleting = false;
         let ids = if epoch == self.epoch { ids } else { vec![] };
         match r {
-            Ok(()) => {
+            Ok(note) => {
                 self.undo.retain(|u| !matches!(u, Und::History(i, _) if *i == id));
                 if let Some(e) = &mut self.exec {
                     e.undone |= e.report.as_ref().is_some_and(|r| r.0.id == Some(id))
@@ -70,7 +70,7 @@ impl App {
                         Arc::make_mut(t).restore(i)
                     }
                 }
-                self.note(tr!("Cofnięte", "Undone"), "", false);
+                self.note(tr!("Cofnięte", "Undone"), &note, false);
                 self.refresh_drives()
             }
             Err(e) => {

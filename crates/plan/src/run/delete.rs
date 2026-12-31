@@ -20,8 +20,19 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// Spis elementu do usunięcia razem z próbą dostępu do każdego wpisu.
-fn doomed(s: &Path, p: &Exec) -> Res<Vec<Ent>> {
+/// `spare`: nie rusza folderu, w którym po przeniesieniu zostało coś z oryginału, bo może to być coś, czego kopia nie ma.
+/// Poznaje to po nazwie, więc działa też w następnym wykonaniu, które o przeniesieniu już nie wie.
+fn doomed(s: &Path, spare: bool, p: &Exec) -> Res<Vec<Ent>> {
     let l = list(s, p)?;
+    let rest = |e: &&Ent| e.rel.file_name().is_some_and(|n| n.to_string_lossy().contains(".pixtree-old"));
+    if let Some(e) = l.iter().find(rest).filter(|_| spare) {
+        let text = trf!(
+            "w środku zostało coś z przeniesionego oryginału, sprawdź to i usuń osobno: {}",
+            "a part of a moved original is still inside, check it and delete it separately: {}",
+            show(&e.at(s))
+        );
+        return Err(Fail::Msg(Why::Leftover, text));
+    }
     for e in &l {
         let at = e.at(s);
         sys::probe(&at).map_err(|x| bad(x, &at))?
@@ -29,10 +40,10 @@ fn doomed(s: &Path, p: &Exec) -> Res<Vec<Ent>> {
     Ok(l)
 }
 /// Usuwa na stałe. Najpierw zmiana nazwy: jeśli coś w środku jest używane, nic nie ginie.
-pub fn destroy(path: &str, p: &Exec) -> Res<(u64, u64)> {
+pub fn destroy(path: &str, spare: bool, p: &Exec) -> Res<(u64, u64)> {
     let s = vp(path);
-    doomed(&s, p)?;
-    let old = free_name(path, "pixtree-old");
+    doomed(&s, spare, p)?;
+    let old = free_name(path, "pixtree-del");
     mv(&s, &old, 4).map_err(|e| held(e, &s))?;
     let l = match list(&old, &Exec::default()) {
         Ok(n) => n,
@@ -67,9 +78,9 @@ pub fn refuse(room: u64, cap: u64, used: Option<u64>) -> Option<String> {
     (used.saturating_add(room) >= cap).then(|| trf!("nie zmieści się w Koszu ({}, a w Koszu zajęte jest {} z {}). Opróżnij Kosz albo usuń na stałe, jeśli na pewno tego chcesz", "does not fit in the Recycle Bin ({}, it already holds {} of {}). Empty it, or delete permanently if you are sure", fmt_size(room), fmt_size(used), fmt_size(cap)))
 }
 /// Do Kosza; nigdy po cichu na stałe.
-pub fn bin(path: &str, p: &Exec) -> Res<(u64, u64)> {
+pub fn bin(path: &str, spare: bool, p: &Exec) -> Res<(u64, u64)> {
     let no = |m: String| Fail::Msg(Why::Bin, m);
-    let l = doomed(&vp(path), p)?;
+    let l = doomed(&vp(path), spare, p)?;
     let (size, files) = sums(&l);
     // z zapasem: miejsce liczone klastrami i 2% marginesu
     let room = l.iter().map(|e| e.size.next_multiple_of(4096) + 4096).sum::<u64>() / 100 * 102;
@@ -146,9 +157,9 @@ fn each_in(paths: &[String], b: &mut Book, forever: bool) -> Result<(), String> 
     let (p, mut errs) = (Exec::default(), vec![]);
     for x in &v {
         let r = if forever {
-            destroy(x, &p).map(|(n, _)| (n, Undo::Impossible, n))
+            destroy(x, false, &p).map(|(n, _)| (n, Undo::Impossible, n))
         } else {
-            binned(x, || bin(x, &p)).map(|((n, _), s)| (n, Undo::Steps(vec![s]), 0))
+            binned(x, |x| bin(x, false, &p)).map(|((n, _), s)| (n, Undo::Steps(vec![s]), 0))
         };
         match r {
             Ok((n, undo, freed)) => b.add(x, "", n, undo, freed),

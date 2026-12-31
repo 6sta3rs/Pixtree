@@ -4,7 +4,8 @@ use super::*;
 fn recycle_and_undo() {
     let t = tmp();
     put(&t.c("poza\\straznik"), "żyję");
-    for (i, f) in [t.c("kosz ż"), t.d("kosz ż")].iter().enumerate() {
+    // Kosza na drugim dysku testy nie ruszają: może być czyjś
+    for (i, f) in [t.c("kosz ż"), t.c("kosz 2")].iter().enumerate() {
         put(&format!("{f}\\a\\b.txt"), "treść");
         sys::set_attrs(&vp(&format!("{f}\\a\\b.txt")), 1).unwrap();
         junction(&format!("{f}\\link"), &t.c("poza"));
