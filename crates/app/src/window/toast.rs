@@ -5,8 +5,8 @@ use eframe::egui::{self, Rect, Sense};
 
 /// Miejsce na dole obszaru `r` dla dymku albo karty; gdy zasłoniłyby panel planu, to nad nim.
 pub(crate) fn seat(a: &App, r: Rect, plan: Option<Rect>, wd: f32, h: f32) -> Rect {
-    // na tych stronach po prawej stoją przyciski planu: dymek leży na liście, a nie na „Wróć do edycji”
-    let list = matches!(a.page, Page::Review | Page::Result);
+    // na tych stronach po prawej stoją przyciski planu: dymek leży na liście, a nie na „Wróć do edycji” ani „Sprawdź plan”
+    let list = matches!(a.page, Page::Review | Page::Result | Page::Table);
     let r = if list { r.with_max_x(r.right() - 400.0f32.min(r.width() * 0.42)) } else { r };
     let wd = wd.min(r.width() - 24.0);
     let up = if a.page == Page::Tree && (a.any_hits() || a.map_full) || a.page == Page::Dups { 58.0 } else { 14.0 };

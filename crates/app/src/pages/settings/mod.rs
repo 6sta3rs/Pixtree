@@ -75,7 +75,9 @@ fn options<'a>(
     move |ui: &Ui, y: &mut f32, n: &str, s: &str, o: &[&str], v: usize| -> Option<usize> {
         tb(p, x, *y + 10.0, n, WH, 12.0);
         t(p, x, *y + 27.0, s, DIM, 11.0);
-        let k = seg(ui, x + 430.0f32.min((e - x) * 0.45), *y + 18.0, o, v).0;
+        // w wąskim oknie przełącznik ustępuje opisowi
+        let sx = (x + 430.0f32.min((e - x) * 0.45)).max(x + w(n, 12.0).max(w(s, 11.0)) + 16.0);
+        let k = seg(ui, sx, *y + 18.0, o, v).0;
         line(p, x, *y + 43.0, e - x);
         *y += 50.0;
         k
