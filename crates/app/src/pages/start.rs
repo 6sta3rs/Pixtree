@@ -1,20 +1,21 @@
 //! Ekran startowy: wybór dysków i sposobu skanowania.
 use super::*;
 use crate::icons::Ic;
-use eframe::egui::{self, pos2, Color32, Painter, Rect, Sense, Stroke, Ui};
+use eframe::egui::{self, pos2, Painter, Rect, Sense, Stroke, Ui};
 use px_core::fmt_size;
 
 pub(crate) fn start(a: &mut App, ui: &Ui, r: Rect) {
     let p = ui.painter().with_clip_rect(r);
     let list: Vec<u8> = (0..a.disks.len() as u8).filter(|&d| !a.disks[d as usize].gone).collect();
-    let y = scroll(a, ui, r, "start", 430.0 + list.len() as f32 * 58.0);
+    let y = scroll(a, ui, r, "start", 400.0 + list.len() as f32 * 58.0);
     let wd = 638.0f32.min(r.width() - 40.0);
     let x = (r.left() + (r.width() - wd) / 2.0).round();
     let mut y = r.top() + 80.0 - y;
-    logo(&p, x, y, 48.0);
-    tb(&p, x + 62.0, y + 24.0, "pixtree", WH, 24.0);
-    y += 88.0;
-    tb(&p, x, y, tr!("Które dyski przeskanować?", "Which drives should be scanned?"), WH, 15.0);
+    tb(&p, x, y, tr!("Zobacz, co zajmuje miejsce", "See what takes up space"), WH, 24.0);
+    y += 32.0;
+    let l = tr!("Skan tylko czyta. Nie zmienia Twoich plików.", "A scan only reads. It does not change your files.");
+    t(&p, x, y, l, TX, 13.0);
+    y += 16.0;
     if list.is_empty() {
         t(
             &p,
@@ -77,51 +78,6 @@ pub(crate) fn start(a: &mut App, ui: &Ui, r: Rect) {
         }
         y += 58.0;
     }
-    y += 30.0;
-    tb(&p, x, y, tr!("Sposób skanowania", "How to scan"), WH, 15.0);
-    y += 18.0;
-    for (i, (l, s)) in [
-        (
-            tr!("Szybki", "Fast"),
-            if a.admin {
-                tr!(
-                    "Czyta tabelę plików NTFS. Program ma już zgodę administratora.",
-                    "Reads the NTFS file table. The program already has administrator rights."
-                )
-            } else {
-                tr!(
-                    "Czyta tabelę plików NTFS. Windows zapyta o zgodę administratora.",
-                    "Reads the NTFS file table. Windows will ask for administrator permission."
-                )
-            },
-        ),
-        (
-            tr!("Zwykły", "Normal"),
-            tr!(
-                "Bez zgody administratora i bez części folderów systemowych. Dysk talerzowy: kilka minut.",
-                "No administrator permission, skips some system folders. Hard disk: a few minutes."
-            ),
-        ),
-    ]
-    .iter()
-    .enumerate()
-    {
-        let c = r4(x, y, wd, 50.0);
-        let re = ui.interact(c, ui.scope_id().with(("sm", i)), Sense::click());
-        re.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, a.start_mode == i as u8, *l));
-        let on = a.start_mode == i as u8;
-        boxed(&p, c, if on || re.hovered() { CARD } else { BG }, if on { WH } else { EDGE });
-        p.circle_stroke(pos2(x + 20.0, c.center().y), 6.0, Stroke::new(1.0, if on { WH } else { DIM }));
-        if on {
-            p.circle_filled(pos2(x + 20.0, c.center().y), 3.0, WH);
-        }
-        tb(&p, x + 42.0, y + 17.0, l, WH, 12.0);
-        tm(&p, x + 42.0, y + 35.0, s, DIM, 11.0, wd - 50.0);
-        if re.clicked() {
-            a.start_mode = i as u8
-        }
-        y += 58.0;
-    }
     y += 14.0;
     let sel = a.start_list();
     let l = match sel.len() {
@@ -129,43 +85,68 @@ pub(crate) fn start(a: &mut App, ui: &Ui, r: Rect) {
         1 => trf!("Skanuj {}", "Scan {}", elide(&a.disks[sel[0] as usize].letter(), 12.0, 90.0)),
         n => trf!("Skanuj {n} {}", "Scan {n} {}", trn!(n as u64, "dysk", "dyski", "dysków"; "drive", "drives")),
     };
-    let bw = (wd - 20.0) / 3.0;
-    if button(ui, r4(x, y, bw, 32.0), &l, Some(Ic::Scan), if sel.is_empty() { St::Off } else { St::Primary }) {
+    let snap: Vec<u8> = sel.iter().copied().filter(|&d| a.disks[d as usize].snap).collect();
+    let k = if snap.is_empty() { 2.0 } else { 3.0 };
+    let bw = (wd - 10.0 * (k - 1.0)) / k;
+    let at = |i: f32| r4(x + i * (bw + 10.0), y, bw, 36.0);
+    if button(ui, at(0.0), &l, Some(Ic::Scan), if sel.is_empty() { St::Off } else { St::Primary }) {
         a.cmds.push(Cmd::ScanShown(Some(a.start_mode == 0)))
     }
-    if button(ui, r4(x + bw + 10.0, y, bw, 32.0), tr!("Wybierz folder…", "Choose folder…"), Some(Ic::Folder), St::Plain)
-    {
+    if button(ui, at(1.0), tr!("Wybierz folder…", "Choose folder…"), Some(Ic::Folder), St::Plain) {
         a.cmds.push(Cmd::PickDialog(Pick::Scan))
     }
-    let snap: Vec<u8> = sel.iter().copied().filter(|&d| a.disks[d as usize].snap).collect();
-    if button(
-        ui,
-        r4(x + 2.0 * bw + 20.0, y, bw, 32.0),
-        tr!("Wczytaj ostatni skan", "Load last scan"),
-        Some(Ic::File),
-        if snap.is_empty() { St::Off } else { St::Plain },
-    ) {
+    if !snap.is_empty() && button(ui, at(2.0), tr!("Wczytaj ostatni skan", "Load last scan"), Some(Ic::File), St::Plain)
+    {
         for d in snap {
             a.cmds.push(Cmd::LoadSnap(d))
         }
     }
-}
-pub fn logo(p: &Painter, x: f32, y: f32, s: f32) {
-    let u = s / 16.0;
-    let q = |a: f32, b: f32, c: f32, d: f32, k: Color32| fill(p, r4(x + a * u, y + b * u, c * u, d * u), k);
-    for (a, b, c, d) in [
-        (0.0, 0.0, 16.0, 1.5),
-        (0.0, 14.5, 16.0, 1.5),
-        (0.0, 0.0, 1.5, 16.0),
-        (14.5, 0.0, 1.5, 16.0),
-        (8.0, 0.0, 1.5, 16.0),
-        (0.0, 10.0, 8.0, 1.5),
-        (8.0, 6.0, 8.0, 1.5),
-    ] {
-        q(a, b, c, d, WH)
+    y += 58.0;
+    fast(a, ui, &p, x, y, wd);
+    y += 40.0;
+    line(&p, x, y, wd);
+    y += 32.0;
+    for (i, (l, s)) in [
+        (
+            tr!("Znajdź", "Find"),
+            tr!("Największe foldery są na górze listy.", "The largest folders are at the top of the list."),
+        ),
+        (
+            tr!("Zaplanuj", "Plan"),
+            tr!("Przeciągnij folder na inny dysk albo zapytaj AI.", "Drag a folder to another drive or ask AI."),
+        ),
+        (
+            tr!("Sprawdź i wykonaj", "Check and run"),
+            tr!("Zobaczysz problemy przed startem. Przeniesienia cofniesz.", "See problems first. You can undo moves."),
+        ),
+    ]
+    .iter()
+    .enumerate()
+    {
+        p.circle_stroke(pos2(x + 9.0, y), 9.0, Stroke::new(1.0, DIM));
+        tc(&p, r4(x, y - 9.0, 18.0, 18.0), &(i + 1).to_string(), WH, 11.0);
+        tb(&p, x + 30.0, y, l, WH, 12.0);
+        tm(&p, x + 180.0, y, s, DIM, 12.0, wd - 180.0);
+        y += 32.0
     }
-    q(2.5, 2.5, 4.5, 6.5, MV);
-    q(10.5, 2.5, 3.0, 2.5, Color32::from_rgb(0xFF, 0x4D, 0xB8));
-    q(2.5, 12.5, 4.5, 1.0, HIT);
-    q(10.5, 8.5, 3.0, 5.0, AD);
+}
+/// Jedno pole wyboru zamiast dwóch sposobów; obok zawsze stoi, co ten wybór oznacza.
+fn fast(a: &mut App, ui: &Ui, p: &Painter, x: f32, cy: f32, wd: f32) {
+    let on = a.start_mode == 0;
+    let l = tr!("Szybki skan całego dysku", "Fast scan of the whole drive");
+    let why = match (on, a.admin) {
+        (true, false) => tr!("Windows zapyta o zgodę administratora", "Windows will ask for administrator permission"),
+        (true, true) => tr!("program ma już zgodę administratora", "the program already has administrator rights"),
+        _ => {
+            tr!("bez niego wolniej i bez części folderów systemowych", "without it: slower, skips some system folders")
+        }
+    };
+    let re = ui.interact(r4(x, cy - 12.0, wd, 24.0), ui.scope_id().with("fast"), Sense::click());
+    re.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, format!("{l}. {why}")));
+    check(p, x, cy, on);
+    let e = t(p, x + 20.0, cy, l, if re.hovered() { WH } else { TX }, 12.0);
+    tm(p, e, cy, &format!(" · {why}"), DIM, 12.0, x + wd - e);
+    if re.clicked() {
+        a.start_mode = on as u8
+    }
 }

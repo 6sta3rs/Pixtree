@@ -78,6 +78,7 @@ pub(crate) fn plans_popup(a: &mut App, ui: &Ui, btn: Rect) {
                             .font(egui::FontId::monospace(12.0))
                             .text_color(WH),
                     );
+                    let ed = ed.accessible_name(tr!("Nazwa planu", "Plan name"));
                     ed.request_focus();
                     if ui.input(|i| i.key_pressed(K::Enter)) || ed.lost_focus() {
                         cmd = Some(Cmd::Plans(PlanCmd::Rename(e.id.clone(), text.clone())))
