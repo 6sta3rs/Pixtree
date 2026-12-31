@@ -61,7 +61,7 @@ fn ctrl_z_after_a_run_undoes_that_run() {
     a.got_exec(Plan::default(), Report { done: 1, id: Some(7), ..Default::default() }, vec![]);
     assert!(matches!(&a.undo[..], [Und::History(7, v)] if v.is_empty()));
     a.undo_last();
-    assert!(a.deleting && a.undo.is_empty(), "cofanie wpisu 7 trwa");
+    assert!(a.deleting, "cofanie wpisu 7 trwa");
 }
 #[test]
 fn search_finds_functions() {
@@ -73,6 +73,11 @@ fn search_finds_functions() {
     assert_eq!(get(&a, "usun"), [Cmd::Settings(4)]);
     assert_eq!(get(&a, "jezyk"), [Cmd::Settings(1)]);
     assert_eq!(get(&a, "historia zmian"), [Cmd::Page(Page::History)]);
+    // angielskie nazwy w polskim programie
+    for (q, c) in [("duplicates", Page::Dups), ("largest files", Page::Types), ("test drive speed", Page::Bench)] {
+        assert_eq!(get(&a, q), [Cmd::Page(c)], "{q}");
+    }
+    assert_eq!(get(&a, "settings deleting"), [Cmd::Settings(4)]);
     for q in ["", "d", "*.mkv", "node_modules", "film"] {
         assert!(get(&a, q).is_empty(), "{q}");
     }

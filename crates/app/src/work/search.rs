@@ -29,7 +29,7 @@ impl App {
         (self.hits, self.qerr, self.qmode) = (None, None, 0);
         self.query.clear();
         self.qold.clear();
-        self.qwhen = None;
+        (self.qwhen, self.qenter) = (None, false);
         self.qseq += 1;
         self.rev += 1;
         for v in self.views.values_mut() {

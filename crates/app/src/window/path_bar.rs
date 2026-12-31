@@ -106,8 +106,9 @@ pub(crate) fn path_bar(a: &mut App, ui: &mut Ui, r: Rect) {
         a.page = Page::Tree
     }
     if e.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-        // fokus zostaje w polu: następny Enter nie może trafić w wiersz drzewa
-        (a.qenter, a.qfocus) = (on, true)
+        // fokus zostaje w polu od razu: Enter z następnej klatki nie może trafić w wiersz drzewa
+        a.qenter = on;
+        e.request_focus()
     }
     enter(a);
     if on {
@@ -162,17 +163,20 @@ pub(super) fn enter(a: &mut App) {
     a.qenter = false;
     let d = a.cur();
     let Some(h) = &a.hits else { return };
-    let n = h.list.iter().filter(|h| h.0 == d).count();
-    if n > 0 {
-        let &(d, i) = h.list.iter().filter(|h| h.0 == d).nth(a.hit_at % n).unwrap();
+    // najpierw trafienia z bieżącego panelu, a gdy ich tam nie ma, z każdego dysku
+    let here = h.list.iter().any(|h| h.0 == d);
+    let v: Vec<_> = h.list.iter().filter(|h| !here || h.0 == d).collect();
+    if !v.is_empty() {
+        let &(d, i) = v[a.hit_at % v.len()];
         a.hit_at += 1;
-        a.cmds.push(Cmd::Reveal((d, RKey::Real(i))));
-        a.qfocus = true
-    } else if h.list.is_empty() {
+        a.cmds.push(Cmd::Reveal((d, RKey::Real(i))))
+    } else {
         if let Some(f) = menu::find(a, &a.query).into_iter().find(|f| menu::by_enter(&f.cmd)) {
             a.end_search();
-            a.qfocus = false;
-            a.ctx.memory_mut(|m| m.surrender_focus(egui::Id::unique("q")));
+            // obok drzewa fokus zostaje w polu, bo następny Enter otworzyłby plik
+            if matches!(f.cmd, Cmd::Settings(_) | Cmd::PlanCheck) || matches!(f.cmd, Cmd::Page(p) if p != Page::Tree) {
+                a.ctx.memory_mut(|m| m.surrender_focus(egui::Id::unique("q")))
+            }
             a.cmds.push(f.cmd)
         }
     }

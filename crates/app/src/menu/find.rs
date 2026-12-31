@@ -38,22 +38,24 @@ pub(crate) fn find(a: &App, q: &str) -> Vec<Act> {
     if q.chars().count() < 2 || !q.chars().all(|c| c.is_alphanumeric() || c == ' ') {
         return vec![];
     }
-    let menus = (0..=4).flat_map(|i| top_items(a, i));
-    let tabs = tabs()
-        .into_iter()
-        .enumerate()
-        .map(|(i, (ic, n))| act(ic, &trf!("Ustawienia: {n}", "Settings: {n}"), "", Cmd::Settings(i as u8)));
-    let fits = |x: &Act| {
-        let name = fold(&x.label) + also(&x.cmd);
+    let all = || {
+        let tab = |(i, (ic, n))| act(ic, &trf!("Ustawienia: {n}", "Settings: {n}"), "", Cmd::Settings(i as u8));
+        let items = (0..=4).flat_map(|i| top_items(a, i)).chain(tabs().into_iter().enumerate().map(tab));
+        items.collect::<Vec<Item>>()
+    };
+    // angielska nazwa działa też w polskim programie
+    let en = px_core::lang::in_english(all);
+    let fits = |(x, en): &(Act, String)| {
+        let name = fold(&x.label) + also(&x.cmd) + " " + &fold(en);
         let words: Vec<&str> = name.split(|c: char| !c.is_alphanumeric()).collect();
         q.split_whitespace().all(|q| words.iter().any(|w| w.starts_with(q)))
     };
-    let all = menus.chain(tabs).filter_map(|i| match i {
+    let all = all().into_iter().zip(en).filter_map(|i| match i {
         // „Usuń z przenoszonych node_modules…” nie mieści się w pasku, zostaje w menu
-        Item::Act(x) if !x.off && x.cmd != Cmd::Junk => Some(x),
+        (Item::Act(x), Item::Act(en)) if !x.off && x.cmd != Cmd::Junk => Some((x, en.label)),
         _ => None,
     });
-    all.filter(fits).take(MAX).collect()
+    all.filter(fits).map(|x| x.0).take(MAX).collect()
 }
 /// Co wolno zacząć Enterem: tylko to, co coś pokazuje. Reszta (czyszczenie planu, cofanie, zamykanie) czeka na klik.
 pub(crate) fn by_enter(c: &Cmd) -> bool {

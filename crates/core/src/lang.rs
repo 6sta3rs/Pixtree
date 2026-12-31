@@ -9,7 +9,18 @@ extern "system" {
 }
 
 pub fn en() -> bool {
-    EN.load(Relaxed)
+    EN.load(Relaxed) || FORCED.get()
+}
+
+thread_local! {
+    static FORCED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+/// Runs `f` with English texts on this thread only.
+pub fn in_english<T>(f: impl FnOnce() -> T) -> T {
+    let was = FORCED.replace(true);
+    let r = f();
+    FORCED.set(was);
+    r
 }
 
 /// Values of the `lang` setting in okno.json.
