@@ -209,3 +209,74 @@ fn tiny_frames_are_fine_and_empty_ones_are_not() {
     assert!(unpack(&t.c("in\\x.pxt"), &Exec::default()).unwrap_err().unwrap().contains("uszkodzone"));
     only(&t, &[])
 }
+/// Pod dowiązaniem z archiwum nic nie powstaje: ścieżka sprawdzona według nazw prowadziłaby stamtąd gdzie indziej.
+#[test]
+fn nothing_is_made_below_a_link() {
+    let t = tmp();
+    fs::create_dir_all(t.c("victim")).unwrap();
+    let a = archive(
+        &t,
+        &raw(&[
+            file("top/e/keep", b"x"),
+            file("top/a/b/c/keep", b"x"),
+            file("top/victim/keep", b"x"),
+            link("top/a/b/c/d", "../../../e"),
+            link("top/a/b/c/d/x", "../../../../victim"),
+            link("top/a/b/c/d/new/y", "../../../../../e"),
+            // powrót przez coś, co samo może być dowiązaniem
+            link("top/z", "a/../victim"),
+        ]),
+    );
+    // zwykły użytkownik nie ma prawa do dowiązań, więc pierwsze z nich stawia test
+    let part = t.c("in\\x.pixtree-part\\top");
+    when("dowiązania", move || junction(&format!("{part}\\a\\b\\c\\d"), &format!("{part}\\e")));
+    let u = unpack(&a, &Exec::default()).unwrap();
+    unhook();
+    for l in ["top\\a\\b\\c\\d\\x", "top\\a\\b\\c\\d\\new\\y", "top\\z"] {
+        assert!(u.links.contains(&l.to_string()), "{l}: {:?}", u.links)
+    }
+    let names = |d: String| fs::read_dir(d).unwrap().map(|e| e.unwrap().file_name()).collect::<Vec<_>>();
+    assert_eq!((names(t.c("in\\top\\e")), names(t.c("victim")).len()), (vec!["keep".into()], 0));
+}
+/// Nazwy i dowiązania nie zapełnią pamięci ani nie zajmą dysku na długo, a Stop działa także przy samych dowiązaniach.
+#[test]
+fn name_bombs_are_refused() {
+    let t = tmp();
+    let (long, deep) = (vec!["a".repeat(250); 140].join("/"), vec!["a"; 1001].join("/"));
+    for n in [&long, &deep] {
+        for i in [file(n, b"x"), link(n, "a"), Item { kind: tar::EntryType::Directory, ..file(n, b"") }] {
+            let e = unpack(&archive(&t, &raw(&[i])), &Exec::default()).unwrap_err().unwrap();
+            assert!(e.contains("za długa") && e.len() < 1000, "{e}");
+            only(&t, &[])
+        }
+    }
+    let u = unpack(&archive(&t, &raw(&[file("d/a", b"x"), link("d/l", &long)])), &Exec::default()).unwrap();
+    assert_eq!(u.links, ["d\\l"]);
+    fs::remove_dir_all(t.c("in\\d")).unwrap();
+    let (names, to) = ((0..100).map(|i| format!("d/{i}")).collect::<Vec<_>>(), "a".repeat(30_000));
+    let v: Vec<Item> = names.iter().map(|n| link(n, &to)).collect();
+    let e = unpack(&archive(&t, &raw(&v)), &Exec::default()).unwrap_err().unwrap();
+    assert!(e.contains("za dużo folderów i dowiązań"), "{e}");
+    only(&t, &[]);
+    let p = Arc::new(Exec::default());
+    let p2 = p.clone();
+    when("dowiązania", move || p2.stop.store(true, Relaxed));
+    let r = unpack(&archive(&t, &raw(&[file("d/a", b"x"), link("d/l", "a")])), &p);
+    unhook();
+    assert_eq!(r, Err(None));
+    only(&t, &[])
+}
+/// Nazwy na wierzchu, które są podobne, ale dla Windows różne, wracają obie. Pominięte dowiązanie nie udaje folderu.
+#[test]
+fn one_item_on_top_is_really_one() {
+    let t = tmp();
+    let a = archive(&t, &raw(&[file("\u{212A}/a.txt", b"1"), file("k/b.txt", b"2")]));
+    let u = unpack(&a, &Exec::default()).unwrap();
+    assert_eq!((u.path.as_str(), u.files), (&*t.c("in\\x"), 2));
+    assert_eq!((get(&t.c("in\\x\\\u{212A}\\a.txt")), get(&t.c("in\\x\\k\\b.txt"))), ("1".into(), "2".into()));
+    only(&t, &["x"]);
+    fs::remove_dir_all(t.c("in\\x")).unwrap();
+    let u = unpack(&archive(&t, &raw(&[link("l", "../y")])), &Exec::default()).unwrap();
+    assert_eq!((u.path.as_str(), u.links), (&*t.c("in\\x"), vec!["l".to_string()]));
+    only(&t, &["x"])
+}

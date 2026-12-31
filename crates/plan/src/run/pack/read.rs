@@ -1,19 +1,21 @@
 //! Rozpakowanie. Archiwum mogło przyjść z sieci, więc żadna nazwa, dowiązanie ani rozmiar z niego nie jest brany na wiarę.
 use super::{
     flow::{damaged, frames, Flow},
-    names::{parts, pax, target, time},
+    names::{keep, long, parts, pax, target, time},
     place, EXT,
 };
 use crate::{
     path::*,
+    plan::exists,
     run::{
         bad, calm,
-        files::{free_name, scrapped},
+        files::{again, free_name, scrapped},
         hook, slot, wait, Fail, Res,
     },
-    sys, Exec, Why,
+    sys::{self, fold},
+    Exec, Why,
 };
-use px_core::{fmt_size, norm, trf};
+use px_core::{fmt_size, trf};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, FileTimes};
 use std::io::{Read, Write};
@@ -63,21 +65,30 @@ fn read(arc: &str, p: &Exec) -> Res<Unpacked> {
             _ => (&top[..], ""),
         };
         out.path = place(&from, dir, stem, ext)?;
-        let _ = fs::remove_dir(&part);
         Ok(out)
     };
-    calm(work).map_err(|f| scrapped(f, &part))
+    let out = calm(work).map_err(|f| scrapped(f, &part))?;
+    if exists(&show(&part)) {
+        again(8, || fs::remove_dir(&part)).map_err(|e| {
+            let (to, left) = (&out.path, show(&part));
+            trf!(
+                "wypakowane do {to}, ale obok został folder {left}: {e}",
+                "extracted to {to}, but the folder {left} is left next to it: {e}"
+            )
+        })?
+    }
+    Ok(out)
 }
 fn zone(p: &Path) -> PathBuf {
     let mut s = p.as_os_str().to_os_string();
     s.push(":Zone.Identifier");
     s.into()
 }
-/// Zapisuje zawartość do `part`. Zwraca też nazwę, gdy na wierzchu jest jeden element.
+/// Zapisuje zawartość do `part`. Zwraca też nazwę, gdy na wierzchu naprawdę stoi jeden element.
 fn extract(flow: &mut Flow, part: &Path, mark: &[u8], p: &Exec) -> Res<(Unpacked, Option<String>)> {
     let free = sys::free_space(part).unwrap_or(u64::MAX);
     let mut out = Unpacked { path: String::new(), files: 0, bytes: 0, links: vec![] };
-    let (mut dirs, mut made, mut links) = (vec![], HashSet::new(), vec![]);
+    let (mut dirs, mut last, mut links, mut kept) = (vec![], PathBuf::new(), vec![], 0);
     let (mut tops, mut top) = (HashSet::new(), None);
     let (mut need, mut end, mut ext, mut buf) = (0u64, 0u64, HashMap::new(), vec![0; 1 << 20]);
     // archiwum trzyma strumień na czas chodzenia po wpisach, a powód błędu jest w strumieniu
@@ -101,6 +112,13 @@ fn extract(flow: &mut Flow, part: &Path, mark: &[u8], p: &Exec) -> Res<(Unpacked
                 Some(n) => n.clone(),
                 _ => String::from_utf8(h.path_bytes().into_owned()).map_err(|_| damaged())?,
             };
+            let v = parts(&n).map_err(|e| {
+                let n: String = n.chars().take(300).collect();
+                Fail::from(trf!(
+                    "archiwum zawiera niebezpieczną nazwę „{n}”: {e}",
+                    "the archive has an unsafe name “{n}”: {e}"
+                ))
+            })?;
             if !(kind.is_file() || kind.is_dir() || kind.is_symlink()) || x.contains_key("size") {
                 return Err(trf!(
                     "archiwum zawiera nieobsługiwany element: {n}",
@@ -108,8 +126,7 @@ fn extract(flow: &mut Flow, part: &Path, mark: &[u8], p: &Exec) -> Res<(Unpacked
                 )
                 .into());
             }
-            let v = parts(&n)?;
-            if tops.insert(norm(v[0])) {
+            if tops.insert(fold(v[0])) {
                 top = Some(v[0].to_string())
             }
             // zanim cokolwiek zapiszemy: mały plik archiwum może obiecywać dowolnie dużo danych
@@ -125,13 +142,19 @@ fn extract(flow: &mut Flow, part: &Path, mark: &[u8], p: &Exec) -> Res<(Unpacked
             }
             let to = part.join(v.join("\\"));
             *p.current.lock().unwrap() = n.clone();
+            // za długiego celu żadne dowiązanie nie przyjmie, więc nie czeka on w pamięci na pominięcie
+            let link = x.get("linkpath").filter(|l| !long(l));
+            if !kind.is_file() {
+                keep(&mut kept, n.len() + link.map_or(0, |l| l.len()))?
+            }
             if kind.is_symlink() {
-                links.push((v.iter().map(|x| x.to_string()).collect::<Vec<_>>(), x.get("linkpath").cloned()));
+                links.push((v.join("/"), link.cloned()));
                 continue;
             }
             let dir = if kind.is_dir() { &to } else { to.parent().unwrap() };
-            if made.insert(dir.to_path_buf()) {
-                fs::create_dir_all(dir).map_err(|x| bad(x, dir))?
+            if last != *dir {
+                fs::create_dir_all(dir).map_err(|x| bad(x, dir))?;
+                last = dir.to_path_buf()
             }
             let mut t = FileTimes::new();
             if let Some(m) = time(x.get("mtime")) {
@@ -193,11 +216,24 @@ fn extract(flow: &mut Flow, part: &Path, mark: &[u8], p: &Exec) -> Res<(Unpacked
     if flow.seen < end + 512 {
         return Err(damaged());
     }
-    let top = top.filter(|_| tops.len() == 1);
-    // dowiązania na końcu, żeby żaden plik nie został zapisany przez dowiązanie
-    for (v, to) in links {
+    let alone = fs::read_dir(part).map_err(|e| bad(e, part))?.count() == 1;
+    let top = top.filter(|_| tops.len() == 1 && alone);
+    // Dowiązania na końcu, żeby nic nie powstało przez dowiązanie. Dotyczy to także następnych dowiązań: ścieżka celu
+    // jest sprawdzana według nazw, a pod innym dowiązaniem prowadziłaby skądinąd.
+    let through = |at: &Path| {
+        let up = at.ancestors().skip(1).take_while(|d| *d != part);
+        up.into_iter().any(|d| fs::symlink_metadata(d).is_ok_and(|m| m.is_symlink()))
+    };
+    hook("dowiązania");
+    for (n, to) in links {
+        wait(p)?;
+        let v: Vec<&str> = n.split('/').collect();
+        let (n, at) = (n.replace('/', "\\"), part.join(v.join("\\")));
         let made = to.as_deref().and_then(|to| target(&v, to, top.is_some())).is_some_and(|inside| {
-            let (at, to) = (part.join(v.join("\\")), to.unwrap_or_default().replace('/', "\\"));
+            let to = to.unwrap_or_default().replace('/', "\\");
+            if through(&at) {
+                return false;
+            }
             let go = || {
                 fs::create_dir_all(at.parent().unwrap())?;
                 if part.join(inside).is_dir() {
@@ -209,10 +245,11 @@ fn extract(flow: &mut Flow, part: &Path, mark: &[u8], p: &Exec) -> Res<(Unpacked
             go().is_ok()
         });
         if !made {
-            out.links.push(v.join("\\"))
+            out.links.push(n)
         }
     }
     for (d, t) in dirs.into_iter().rev() {
+        wait(p)?;
         // sama data folderu nie jest warta przerwania
         let _ = sys::open_raw(&d, 0x100).and_then(|f| f.set_times(t));
     }

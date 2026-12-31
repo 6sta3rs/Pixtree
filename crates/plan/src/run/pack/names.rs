@@ -1,25 +1,39 @@
 //! Nazwy, dowiązania i czasy z archiwum: przechodzi tylko to, co zostaje w rozpakowanym folderze.
 use super::{flow::damaged, write::EPOCH};
-use crate::{
-    path::check_name,
-    run::{Fail, Res},
-};
-use px_core::{norm, tr, trf};
+use crate::{path::check_name, run::Res, sys::fold};
+use px_core::tr;
 use std::collections::HashMap;
 use std::io;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// Części nazwy z archiwum, gdy wszystkie są zwykłymi nazwami Windows.
-pub(super) fn parts(n: &str) -> Result<Vec<&str>, Fail> {
+/// Najdłuższa ścieżka, jaką przyjmuje Windows.
+pub(super) fn long(n: &str) -> bool {
+    n.encode_utf16().count() > 32_767
+}
+/// Najwięcej folderów jeden w drugim. Każdy poziom kosztuje przejście całej ścieżki, więc bez tej granicy
+/// archiwum o rozmiarze 113 bajtów zajmowało dysk na 22 s.
+const DEEP: usize = 1000;
+/// Tyle bajtów nazw folderów i dowiązań najwyżej czeka w pamięci na koniec rozpakowywania: około miliona folderów.
+const KEPT: usize = if cfg!(test) { 2 << 20 } else { 256 << 20 };
+
+/// Części nazwy, gdy da się ją utworzyć w Windows. Ta sama reguła przy pakowaniu i rozpakowaniu.
+pub(super) fn parts(n: &str) -> Result<Vec<&str>, &'static str> {
     let v: Vec<&str> = n.strip_suffix('/').unwrap_or(n).split('/').collect();
-    match v.iter().find_map(|c| ordinary(c).err()) {
-        Some(e) => {
-            Err(trf!("archiwum zawiera niebezpieczną nazwę „{n}”: {e}", "the archive has an unsafe name “{n}”: {e}")
-                .into())
-        }
-        _ => Ok(v),
+    if long(n) || v.len() > DEEP {
+        return Err(tr!("ścieżka jest za długa", "the path is too long"));
     }
+    v.iter().try_for_each(|c| ordinary(c)).map(|_| v)
+}
+/// Dolicza nazwę folderu albo dowiązania do tego, co czeka w pamięci.
+pub(super) fn keep(sum: &mut usize, bytes: usize) -> Res<()> {
+    *sum += bytes + 128;
+    if *sum <= KEPT {
+        return Ok(());
+    }
+    Err(tr!("za dużo folderów i dowiązań na jedno archiwum", "too many folders and links for one archive")
+        .to_string()
+        .into())
 }
 fn ordinary(c: &str) -> Result<(), &'static str> {
     if c.is_empty() || c == "." || c.contains('\\') {
@@ -44,20 +58,24 @@ pub(super) fn time(s: Option<&String>) -> Option<SystemTime> {
 }
 /// Dokąd prowadzi dowiązanie `v`, licząc od rozpakowanego folderu. None, gdy na zewnątrz.
 /// `one`: na zewnątrz jest już wszystko poza jedynym elementem na wierzchu, bo tylko on zostaje.
-pub(super) fn target(v: &[String], to: &str, one: bool) -> Option<PathBuf> {
-    let mut at: Vec<&str> = v[..v.len() - 1].iter().map(|x| x.as_str()).collect();
+pub(super) fn target(v: &[&str], to: &str, one: bool) -> Option<PathBuf> {
+    let mut at = v[..v.len() - 1].to_vec();
+    let mut down = false;
     for c in to.split('/') {
         match c {
             "." => {}
+            // powrót z folderu, który sam może być dowiązaniem, prowadzi nie wiadomo dokąd
+            ".." if down => return None,
             ".." => {
                 at.pop()?;
             }
             c => {
                 ordinary(c).ok()?;
-                at.push(c)
+                at.push(c);
+                down = true
             }
         }
-        if one && at.first().is_none_or(|x| norm(x) != norm(&v[0])) {
+        if one && at.first().is_none_or(|x| fold(x) != fold(v[0])) {
             return None;
         }
     }

@@ -217,3 +217,41 @@ fn long_names_come_back_whole() {
         no_junk(&t.0)
     }
 }
+/// Czego Pixtree nie wypakuje, tego nie pakuje, i mówi, o który plik chodzi.
+#[test]
+fn names_that_cannot_come_back_are_refused() {
+    let t = tmp();
+    let refused = |src: &str, bad: &str, why: &str| {
+        let e = pack(src, &Exec::default()).unwrap_err().unwrap();
+        assert!(e.contains("nie da się zapisać") && e.contains(bad) && e.contains(why), "{bad}: {e}");
+        assert!(!there(&format!("{src}.pxt")));
+        no_junk(&t.0)
+    };
+    for (n, why) in [
+        ("nul", "zarezerwowana"),
+        ("aux.c", "zarezerwowana"),
+        ("com1.log", "zarezerwowana"),
+        ("raport.", "kropką"),
+        ("spacja ", "spacją"),
+    ] {
+        let s = t.c(&format!("s-{}", n.len()));
+        put(&format!("{s}\\dobry.txt"), "x");
+        put(&format!("{s}\\RACK-042\\{n}"), "x");
+        refused(&s, &format!("RACK-042\\{n}"), why);
+        // także wtedy, gdy to on sam jest pakowany
+        refused(&format!("{s}\\RACK-042\\{n}"), n, why);
+        fs::remove_dir_all(vp(&s)).unwrap()
+    }
+    let deep = t.c("s") + &"\\a".repeat(1000);
+    fs::create_dir_all(vp(&deep)).unwrap();
+    refused(&t.c("s"), "\\a\\a", "za długa");
+    // folder, w którym wielkość liter ma znaczenie, na przykład z WSL
+    let s = t.c("wsl");
+    fs::create_dir(&s).unwrap();
+    let r = std::process::Command::new("fsutil").args(["file", "setCaseSensitiveInfo", &s, "enable"]).output();
+    if r.is_ok_and(|r| r.status.success()) {
+        put(&format!("{s}\\Syslog"), "1");
+        put(&format!("{s}\\syslog"), "2");
+        refused(&s, "syslog", "wielkością liter")
+    }
+}

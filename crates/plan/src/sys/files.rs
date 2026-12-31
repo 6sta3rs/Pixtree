@@ -143,6 +143,14 @@ pub fn copy_stream(a: &Path, b: &Path, name: &OsString) -> io::Result<()> {
 pub fn del_stream(p: &Path, name: &OsString) -> io::Result<()> {
     fs::remove_file(stream(p, name))
 }
+/// Nazwa tak, jak porównuje je Windows: dwie takie same nie zmieszczą się w jednym folderze.
+pub fn fold(n: &str) -> Vec<u16> {
+    #[link(name = "ntdll")]
+    extern "system" {
+        fn RtlUpcaseUnicodeChar(c: u16) -> u16;
+    }
+    n.encode_utf16().map(|c| unsafe { RtlUpcaseUnicodeChar(c) }).collect()
+}
 pub(super) fn h(f: &File) -> HANDLE {
     HANDLE(f.as_raw_handle())
 }

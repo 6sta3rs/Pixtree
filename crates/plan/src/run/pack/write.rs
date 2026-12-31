@@ -1,5 +1,10 @@
 //! Pakowanie. Oryginał zostaje, a archiwum dostaje swoją nazwę dopiero po odczytaniu go z dysku i porównaniu.
-use super::{belt::belt, flow::frames, place, BLOCK, EXT};
+use super::{
+    belt::belt,
+    flow::frames,
+    names::{keep, parts},
+    place, BLOCK, EXT,
+};
 use crate::{
     path::*,
     plan::exists,
@@ -11,10 +16,12 @@ use crate::{
         rounds::{changed, cloud},
         slot, wait, Fail, Res, FILES,
     },
+    sys::fold,
     Exec, Why,
 };
 use blake3::{Hash, Hasher};
 use px_core::{tr, trf};
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::os::windows::fs::MetadataExt;
@@ -49,9 +56,7 @@ fn write(src: &str, p: &Exec) -> Res<Packed> {
     *p.current.lock().unwrap() = trf!("Liczenie plików: {src}", "Counting files: {src}");
     let s = vp(src);
     let l = list(&s, p)?;
-    for e in &l {
-        cloud(e, &e.at(&s))?
-    }
+    fits(&l, &s, name(src), p)?;
     let (before, files) = sums(&l);
     // druga połowa to odczytanie archiwum
     p.total.store(before * 2, Relaxed);
@@ -82,6 +87,36 @@ fn write(src: &str, p: &Exec) -> Res<Packed> {
         Ok(Packed { path: place(&part, dir, name(src), EXT)?, before, after, files })
     };
     calm(work).map_err(|f| scrapped(f, &part))
+}
+/// Czy każdą nazwę da się potem wypakować. Lepiej nazwać taki plik teraz, niż oddać archiwum, którego nikt nie otworzy.
+fn fits(l: &[Ent], s: &Path, top: &str, p: &Exec) -> Res<()> {
+    let (mut seen, mut kept) = (HashSet::new(), 0);
+    for e in l {
+        wait(p)?;
+        let at = e.at(s);
+        cloud(e, &at)?;
+        let n = stored(e, &at, top)?;
+        let mut why = parts(&n).err();
+        let same: Vec<u8> = fold(n.trim_end_matches('/')).into_iter().flat_map(u16::to_le_bytes).collect();
+        if !seen.insert(blake3::hash(&same)) {
+            why = Some(tr!(
+                "obok jest nazwa, która różni się tylko wielkością liter",
+                "a name next to it differs only in upper and lower case"
+            ))
+        }
+        if let Some(why) = why {
+            let at = show(&at);
+            return Err(trf!(
+                "tego nie da się zapisać w archiwum: {at} ({why})",
+                "this cannot be stored: {at} ({why})"
+            )
+            .into());
+        }
+        if e.kind != K::File {
+            keep(&mut kept, n.len() + e.link.len())?
+        }
+    }
+    Ok(())
 }
 /// Koniec, do którego płynie tar: tnie go na ramki i liczy skrót całości.
 struct Out<'a> {
@@ -200,30 +235,32 @@ fn entries(l: &[Ent], s: &Path, top: &str, tar: &mut tar::Builder<Out>, p: &Exec
     };
     belt(AHEAD, p, ahead, read, write).map(|_| ())
 }
+fn text(x: Option<&str>, at: &Path) -> Res<String> {
+    x.map(|x| x.replace('\\', "/")).ok_or_else(|| {
+        Fail::from(trf!(
+            "nazwy ze znakami spoza Unicode nie da się zapisać w archiwum: {}",
+            "a name with characters outside Unicode cannot be stored: {}",
+            show(at)
+        ))
+    })
+}
+/// Nazwa wpisu w archiwum; folder kończy się `/`.
+fn stored(e: &Ent, at: &Path, top: &str) -> Res<String> {
+    let end = if e.kind == K::Dir { "/" } else { "" };
+    Ok(match text(e.rel.to_str(), at)? {
+        r if r.is_empty() => format!("{top}{end}"),
+        r => format!("{top}/{r}{end}"),
+    })
+}
 /// Nagłówek wpisu. Prawdziwa nazwa i dokładne czasy są w rozszerzeniu pax, bo zwykły tar mieści 100 bajtów i pełne sekundy.
 fn head(e: &Ent, at: &Path, top: &str, tar: &mut tar::Builder<Out>) -> Res<()> {
-    let text = |x: Option<&str>| {
-        x.map(|x| x.replace('\\', "/")).ok_or_else(|| {
-            Fail::from(trf!(
-                "nazwy ze znakami spoza Unicode nie da się zapisać w archiwum: {}",
-                "a name with characters outside Unicode cannot be stored: {}",
-                show(at)
-            ))
-        })
-    };
-    let mut path = match text(e.rel.to_str())? {
-        r if r.is_empty() => top.to_string(),
-        r => format!("{top}/{r}"),
-    };
+    let path = stored(e, at, top)?;
     let mut h = tar::Header::new_ustar();
     let (kind, mode) = match e.kind {
         K::Dir => (tar::EntryType::Directory, 0o755),
         K::File => (tar::EntryType::Regular, 0o644),
         K::Link(_) => (tar::EntryType::Symlink, 0o777),
     };
-    if e.kind == K::Dir {
-        path.push('/')
-    }
     h.set_entry_type(kind);
     h.set_mode(mode);
     h.set_size(e.size);
@@ -233,7 +270,7 @@ fn head(e: &Ent, at: &Path, top: &str, tar: &mut tar::Builder<Out>) -> Res<()> {
     let mut pax = vec![("path", path)];
     if let K::Link(_) = e.kind {
         let to = fs::read_link(at).map_err(|x| bad(x, at))?;
-        pax.push(("linkpath", text(to.to_str())?))
+        pax.push(("linkpath", text(to.to_str(), at)?))
     }
     // czas w setkach nanosekund od 1601; starszych niż 1970 tar nie zapisze pewnie, więc wtedy go nie ma
     for (k, t) in [("mtime", e.meta.last_write_time()), ("LIBARCHIVE.creationtime", e.meta.creation_time())] {
