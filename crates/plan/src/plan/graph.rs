@@ -47,11 +47,14 @@ pub fn graph(ops: &[Op]) -> Graph {
         dst[i] = o.target().map(key);
         if let Some(s) = &src[i] {
             if let Some(j) = smap.insert(s.clone(), i) {
-                issues.push(err(
-                    i,
-                    tr!("Dwie operacje na tym samym elemencie", "Two operations on the same item"),
-                    trf!("{} występuje w planie dwa razy", "{} appears in the plan twice", o.src),
-                ));
+                // obie: nie wiadomo, o którą chodziło, a jedną z nich może być usunięcie
+                for k in [j, i] {
+                    issues.push(err(
+                        k,
+                        tr!("Dwie operacje na tym samym elemencie", "Two operations on the same item"),
+                        trf!("{} występuje w planie dwa razy", "{} appears in the plan twice", o.src),
+                    ))
+                }
                 smap.insert(s.clone(), j);
                 (bad[i], src[i], dst[i]) = (true, None, None);
                 continue;
@@ -142,11 +145,17 @@ pub fn graph(ops: &[Op]) -> Graph {
                     if j != i {
                         match ops[j].kind {
                             Kind::Copy => after[j].push(i),
-                            Kind::Delete => issues.push(err(
-                                i,
-                                tr!("Cel leży w usuwanym folderze", "Target is inside a deleted folder"),
-                                trf!("{} ma zostać usunięty", "{} is going to be deleted", ops[j].src),
-                            )),
+                            // usunięcie też stoi: inaczej zniknąłby folder, do którego coś miało trafić
+                            Kind::Delete => {
+                                let title = tr!("Cel leży w usuwanym folderze", "Target is inside a deleted folder");
+                                for k in [i, j] {
+                                    issues.push(err(
+                                        k,
+                                        title,
+                                        trf!("{} ma zostać usunięty", "{} is going to be deleted", ops[j].src),
+                                    ))
+                                }
+                            }
                             _ => after[i].push(j),
                         }
                     }

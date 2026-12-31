@@ -17,9 +17,10 @@ fn validate_finds_problems() {
     assert_eq!(e(vec![op(Move, &t.c("a"), &t.c("a"))]), "Cel taki sam jak źródło");
     assert_eq!(
         e(vec![op(Delete, &t.c("a"), ""), op(Move, &t.c("A"), &t.c("z"))]),
-        "Dwie operacje na tym samym elemencie"
+        "Dwie operacje na tym samym elemencie,Dwie operacje na tym samym elemencie"
     );
-    assert_eq!(e(vec![op(Move, &t.c("a"), &t.c("b\\a")), op(Delete, &t.c("b"), "")]), "Cel leży w usuwanym folderze");
+    let both = "Cel leży w usuwanym folderze,Cel leży w usuwanym folderze";
+    assert_eq!(e(vec![op(Move, &t.c("a"), &t.c("b\\a")), op(Delete, &t.c("b"), "")]), both);
     assert_eq!(
         e(vec![op(Move, &t.c("a"), &t.c("b")), op(Move, &t.c("b"), &t.c("a"))]),
         "Operacje zależą od siebie nawzajem,Operacje zależą od siebie nawzajem"
@@ -46,10 +47,25 @@ fn validate_finds_problems() {
     // cel w źródle przez dowiązanie
     junction(&t.c("skrót"), &t.c("a"));
     assert_eq!(e(vec![op(Move, &t.c("a"), &t.c("skrót\\w"))]), "Cel leży w przenoszonym folderze");
-    assert_eq!(
-        e(vec![op(Move, &t.c("b"), &t.c("skrót\\w")), op(Delete, &t.c("a"), "")]),
-        "Cel leży w usuwanym folderze"
-    );
+    assert_eq!(e(vec![op(Move, &t.c("b"), &t.c("skrót\\w")), op(Delete, &t.c("a"), "")]), both);
+}
+/// Gdy nie wiadomo, o którą operację chodziło, nie rusza żadna: jedną z nich jest usunięcie.
+#[test]
+fn unclear_pairs_run_neither() {
+    let t = tmp();
+    for f in ["a\\1", "b\\1"] {
+        put(&t.c(f), f)
+    }
+    let twice = vec![op(Delete, &t.c("a"), ""), op(Move, &t.c("a"), &t.c("a2"))];
+    let into = vec![op(Delete, &t.c("a"), ""), op(Move, &t.c("b"), &t.c("a\\b"))];
+    for mut ops in [twice, into] {
+        for _ in 0..2 {
+            let (r, _) = go(ops.clone());
+            assert_eq!((r.done, r.failed.len()), (0, 2), "{ops:?}: {:?}", r.failed);
+            assert!(there(&t.c("a\\1")) && there(&t.c("b\\1")));
+            ops.reverse()
+        }
+    }
 }
 #[test]
 fn validate_space_git_and_slow_disk() {
