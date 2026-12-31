@@ -35,6 +35,7 @@ impl App {
         self.toast = None;
         self.plan = left;
         self.undo.clear();
+        self.undid = false;
         // Ctrl+Z zaraz po wykonaniu cofa to, co da się cofnąć
         self.undo.extend(rep.id.map(|id| Und::History(id, vec![])));
         self.save_plan();
@@ -57,6 +58,7 @@ impl App {
         let ids = if epoch == self.epoch { ids } else { vec![] };
         match r {
             Ok(()) => {
+                self.undo.retain(|u| !matches!(u, Und::History(i, _) if *i == id));
                 if let Some(e) = &mut self.exec {
                     e.undone |= e.report.as_ref().is_some_and(|r| r.0.id == Some(id))
                 }
@@ -72,9 +74,6 @@ impl App {
                 self.refresh_drives()
             }
             Err(e) => {
-                if !ids.is_empty() {
-                    self.undo.push(Und::History(id, ids))
-                }
                 // część mogła już wrócić
                 self.refresh_loaded();
                 self.note(tr!("Nie udało się cofnąć", "Could not undo"), &e, true)

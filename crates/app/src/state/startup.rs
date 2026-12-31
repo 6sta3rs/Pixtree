@@ -65,6 +65,7 @@ impl App {
             hover: None,
             edit: None,
             undo: vec![],
+            undid: false,
             agents_open: false,
             props: vec![],
             notes: px_agent::notes(),

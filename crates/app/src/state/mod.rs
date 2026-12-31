@@ -100,6 +100,8 @@ pub struct App {
     pub hover: Option<Key>,
     pub edit: Option<Edit>,
     pub undo: Vec<Und>,
+    /// ostatnie Ctrl+Z cofnęło zmianę planu: następne nie może po cichu ruszyć plików
+    pub(crate) undid: bool,
     pub agents_open: bool,
     pub props: Vec<px_agent::Proposal>,
     /// uwagi użytkownika dla agentów (uwagi.json)

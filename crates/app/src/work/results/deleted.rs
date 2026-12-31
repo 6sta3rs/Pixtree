@@ -68,7 +68,8 @@ impl App {
             format!("{} {}", paths.len(), trn!(paths.len() as u64, "element", "elementy", "elementów"; "item", "items"))
         };
         if let Some(id) = rm.id {
-            self.undo.push(Und::History(id, gone.clone()))
+            self.undo.push(Und::History(id, gone.clone()));
+            self.undid = false
         }
         match r {
             Ok(()) => {

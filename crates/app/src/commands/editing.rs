@@ -1,6 +1,6 @@
 //! Zmiana nazwy, nowy folder i cofanie.
 use crate::commands::*;
-use px_core::{Id, ROOT};
+use px_core::ROOT;
 use px_plan::{Kind, Op};
 
 impl App {
@@ -149,33 +149,48 @@ impl App {
         }
     }
     pub(crate) fn undo_last(&mut self) {
-        if !self.working() {
-            match self.undo.pop() {
-                Some(Und::Plan(p)) => {
-                    self.plan = p;
-                    self.save_plan()
-                }
-                Some(Und::History(id, ids)) => self.undo_hist(id, ids),
-                None => self.note(
-                    tr!("Nie ma czego cofać", "Nothing to undo"),
-                    tr!("Starsze zmiany cofniesz w Historii.", "Undo older changes in History."),
-                    false,
-                ),
+        if self.working() {
+            return;
+        }
+        // wykonany plan nie ma numerów węzłów, a jego cofnięcie to nieraz godziny kopiowania
+        if let Some(&Und::History(id, ref ids)) = self.undo.last() {
+            if self.undid || ids.is_empty() && self.page != Page::Result {
+                return self.ask_undo(id);
             }
+            return self.undo_entry(id);
+        }
+        if let Some(Und::Plan(p)) = self.undo.pop() {
+            (self.plan, self.undid) = (p, true);
+            return self.save_plan();
+        }
+        self.note(
+            tr!("Nie ma czego cofać", "Nothing to undo"),
+            tr!("Starsze zmiany cofniesz w Historii.", "Undo older changes in History."),
+            false,
+        )
+    }
+    /// Pliki wracają na dysku dopiero po kliknięciu w dymku, kolejne Ctrl+Z tylko pyta jeszcze raz.
+    fn ask_undo(&mut self, id: u64) {
+        self.note(
+            tr!("Cofnąć też zmiany na dysku?", "Undo the changes on disk too?"),
+            tr!("Pliki wrócą na stare miejsca.", "The files go back to where they were."),
+            false,
+        );
+        if let Some(t) = &mut self.toast {
+            t.btn = Some((tr!("Cofnij na dysku", "Undo on disk").into(), Cmd::HistUndo(id)));
+            t.until += std::time::Duration::from_secs(10)
         }
     }
     pub(crate) fn undo_entry(&mut self, id: u64) {
         if self.working() {
             return;
         }
-        let at = self.undo.iter().position(|u| matches!(u, Und::History(i, _) if *i == id));
-        let ids = match at.map(|i| self.undo.remove(i)) {
-            Some(Und::History(_, v)) => v,
-            _ => vec![],
-        };
-        self.undo_hist(id, ids)
-    }
-    pub(crate) fn undo_hist(&mut self, id: u64, ids: Vec<(u8, Id)>) {
+        // wpis zostaje na liście, aż cofnięcie się uda
+        let ids = self.undo.iter().find_map(|u| match u {
+            Und::History(i, v) if *i == id => Some(v.clone()),
+            _ => None,
+        });
+        let ids = ids.unwrap_or_default();
         self.note(
             tr!("Cofam zmianę…", "Undoing the change…"),
             tr!(

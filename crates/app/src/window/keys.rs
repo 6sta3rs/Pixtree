@@ -81,6 +81,8 @@ pub fn keys(a: &mut App, ctx: &egui::Context) {
     if own == Owner::Field {
         return;
     }
+    // przytrzymane Ctrl+Z to jedno cofnięcie
+    ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { key: K::Z, repeat: true, .. })));
     if hit(m(true, false, false), K::Z) {
         a.cmds.push(Cmd::Undo)
     }
