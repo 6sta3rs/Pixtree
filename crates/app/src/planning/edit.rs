@@ -72,7 +72,9 @@ impl App {
             }
             Ok(())
         });
-        if ok && n > 0 {
+        // zmianę widać już w panelu planu albo w szkicu Struktury, a dymek tylko by je zasłaniał
+        let seen = self.page == Page::Tree && !self.map_full || self.page == Page::Struct;
+        if ok && n > 0 && !seen {
             self.note(
                 &trf!(
                     "W planie: {n} {} do {}",

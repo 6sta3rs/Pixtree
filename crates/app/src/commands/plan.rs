@@ -7,20 +7,13 @@ use std::collections::{HashMap, HashSet};
 impl App {
     pub(crate) fn plan_targets(&mut self, k: Kind, dir: String) {
         let t = self.targets();
-        self.plan_to(k, &t, &dir);
-        self.hush()
-    }
-    /// Zmianę widać już w panelu planu albo w szkicu Struktury: dymek „W planie…” tylko by je zasłaniał.
-    pub(crate) fn hush(&mut self) {
-        let seen = self.page == Page::Tree && !self.map_full || self.page == Page::Struct;
-        self.toast.take_if(|t| seen && !t.err);
+        self.plan_to(k, &t, &dir)
     }
     pub(crate) fn drag_to(&mut self, keys: Vec<Key>, to: Key) {
         let cx = self.cx();
         let to = if cx.is_dir(to) { to } else { cx.parent(to).unwrap_or(to) };
         let dir = cx.path(to);
         self.plan_to(Kind::Move, &keys, &dir);
-        self.hush();
         for v in [to.0, self.focus] {
             if let Some(w) = self.views.get_mut(&v) {
                 w.open.insert(to);

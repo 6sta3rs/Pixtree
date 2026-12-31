@@ -15,8 +15,7 @@ impl App {
             }
             Pick::Move | Pick::Copy => {
                 let t = std::mem::take(&mut self.held);
-                self.plan_to(if k == Pick::Move { Kind::Move } else { Kind::Copy }, &t, &s);
-                self.hush()
+                self.plan_to(if k == Pick::Move { Kind::Move } else { Kind::Copy }, &t, &s)
             }
             Pick::PlanLoad => self.picked_plan(&p),
             Pick::PlanSave => {

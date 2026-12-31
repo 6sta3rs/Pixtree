@@ -11,7 +11,7 @@ pub(crate) fn structure(a: &mut App, ui: &Ui, r: Rect) {
     // obok czatu w małym oknie zostaje sam szkic: strona TERAZ jest tylko do oglądania
     let one = r.width() < 700.0;
     if one {
-        title(&p, r, Some(Ic::Model), tr!("SZKIC", "DRAFT"), "");
+        title(&p, r, None, "", ""); // samych przycisków starcza na całą szerokość
         if a.focus == ST_L {
             a.focus = ST_R
         }

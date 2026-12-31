@@ -99,24 +99,19 @@ pub(crate) fn bulk(a: &mut App, ui: &Ui, r: Rect) {
     let (s, f) = if sel > 0 { a.target_sum() } else { (0, 0) };
     let n = v.len() as u64;
     let small = r.width() < 820.0; // obok czatu
-    tb(
-        p,
-        12.0,
-        r.top() + 15.0,
-        &if n == 0 {
-            tr!("Nic nie zaznaczono", "Nothing selected").into()
+    let room = r.width() - if small { 450.0 } else { 570.0 };
+    let l = if n == 0 {
+        tr!("Nic nie zaznaczono", "Nothing selected").into()
+    } else {
+        let l = trn!(n, "element", "elementy", "elementów"; "item", "items");
+        let l = format!("{n} {l} · {}", fmt_size(s));
+        if small {
+            l
         } else {
-            let l = trn!(n, "element", "elementy", "elementów"; "item", "items");
-            let l = format!("{n} {l} · {}", fmt_size(s));
-            if small {
-                l
-            } else {
-                trf!("Zaznaczone: {l}", "Selected: {l}")
-            }
-        },
-        WH,
-        12.0,
-    );
+            trf!("Zaznaczone: {l}", "Selected: {l}")
+        }
+    };
+    tb(p, 12.0, r.top() + 15.0, &elide(&l, 12.0, room), WH, 12.0);
     let sub = match &a.hits {
         Some(h) if !h.prot.is_empty() => {
             let n = h.prot.len() as u64;
@@ -137,7 +132,7 @@ pub(crate) fn bulk(a: &mut App, ui: &Ui, r: Rect) {
         _ if n > 0 => format!("{} {}", fmt_num(f), trn!(f, "plik", "pliki", "plików"; "file", "files")),
         _ => String::new(),
     };
-    tm(p, 12.0, r.top() + 31.0, &sub, DIM, 11.0, r.width() - if small { 440.0 } else { 570.0 });
+    tm(p, 12.0, r.top() + 31.0, &sub, DIM, 11.0, room);
     let on = n > 0;
     let y = r.top() + 9.0;
     let o = |s: St| if on { s } else { St::Off };

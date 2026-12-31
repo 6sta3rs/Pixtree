@@ -11,9 +11,12 @@ pub(crate) fn toast(a: &mut App, ctx: &egui::Context, r: Rect, plan: Option<Rect
         return;
     }
     let bw = x.btn.as_ref().map_or(0.0, |b| w(&b.0, 12.0) + 44.0);
-    let wd = (w(&x.title, 12.0).max(w(&x.text, 12.0)) + bw + 84.0)
-        .clamp(280.0, (r.width() - 600.0).clamp(400.0, 860.0))
-        .min(r.width() - 24.0);
+    let wd =
+        (w(&x.title, 12.0).max(w(&x.text, 12.0)) + bw + 84.0).clamp(280.0, (r.width() - 600.0).clamp(540.0, 860.0));
+    // na tych stronach po prawej stoją przyciski planu: dymek leży na liście, a nie na „Wróć do edycji”
+    let list = matches!(a.page, Page::Review | Page::Result);
+    let r = if list { r.with_max_x(r.right() - 400.0f32.min(r.width() * 0.42)) } else { r };
+    let wd = wd.min(r.width() - 24.0);
     let h = if x.text.is_empty() { 34.0 } else { 46.0 };
     let mut q = r4(
         (r.center().x - wd / 2.0).round(),
