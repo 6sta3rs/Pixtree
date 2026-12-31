@@ -15,14 +15,33 @@ pub fn say(id: &str, t: Turn) -> Result<(), String> {
     n.chat.push(Turn { text: clean(&t.text, 4000), ..t });
     crate::notes::save(&v)
 }
-/// `listing`: (pełna ścieżka, rozmiar) rzeczy w folderze; `reply_en` i `names`: z `chat_langs`.
-pub fn chat_prompt(n: &Note, listing: &[(String, String)], planned: &[String], reply_en: bool, names: &str) -> String {
+/// Zamiast odpowiedzi przyszedł błąd: pytanie można ponowić, a model tego błędu nie czyta.
+// ponytail: po treści, bo tak są zapisane też dawne rozmowy
+pub fn failed(t: &Turn) -> bool {
+    !t.me && ["Błąd: ", "Error: "].iter().any(|p| t.text.starts_with(p))
+}
+/// `listing`: (pełna ścieżka, rozmiar) rzeczy w folderze; `drives`: (dysk, wolne miejsce);
+/// `reply_en` i `names`: z `chat_langs`.
+pub fn chat_prompt(
+    n: &Note,
+    listing: &[(String, String)],
+    drives: &[(String, String)],
+    planned: &[String],
+    reply_en: bool,
+    names: &str,
+) -> String {
     let mut s = String::from(
         "You help the user tidy disks in pixtree, a Windows disk space app. The user left a note on a folder.\n",
     );
     s += &format!("Folder: {}\n\nContents (full path, size):\n", n.path);
     for (p, z) in listing.iter().take(80) {
         s += &format!("{p}  {z}\n")
+    }
+    if !drives.is_empty() {
+        s += "\nDrives (root, free space); a target may be on any of them:\n";
+        for (p, z) in drives {
+            s += &format!("{p}  {z}\n")
+        }
     }
     if !planned.is_empty() {
         s += "\nAlready in the user's plan (not done yet; to undo one, tell the user to remove it from the plan):\n";
@@ -31,9 +50,10 @@ pub fn chat_prompt(n: &Note, listing: &[(String, String)], planned: &[String], r
         }
     }
     s += &format!("\nUser's note: {}\n", n.text);
-    if !n.chat.is_empty() {
+    let chat: Vec<_> = n.chat.iter().filter(|t| !failed(t)).collect();
+    if !chat.is_empty() {
         s += "\nConversation so far:\n";
-        for t in &n.chat[n.chat.len().saturating_sub(HISTORY)..] {
+        for t in &chat[chat.len().saturating_sub(HISTORY)..] {
             s += &format!("{}: {}\n", if t.me { "User" } else { "You" }, t.text)
         }
     }
@@ -41,7 +61,7 @@ pub fn chat_prompt(n: &Note, listing: &[(String, String)], planned: &[String], r
         "\nReply briefly (at most 4 sentences) in {}. You cannot change anything yourself: \
          if changes make sense, end your reply with a block the user approves in pixtree:\n\
          ```pixtree\nrename \"C:\\full\\path\" -> \"C:\\full\\new-name\"\nmove \"C:\\full\\path\" -> \"D:\\full\\target\\path\"\ndelete \"C:\\full\\path\"\n```\n\
-         Use only full paths from the contents above. {}\n",
+         Use only full paths. Change only things from the contents above. {}\n",
         if reply_en { "English" } else { "Polish" },
         names
     );

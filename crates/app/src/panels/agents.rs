@@ -18,8 +18,9 @@ pub fn agents(a: &mut App, ui: &Ui, area: Rect) {
     let (prop, count) = (a.outside().next().cloned(), a.outside().count());
     let n = prop.as_ref().map_or(0, |p| p.items.len().min(((area.height() - 330.0) / 42.0).clamp(2.0, 8.0) as usize));
     let log: Vec<_> = a.alog.iter().rev().take(5).cloned().collect();
+    let red = if prop.as_ref().is_some_and(|p| super::deleted(p.items.iter()).0 > 0) { 17.0 } else { 0.0 };
     let h = 34.0
-        + if prop.is_some() { 30.0 + n as f32 * 42.0 + 80.0 } else { 34.0 }
+        + if prop.is_some() { 30.0 + n as f32 * 42.0 + 80.0 + red } else { 34.0 }
         + 34.0
         + log.len().max(1) as f32 * 19.0
         + 44.0;
@@ -137,7 +138,10 @@ pub fn agents(a: &mut App, ui: &Ui, area: Rect) {
                     11.0,
                     e - x,
                 );
-                y += 16.0;
+                // tylko zaznaczone, bo tylko one trafią do planu
+                let del = super::deleted(q.items.iter().enumerate().filter(|(i, _)| pick.contains(i)).map(|x| x.1));
+                super::to_delete(&p, x, y + 17.0, del);
+                y += 16.0 + red;
                 let mut v: Vec<usize> = pick.iter().copied().collect();
                 v.sort();
                 if button(

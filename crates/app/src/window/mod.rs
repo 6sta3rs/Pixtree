@@ -8,6 +8,8 @@ mod owner;
 mod path_bar;
 mod selection_bars;
 mod strip;
+#[cfg(test)]
+mod tests;
 mod title_bar;
 mod toast;
 

@@ -118,9 +118,19 @@ impl App {
     pub(crate) fn chat_note(&self) -> Option<&px_agent::Note> {
         self.note_at(self.chat_at.as_ref()?)
     }
+    /// Folder rozmowy w wczytanym skanie.
+    fn chat_dir(&self) -> Option<(&px_core::Tree, px_core::Id)> {
+        let p = self.chat_at.as_ref()?;
+        self.trees.iter().flatten().find_map(|t| Some((&**t, t.find(p)?)))
+    }
+    /// Folder rozmowy zniknął ze skanu: AI nie dostałoby jego zawartości.
+    pub(crate) fn chat_gone(&self) -> bool {
+        self.chat_at.is_some() && self.chat_dir().is_none()
+    }
     fn chat_send(&mut self, q: &str) -> bool {
         let Some((id, m, prompt)) = self.chat_question(q) else { return false };
-        self.chat_busy = Some(id.clone());
+        // po kliknięciu pytania Enter ma trafiać do pola czatu, a nie w wiersz drzewa
+        (self.chat_busy, self.chat_focus) = (Some(id.clone()), true);
         self.bg(move || Msg::Chat(id, m.name, ai::ask(&m.id, &prompt)));
         true
     }
@@ -130,8 +140,13 @@ impl App {
         if self.chat_busy.is_some() {
             return None;
         }
-        // najpierw model: bez niego nie może zostać uwaga, na którą nikt nie odpowie
+        // najpierw model i folder: bez nich nie może zostać uwaga, na którą nikt nie odpowie
         let (m, path) = (self.chat_model()?, self.chat_at.clone()?);
+        // zawartość folderu z wczytanego skanu: model widzi pełne ścieżki, które może zaproponować
+        let (t, i) = self.chat_dir()?;
+        let mut k: Vec<_> = t.kids(i).iter().filter(|&&k| !t.get(k).is_gone()).collect();
+        k.sort_by_key(|&&k| std::cmp::Reverse(t.get(k).size));
+        let listing: Vec<_> = k.iter().map(|&&k| (t.path(k), fmt_size(t.get(k).size))).collect();
         self.notes = px_agent::notes();
         let old = self.note_at(&path).map(|n| n.id.clone());
         let r = match old {
@@ -148,18 +163,9 @@ impl App {
         }
         self.notes = px_agent::notes();
         let n = self.note_at(&path)?.clone();
-        // zawartość folderu z wczytanego skanu: model widzi pełne ścieżki, które może zaproponować
-        let mut listing = vec![];
-        for t in self.trees.iter().flatten() {
-            if inside(&n.path, &t.root) {
-                if let Some(i) = t.find(&n.path) {
-                    let mut k: Vec<_> = t.kids(i).to_vec();
-                    k.sort_by_key(|&k| std::cmp::Reverse(t.get(k).size));
-                    listing = k.iter().map(|&k| (t.path(k), fmt_size(t.get(k).size))).collect();
-                    break;
-                }
-            }
-        }
+        // bez etykiet: sama litera wystarcza, żeby wskazać cel
+        let real = self.disks.iter().filter(|d| d.d.root.len() <= 3 && !d.gone && d.d.total > 0);
+        let drives: Vec<_> = real.map(|d| (d.d.root.clone(), fmt_size(d.d.free))).collect();
         let (en, names) = px_agent::chat_langs(self.s.ai_lang, self.s.ai_names, px_core::lang::en());
         let planned: Vec<String> = self
             .plan
@@ -168,7 +174,7 @@ impl App {
             .filter(|o| inside(&o.src, &n.path) || inside(&o.dst, &n.path))
             .map(|o| format!("{:?} \"{}\" -> \"{}\"", o.kind, o.src, o.dst).to_lowercase())
             .collect();
-        let prompt = px_agent::chat_prompt(&n, &listing, &planned, en, names);
+        let prompt = px_agent::chat_prompt(&n, &listing, &drives, &planned, en, names);
         Some((n.id, m, prompt))
     }
     /// Przyjęta propozycja z czatu zostaje w rozmowie: widzi to użytkownik, a przy następnym pytaniu także model.
@@ -178,7 +184,9 @@ impl App {
             return;
         };
         let what = trn!(n, "zmiana", "zmiany", "zmian"; "change", "changes");
-        let text = trf!("✓ Dodane do planu: {n} {what} · {}", "✓ Added to the plan: {n} {what} · {}", fmt_size(size));
+        // „przyjęte”, a nie „w planie”: to zostaje prawdą także po Ctrl+Z
+        let text =
+            trf!("✓ Propozycja przyjęta: {n} {what} · {}", "✓ Proposal accepted: {n} {what} · {}", fmt_size(size));
         if let Err(e) = px_agent::say(&id, Turn { me: true, text, model: String::new(), proposal: String::new() }) {
             self.note(tr!("Zapytaj AI", "Ask AI"), &e, true)
         }
@@ -207,10 +215,23 @@ impl App {
             }
             Err(e) => Turn { me: false, text: trf!("Błąd: {}", "Error: {}", e), model, proposal: String::new() },
         };
-        if let Err(e) = px_agent::say(&id, turn) {
-            self.note(tr!("Zapytaj AI", "Ask AI"), &e, true)
-        }
+        let name = crate::panels::leaf(&n.path);
+        let title = if px_agent::failed(&turn) {
+            trf!("AI nie odpowiedziało: {name}", "AI did not answer: {name}")
+        } else {
+            trf!("AI odpowiedziało: {name}", "AI answered: {name}")
+        };
+        let saved = px_agent::say(&id, turn);
         self.notes = px_agent::notes();
-        self.props = px_agent::proposals()
+        self.props = px_agent::proposals();
+        if let Err(e) = saved {
+            self.note(tr!("Zapytaj AI", "Ask AI"), &e, true)
+        } else if !self.chat_shown() || self.chat_note().is_none_or(|x| x.id != id) {
+            self.note(&title, "", false);
+            if let Some(t) = &mut self.toast {
+                t.btn = Some((tr!("Otwórz czat", "Open chat").into(), Cmd::Ai(AiCmd::Chat(Some(n.path)))));
+                t.until += std::time::Duration::from_secs(10)
+            }
+        }
     }
 }

@@ -31,16 +31,30 @@ fn prompt_has_what_the_model_needs() {
     let mut chat: Vec<Turn> = (0..20).map(|i| turn(i % 2 == 0, &format!("wiadomość{i}"))).collect();
     chat.push(turn(false, "ostatnia"));
     let n = note("C:\\A", chat);
-    let p = chat_prompt(&n, &list, &["move \"c:\\a\\x\" -> \"d:\\x\"".into()], false, "Name new folders in Polish.");
+    let drives = [("C:\\".into(), "12 GB".into()), ("E:\\".into(), "800 GB".into())];
+    let p = chat_prompt(
+        &n,
+        &list,
+        &drives,
+        &["move \"c:\\a\\x\" -> \"d:\\x\"".into()],
+        false,
+        "Name new folders in Polish.",
+    );
     assert!(p.contains("Folder: C:\\A\n") && p.contains("User's note: posprzątaj tu\n"));
     assert!(p.contains("C:\\A\\plik0  0 MB\n") && p.contains("C:\\A\\plik79 ") && !p.contains("plik80"), "80 pozycji");
+    assert!(p.contains("a target may be on any of them:\nC:\\  12 GB\nE:\\  800 GB\n"));
     assert!(p.contains("Already in the user's plan") && p.contains("move \"c:\\a\\x\" -> \"d:\\x\"\n"));
     assert!(p.contains("in Polish.") && p.contains("Name new folders in Polish.") && p.contains("```pixtree\n"));
     // tylko koniec długiej rozmowy, z podpisami kto mówił
     assert!(p.contains("You: ostatnia\n") && p.contains("User: wiadomość10\n") && !p.contains("wiadomość8\n"), "{p}");
 
-    let p = chat_prompt(&note("D:\\B", vec![]), &[], &[], true, "Keep the language of existing names.");
-    assert!(p.contains("in English.") && !p.contains("Already in") && !p.contains("Conversation so far"));
+    let p = chat_prompt(&note("D:\\B", vec![]), &[], &[], &[], true, "Keep the language of existing names.");
+    assert!(
+        p.contains("in English.")
+            && !p.contains("Already in")
+            && !p.contains("Drives")
+            && !p.contains("Conversation so far")
+    );
 }
 
 /// Wołane z testu `round_trips`, bo PIXTREE_HOME jest wspólne dla całego procesu.

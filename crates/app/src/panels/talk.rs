@@ -1,5 +1,5 @@
 //! Rozmowa w czacie: wiadomości od najstarszej, przewijane, przyklejone do dołu.
-use super::{leaf, look, more};
+use super::{deleted, leaf, look, more, to_delete};
 use crate::{commands::*, icons::Ic, state::tail, widgets::*};
 use eframe::egui::{self, pos2, Id, Rect, ScrollArea, Sense, Ui, UiBuilder};
 use px_agent::{Item, Note, Proposal, Turn};
@@ -25,12 +25,7 @@ impl Card {
         let mut rows: Vec<usize> = (0..q.items.len()).collect();
         rows.sort_by_key(|i| !gone(i));
         let rest = if all { vec![] } else { rows.split_off(SHOWN.min(rows.len())) };
-        let del = q.items.iter().filter(|i| i.op.kind == Kind::Delete);
-        Card {
-            rows,
-            more: (rest.len(), rest.iter().filter(|i| gone(i)).count()),
-            del: del.fold((0, 0), |x, i| (x.0 + 1, x.1 + i.size)),
-        }
+        Card { rows, more: (rest.len(), rest.iter().filter(|i| gone(i)).count()), del: deleted(q.items.iter()) }
     }
     fn height(&self) -> f32 {
         let line = |on: bool| if on { 22.0 } else { 0.0 };
@@ -111,11 +106,7 @@ fn proposal(ui: &Ui, pr: Rect, q: &Proposal, c: &Card) -> Option<Cmd> {
         }
         y += 22.0
     }
-    // tuż nad przyciskiem, bo początek długiej listy bywa wtedy przewinięty poza ekran
-    if c.del.0 > 0 {
-        let l = trf!("Do usunięcia: {} · {}", "To delete: {} · {}", c.del.0, fmt_size(c.del.1));
-        tb(&p, x, y + 9.0, &l, RM, 12.0);
-    }
+    to_delete(&p, x, y + 9.0, c.del);
     let at = |dx: f32, w: f32| r4(x + dx, pr.bottom() - 34.0, w, 26.0);
     let add = button(ui, at(0.0, 150.0), tr!("Dodaj do planu", "Add to plan"), Some(Ic::Check), St::Primary);
     let no = button(ui, at(158.0, 80.0), tr!("Odrzuć", "Reject"), None, St::Plain);

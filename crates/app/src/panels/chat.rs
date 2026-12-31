@@ -43,8 +43,8 @@ pub(crate) fn chat(a: &mut App, ui: &mut Ui, r: Rect) {
     }
     line(&p, r.left(), y, r.width());
     let input = r4(x, r.bottom() - 96.0, e - x, 84.0);
-    privacy(a, &p, x, input.top() - 11.0);
-    let mut body = Rect::from_min_max(pos2(x, y + 10.0), pos2(e, input.top() - 24.0));
+    let top = privacy(a, &p, x, input.top() - 11.0);
+    let mut body = Rect::from_min_max(pos2(x, y + 10.0), pos2(e, top - 13.0));
     let n = a.chat_note().cloned();
     let known = a.chat_model().is_some();
     if a.chat_at.is_none() {
@@ -54,6 +54,15 @@ pub(crate) fn chat(a: &mut App, ui: &mut Ui, r: Rect) {
         body.min.y += 26.0
     } else if !known {
         body.min.y = connect(a, ui, body, n.is_none())
+    } else if n.is_none() && a.chat_gone() {
+        t(
+            &p,
+            x,
+            body.top() + 10.0,
+            tr!("Wybierz w drzewie inny folder.", "Pick another folder in the tree."),
+            TX,
+            12.0,
+        );
     } else if n.is_none() {
         starters(a, ui, body)
     }
@@ -144,13 +153,15 @@ fn subject(a: &mut App, ui: &Ui, b: Rect) {
     }
 }
 /// Tylko to, co jest prawdą dla wybranego programu: Codex pracuje w piaskownicy, która pozwala mu czytać pliki.
-fn privacy(a: &App, p: &egui::Painter, x: f32, y: f32) {
-    let l = if a.chat_model().is_some_and(|m| m.id.starts_with("codex")) {
-        tr!("Wysyłam nazwy i rozmiary. Codex czyta też pliki.", "I send names and sizes. Codex can also read files.")
-    } else {
-        tr!("Wysyłam nazwy i rozmiary plików.", "I send file names and sizes.")
-    };
+/// `y`: ostatni wiersz; zwraca pierwszy.
+fn privacy(a: &App, p: &egui::Painter, x: f32, mut y: f32) -> f32 {
+    if a.chat_model().is_some_and(|m| m.id.starts_with("codex")) {
+        t(p, x, y, tr!("Codex może też czytać pliki.", "Codex can also read files."), DIM, 11.0);
+        y -= 14.0
+    }
+    let l = tr!("Wysyłam nazwy, rozmiary i wolne miejsce dysków.", "I send names, sizes and free space of drives.");
     t(p, x, y, l, DIM, 11.0);
+    y
 }
 /// Pole pytania i „Wyślij”. Gdy nie da się wysłać, powód stoi obok przycisku.
 fn question(a: &mut App, ui: &mut Ui, r: Rect, n: Option<&px_agent::Note>) {
@@ -192,21 +203,26 @@ fn question(a: &mut App, ui: &mut Ui, r: Rect, n: Option<&px_agent::Note>) {
     // pierwsze pytanie zostaje przy folderze jako uwaga, a uwaga ma mniejszy limit niż wiadomość
     let max = if n.is_some() { 4000 } else { 1000 };
     let len = a.chat_text.trim().chars().count();
-    // uwaga dopisana w drzewie czeka na odpowiedź: można o nią zapytać bez pisania
-    let waits = n.is_some_and(|n| n.chat.is_empty());
+    // bez pisania można zapytać o uwagę dopisaną w drzewie i ponowić pytanie, na które przyszedł błąd
+    let again = n.and_then(|n| match n.chat.last() {
+        None => Some(tr!("Zapytaj ↵", "Ask ↵")),
+        Some(t) => px_agent::failed(t).then(|| tr!("Ponów ↵", "Try again ↵")),
+    });
     let (why, c) = if a.chat_busy.is_some() {
         (tr!("AI odpowiada…", "AI is answering…").to_string(), DIM)
     } else if !known && (a.ai.is_none() || a.ai_checking) {
         (tr!("Sprawdzam połączenia…", "Checking connections…").into(), DIM)
     } else if !known {
         (tr!("Najpierw połącz AI", "Connect AI first").into(), HIT)
+    } else if a.chat_gone() {
+        (tr!("Folderu nie ma w skanie", "Folder is not in the scan").into(), HIT)
     } else if len > max {
         (trf!("Za długie: {len} z {max} znaków", "Too long: {len} of {max}"), RM)
     } else {
         (String::new(), DIM)
     };
-    let can = why.is_empty() && a.chat_at.is_some() && (len > 0 || waits);
-    let label = if len == 0 && waits { tr!("Zapytaj ↵", "Ask ↵") } else { tr!("Wyślij ↵", "Send ↵") };
+    let can = why.is_empty() && a.chat_at.is_some() && (len > 0 || again.is_some());
+    let label = again.filter(|_| len == 0).unwrap_or(tr!("Wyślij ↵", "Send ↵"));
     let b = r4(r.right() - 102.0, r.bottom() - 32.0, 94.0, 26.0);
     if button(ui, b, label, None, if can { St::Primary } else { St::Off }) || enter && can {
         a.cmds.push(Cmd::Ai(AiCmd::Send))
