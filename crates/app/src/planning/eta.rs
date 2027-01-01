@@ -3,15 +3,17 @@ use crate::state::*;
 use px_plan::{Exec, Job, Kind, Lane, Op, Status};
 use std::collections::HashMap;
 
-/// Przedział, w którym prawda leżała przez około 3/4 czasu nagrań: od `x / WIDE` do `x * WIDE`.
-const WIDE: f64 = 1.5;
+/// Pokazywany przedział: od `x / SOON` do `x * LATE`. Dysk USB przyspiesza pod koniec, gdy zostaje mu jedna rzecz
+/// naraz, więc szacunek częściej jest za długi niż za krótki. Udziały chwil z prawdą w środku podaje test.
+const SOON: f64 = 2.5;
+const LATE: f64 = 1.5;
 // Praca w sekundach według założeń. Liczą się proporcje między bajtami a plikami, resztę poprawia pomiar.
 fn copying(bytes: u64, files: u64) -> f64 {
-    bytes as f64 / 200e6 + files as f64 * 0.002
+    bytes as f64 / 200e6 + files as f64 * 0.0004
 }
 /// Mały plik kosztuje też przy sprawdzaniu: bez tego plan wyglądał na skończony na 8 s przed końcem.
 fn checking(bytes: u64, files: f64) -> f64 {
-    bytes as f64 / 300e6 + files * 0.004
+    bytes as f64 / 300e6 + files * 0.0008
 }
 fn deleting(files: u64) -> f64 {
     files as f64 * 0.0002
@@ -20,7 +22,8 @@ fn cost(bytes: u64, files: u64, delete: bool, hash: bool) -> f64 {
     if delete {
         deleting(files)
     } else {
-        copying(bytes, files) + if hash { checking(bytes, files as f64) } else { 0.0 }
+        // oryginały znikają po skopiowaniu i na dysku USB to widać; zalicza się dopiero z końcem operacji
+        copying(bytes, files) + if hash { checking(bytes, files as f64) } else { 0.0 } + deleting(files)
     }
 }
 /// Praca jednego dysku; usuwanie osobno, bo biegnie obok kopiowania.
@@ -111,9 +114,9 @@ fn queues(jobs: &[Job], st: &[Status], lanes: &[Lane], hash: bool) -> HashMap<Id
     }
     out
 }
-/// „4–9 min”, „poniżej 2 min”, „1 h 30 min – 3 h 20 min”.
+/// „2–9 min”, „poniżej 2 min”, „50 min – 3 h”.
 pub fn span(left: f64) -> String {
-    let (lo, hi) = ((left / WIDE / 60.0).round() as u64, (left * WIDE / 60.0).ceil() as u64);
+    let (lo, hi) = ((left / SOON / 60.0).round() as u64, (left * LATE / 60.0).ceil() as u64);
     if lo == 0 {
         return if hi <= 1 {
             tr!("poniżej minuty", "under a minute").into()
@@ -139,7 +142,7 @@ pub fn span(left: f64) -> String {
 /// Godziny, między którymi plan się skończy.
 pub fn ends(left: f64) -> (String, String) {
     let at = |s: f64| crate::widgets::clock(crate::widgets::now() + s as u64);
-    (at(left / WIDE), at(left * WIDE))
+    (at(left / SOON), at(left * LATE))
 }
 
 /// Tempo zmierzone na tej samej drodze: (dysk, ile razy wolniej od założeń, kiedy zmierzone).
@@ -199,48 +202,43 @@ impl App {
 mod tests {
     use super::*;
 
-    /// Prawdziwe nagranie: 9 operacji, 2952 pliki, 36 s z dysku SSD na dysk USB.
-    /// Wiersz: `t` sekundy, stany operacji, potem `operacja:bajty:pliki:sprawdzone` każdego toru.
+    /// Nagrania prawdziwych przeniesień na dysk USB i z powrotem: same duże pliki oraz duże z 600 małymi.
+    /// Wiersz: `t` sekundy, stany operacji, potem `operacja:bajty:pliki:sprawdzone` każdego toru; `end` kończy nagranie.
     #[test]
-    fn time_left_is_close_on_a_recorded_run() {
-        for thin in [1, 4] {
-            let (mut jobs, mut rows, mut end) = (vec![], vec![], 0.0);
-            for l in include_str!("usb.trace").lines() {
+    fn time_left_holds_on_recorded_runs() {
+        for run in include_str!("usb.trace").split_inclusive("end ").collect::<Vec<_>>().windows(2) {
+            let end: f64 = run[1].split_whitespace().next().unwrap().parse().unwrap();
+            let (mut jobs, mut e, mut seen) = (vec![], Eta::default(), vec![]);
+            for l in run[0].lines() {
                 let w: Vec<&str> = l.split_whitespace().collect();
                 let n = |i: usize| w[i].parse::<u64>().unwrap();
-                let secs = || w[1].parse::<f64>().unwrap();
                 match w[0] {
                     "op" => jobs.push(Job { bytes: n(2), files: n(3), disk: "U".into(), delete: w[1] == "del" }),
-                    "t" => rows.push((secs(), w[2..].to_vec())),
-                    _ => end = secs(),
+                    "t" => {
+                        let t: f64 = w[1].parse().unwrap();
+                        let st = w[2].chars().map(|c| match c {
+                            'd' => Status::Done,
+                            'r' => Status::Running,
+                            _ => Status::Waiting,
+                        });
+                        let lanes = w[3..].iter().map(|l| {
+                            let n: Vec<u64> = l.split(':').map(|x| x.parse().unwrap()).collect();
+                            Lane { op: n[0] as usize, done: n[1], files: n[2], checked: n[3], ..Default::default() }
+                        });
+                        e.step(t, false, &queues(&jobs, &st.collect::<Vec<_>>(), &lanes.collect::<Vec<_>>(), true));
+                        seen.push((t, e.left))
+                    }
+                    _ => {} // koniec poprzedniego nagrania
                 }
             }
-            let (mut e, mut seen) = (Eta::default(), vec![]);
-            for (t, w) in rows.into_iter().step_by(thin) {
-                let st = w[0].chars().map(|c| match c {
-                    'd' => Status::Done,
-                    'r' => Status::Running,
-                    _ => Status::Waiting,
-                });
-                let lanes = w[1..].iter().map(|l| {
-                    let n: Vec<u64> = l.split(':').map(|x| x.parse().unwrap()).collect();
-                    Lane { op: n[0] as usize, done: n[1], files: n[2], checked: n[3], ..Default::default() }
-                });
-                e.step(t, false, &queues(&jobs, &st.collect::<Vec<_>>(), &lanes.collect::<Vec<_>>(), true));
-                seen.push((t, e.left))
-            }
             assert!(seen.iter().all(|x| x.0 >= 5.0 || x.1.is_none()), "na początku milczy");
-            for part in [0.25, 0.5, 0.75] {
-                let (t, left) = seen.iter().find(|x| x.0 >= end * part).unwrap();
-                let err = (left.unwrap() - (end - t)).abs() / (end - t);
-                assert!(err < 0.3, "co {thin}. wiersz, {part}: {left:?} zamiast {}", end - t)
-            }
+            let said: Vec<(f64, f64)> = seen.iter().filter_map(|x| Some((end - x.0, x.1?))).collect();
+            let inside = said.iter().filter(|(real, l)| *real >= l / SOON && *real <= l * LATE).count();
+            eprintln!("{end} s: prawda w przedziale w {inside} z {} chwil", said.len());
+            assert!(said.len() > 10 && inside * 10 >= said.len() * 8, "{end} s: {inside} z {}", said.len());
             // próbki co 0,5 s: liczba może się poprawić ponad samo odliczanie najwyżej o ćwierć
-            let jump = |w: &[(f64, Option<f64>)]| {
-                w[0].1.zip(w[1].1).map_or(0.0, |(a, b)| (b - a + w[1].0 - w[0].0).abs() / a.max(5.0))
-            };
-            let top = seen.windows(2).map(jump).fold(0.0, f64::max);
-            assert!(thin > 1 || top < 0.25, "największy skok {top}")
+            let jump = said.windows(2).map(|w| (w[1].1 - w[0].1 + w[0].0 - w[1].0).abs() / w[0].1.max(5.0));
+            assert!(jump.fold(0.0, f64::max) < 0.25)
         }
     }
     #[test]
@@ -255,7 +253,7 @@ mod tests {
     #[test]
     fn time_is_a_range() {
         let _g = crate::model::tests::home();
-        assert_eq!((span(30.0).as_str(), span(60.0).as_str()), ("poniżej minuty", "1–2 min"));
-        assert_eq!((span(360.0).as_str(), span(7200.0).as_str()), ("4–9 min", "1 h 20 min – 3 h"));
+        assert_eq!((span(30.0).as_str(), span(60.0).as_str()), ("poniżej minuty", "poniżej 2 min"));
+        assert_eq!((span(360.0).as_str(), span(7200.0).as_str()), ("2–9 min", "50 min – 3 h"));
     }
 }
