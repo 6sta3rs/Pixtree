@@ -130,6 +130,11 @@ fn stop_and_pause_with_eight_workers() {
         while !e.pause.load(Relaxed) {
             std::thread::sleep(Duration::from_millis(2))
         }
+        // każdy wątek kończy najpierw swój plik, a na zajętym komputerze to trwa
+        let t0 = std::time::Instant::now();
+        while run::open_now() > 0 && t0.elapsed().as_secs() < 5 {
+            std::thread::sleep(Duration::from_millis(10))
+        }
         std::thread::sleep(Duration::from_millis(250));
         let was = e.now();
         // miejsca wstrzymanego planu są wolne dla kogoś innego
