@@ -144,6 +144,22 @@ fn junction(link: &str, to: &str) {
         .unwrap()
         .success())
 }
+/// Usuwa z Kosza to, co zostawił tam ten test: tylko elementy z jego własnego folderu.
+fn sweep(t: &T) {
+    let root = parent(&t.0).and_then(crate::plan::vol_of).unwrap().root;
+    for d in fs::read_dir(format!("{root}$Recycle.Bin")).unwrap().flatten() {
+        for e in fs::read_dir(d.path()).into_iter().flatten().flatten() {
+            let n = e.file_name().to_string_lossy().into_owned();
+            let Some(tail) = n.strip_prefix("$I") else { continue };
+            let from = fs::read(e.path()).ok().and_then(|b| crate::undo::info(&b));
+            if from.is_some_and(|f| [&t.0, &t.1].iter().any(|r| px_core::inside(&f.0, r))) {
+                let data = d.path().join(format!("$R{tail}"));
+                let _ = if data.is_dir() { fs::remove_dir_all(&data) } else { fs::remove_file(&data) };
+                let _ = fs::remove_file(e.path());
+            }
+        }
+    }
+}
 fn no_junk(d: &str) {
     for e in fs::read_dir(vp(d)).unwrap() {
         let n = e.unwrap().file_name().into_string().unwrap();

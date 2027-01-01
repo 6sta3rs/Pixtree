@@ -111,7 +111,7 @@ impl Work<'_> {
             Kind::NewDir => {
                 guard(&src)?;
                 fs::create_dir_all(vp(&src)).map_err(|e| bad(e, &vp(&src)))?;
-                let made = self.made(i, &src);
+                let made = self.made(i, &src, "");
                 self.lock().books[if made == Undo::Nothing { 0 } else { 2 }].add(&src, "+", 0, made, 0);
                 done(trf!("Utworzono folder {src}", "Created folder {src}"))
             }
@@ -161,7 +161,7 @@ impl Work<'_> {
                 let m = transfer(&src, dst, self.o.hash, keep, q, &mut |m| {
                     let mut r = self.lock();
                     if keep {
-                        let made = self.made(i, dst);
+                        let made = self.made(i, dst, &from);
                         return r.books[if made == Undo::Nothing { 0 } else { 2 }].add(&src, dst, m.bytes, made, 0);
                     }
                     let (step, freed) = (Step::Back(own(dst), from.clone()), if m.cross { m.bytes } else { 0 });
@@ -182,9 +182,9 @@ impl Work<'_> {
         }
     }
     /// Droga powrotna kopii albo nowego folderu: potrzebna tylko, gdy zajęły miejsce czegoś, co poszło do Kosza.
-    fn made(&self, i: usize, at: &str) -> Undo {
+    fn made(&self, i: usize, at: &str, from: &str) -> Undo {
         if self.g.swaps.iter().any(|s| s.1 == i) {
-            Undo::Steps(vec![Step::Made(own(at), now().as_secs())])
+            Undo::Steps(vec![Step::Made(own(at), now().as_secs(), from.into())])
         } else {
             Undo::Nothing
         }

@@ -1,4 +1,4 @@
-use super::*;
+use super::{rest::run_rest, *};
 
 /// Usterki w trakcie: blokady plików, błąd programu, stop, pauza.
 fn trouble(r: &mut Rng, e: &Arc<Exec>, c: &Case) -> Vec<fs::File> {
@@ -57,6 +57,11 @@ fn trouble(r: &mut Rng, e: &Arc<Exec>, c: &Case) -> Vec<fs::File> {
     });
     held
 }
+/// Leży w Koszu samo albo w którymś folderze nad sobą.
+fn binned(p: &str, t: &T) -> bool {
+    let over = ups(p).take_while(|u| u.len() > t.0.len().min(t.1.len()));
+    std::iter::once(p).chain(over).any(|x| in_bin(x, 0, u64::MAX).is_some())
+}
 #[test]
 fn random_plans_never_lose_a_file() {
     std::panic::set_hook(Box::new(|i| {
@@ -66,7 +71,8 @@ fn random_plans_never_lose_a_file() {
     }));
     let (n, seed) = (var("PIXTREE_FUZZ", 150), var("PIXTREE_FUZZ_SEED", 1));
     let bin = if far().is_some() { 0 } else { var("PIXTREE_FUZZ_BIN", 10) };
-    let (mut ran, mut bad, mut sum, mut undone, mut kinds) = (0, 0, [0usize; 4], 0, BTreeMap::<String, usize>::new());
+    let (mut ran, mut bad, mut sum, mut undone, mut more) = (0, 0, [0usize; 4], 0, 0);
+    let mut kinds = BTreeMap::<String, usize>::new();
     for k in 0..n {
         let id = seed + k;
         let mut r = Rng((id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
@@ -120,6 +126,7 @@ fn random_plans_never_lose_a_file() {
         if let Some(u) = rep.id {
             let res = undo(u);
             let now = walk(&[&t.0, &t.1]);
+            let mut rest = plan(c.ops.clone()).left(&st, &e.went.lock().unwrap());
             if to_bin || !forever {
                 undone += 1;
                 // udane cofnięcie oddaje wszystko na miejsce. Po błędzie (ktoś zajął miejsce) albo po błędzie programu
@@ -127,14 +134,14 @@ fn random_plans_never_lose_a_file() {
                 let low: BTreeMap<String, &String> = now.iter().map(|(p, x)| (px_core::norm(p), x)).collect();
                 for (p, x) in &c.before {
                     let ok = low.get(&px_core::norm(p)) == Some(&x)
-                        || (res.is_err() || half)
-                            && (now.values().any(|y| y == x)
-                                || to_bin && crate::undo::in_bin(p, 0, u64::MAX).is_some());
+                        || (res.is_err() || half) && (now.values().any(|y| y == x) || to_bin && binned(p, &t));
                     if !ok {
                         why.push(format!("po cofnięciu brak {p} ({res:?})"))
                     }
                 }
             }
+            more += !rest.ops.is_empty() as usize;
+            why.extend(run_rest(&mut rest, u, now, &t, to_bin).1.into_iter().map(|x| format!("„Wykonaj resztę”: {x}")))
         }
         for s in &st {
             let x = match s {
@@ -162,8 +169,11 @@ fn random_plans_never_lose_a_file() {
                 )
             }
         }
+        if to_bin {
+            sweep(&t)
+        }
         drop(t)
     }
-    eprintln!("planów {ran} z {n}, złych {bad}, operacje [udane, nieudane, pominięte, bez wyniku] {sum:?}, cofnięte {undone}, powody {kinds:?}");
+    eprintln!("planów {ran} z {n}, złych {bad}, operacje [udane, nieudane, pominięte, bez wyniku] {sum:?}, cofnięte {undone}, z resztą {more}, powody {kinds:?}");
     assert_eq!(bad, 0)
 }

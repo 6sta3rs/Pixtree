@@ -20,11 +20,11 @@ use std::sync::{
 pub use explorer::{in_explorer, mend_explorer, set_in_explorer};
 pub use hist::history;
 pub use path::{key, protected, real, set_protected};
-pub use plan::{exists, follow, Index, Ties};
+pub use plan::{exists, follow, spare, Index, Ties};
 #[doc(hidden)]
 pub use run::LANES;
 pub use run::{delete_forever, execute, measure, pack, recycle, unpack, Packed, Unpacked, EXT};
-pub use undo::{undo, undo_paths};
+pub use undo::{undo, undo_brings, undo_paths};
 pub use verbs::{open, open_recycle_bin, open_terminal, properties, show_in_explorer};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -255,6 +255,9 @@ pub struct Entry {
     pub text: String,
     pub freed: u64,
     pub undo: Undo,
+    /// co cofnięcie już oddało na stare miejsce
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub back: Vec<String>,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Undo {
@@ -274,6 +277,6 @@ pub enum Step {
     Back(String, String),
     /// (oryginalna ścieżka, początek i koniec usuwania w sekundach od 1970)
     Bin(String, u64, u64),
-    /// kopia albo nowy folder w miejscu tego, co poszło do Kosza: (ścieżka, kiedy powstała)
-    Made(String, u64),
+    /// kopia albo nowy folder w miejscu tego, co poszło do Kosza: (ścieżka, kiedy powstała, skąd kopia albo "")
+    Made(String, u64, String),
 }

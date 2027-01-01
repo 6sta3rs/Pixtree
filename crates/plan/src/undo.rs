@@ -37,7 +37,7 @@ pub fn in_bin(path: &str, from: u64, to: u64) -> Option<(PathBuf, PathBuf)> {
     best.map(|(_, a, b)| (a, b))
 }
 /// Opis z Kosza: wersja, rozmiar, czas usunięcia, (długość,) oryginalna ścieżka.
-fn info(b: &[u8]) -> Option<(String, u64)> {
+pub(crate) fn info(b: &[u8]) -> Option<(String, u64)> {
     let q = |i: usize| Some(u64::from_le_bytes(b.get(i..i + 8)?.try_into().ok()?));
     let name = b.get(if q(0)? >= 2 { 28 } else { 24 }..)?;
     let u: Vec<u16> = name.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|c| *c != 0).collect();
@@ -61,8 +61,13 @@ impl Step {
     fn paths(&self) -> Vec<&str> {
         match self {
             Step::Back(at, from) => vec![at, from],
-            Step::Bin(p, ..) | Step::Made(p, _) => vec![p],
+            Step::Bin(p, ..) | Step::Made(p, ..) => vec![p],
         }
+    }
+    /// Co po cofnięciu tego kroku ma leżeć na swoim miejscu i nie wolno tego usunąć. Cofnięta kopia znika, więc jej oryginał też.
+    fn brings(&self) -> Option<&String> {
+        let (Step::Back(_, p) | Step::Bin(p, ..) | Step::Made(_, _, p)) = self;
+        Some(p).filter(|p| !p.is_empty())
     }
     /// Czy cofnięcie jednego może zależeć od drugiego: któraś ścieżka leży w ścieżce drugiego.
     fn meets(&self, o: &Step) -> bool {
@@ -78,7 +83,7 @@ impl Step {
         };
         match self {
             Step::Bin(p, from, to) => restore(p, *from, *to).map(|_| None),
-            Step::Made(p, when) => {
+            Step::Made(p, when, _) => {
                 if !exists(p) {
                     return Ok(None);
                 }
@@ -161,6 +166,12 @@ pub fn undo_paths(id: u64) -> Vec<String> {
     let e = history().into_iter().find(|e| e.id == id);
     e.iter().flat_map(steps).flat_map(|s| s.paths().into_iter().map(String::from).collect::<Vec<_>>()).collect()
 }
+/// Co cofnięcie wpisu oddaje: już oddane i to, co dopiero ma wrócić.
+pub fn undo_brings(id: u64) -> Vec<String> {
+    let Some(e) = history().into_iter().find(|e| e.id == id) else { return vec![] };
+    let more: Vec<String> = steps(&e).iter().filter_map(Step::brings).cloned().collect();
+    e.back.into_iter().chain(more).collect()
+}
 /// Od ostatniego kroku. Po błędzie czekają tylko kroki, które mogą zależeć od nieudanego.
 fn run(mut e: Entry, mut steps: Vec<Step>) -> Result<String, String> {
     let mut notes = vec![];
@@ -173,7 +184,7 @@ fn run(mut e: Entry, mut steps: Vec<Step>) -> Result<String, String> {
         match steps[i].undo() {
             Ok(note) => {
                 notes.extend(note);
-                steps.remove(i);
+                e.back.extend(steps.remove(i).brings().cloned())
             }
             Err(m) => {
                 errs.push(m);

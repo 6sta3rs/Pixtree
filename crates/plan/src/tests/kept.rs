@@ -88,6 +88,11 @@ fn item_replaced_with_a_copy_can_come_back() {
         ("stare".into(), "nowe".into(), "s".into())
     );
     assert!(m.contains("stare"), "mówi, co jest teraz w Koszu: {m}");
+    // kopia jest już w Koszu, więc oryginału też nie wolno usunąć; to samo po drugim zapytaniu, gdy wpis jest cofnięty
+    let mut p = plan(["nowe", "stare", "snapshots\\1", "inne"].map(|f| op(Delete, &t.c(f), "")).to_vec());
+    spare(&mut [&mut p], &undo_brings(r.id.unwrap()));
+    assert_eq!(p.ops, [op(Delete, &t.c("inne"), "")]);
+    sweep(&t);
 }
 /// Zepsuta operacja, która miała zająć miejsce starego, też wstrzymuje jego usunięcie.
 #[test]

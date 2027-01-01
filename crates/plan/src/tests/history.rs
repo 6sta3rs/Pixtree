@@ -99,7 +99,8 @@ fn old_entries_still_undo() {
     let b = recycle(&[t.c("kosz")], "Ty").ok().unwrap();
     let when = history().iter().find(|e| e.id == b).unwrap().when;
     let old = |id, undo| {
-        crate::hist::write(&Entry { id, when, who: "Ty".into(), text: String::new(), freed: 0, undo }).unwrap();
+        crate::hist::write(&Entry { id, when, who: "Ty".into(), text: String::new(), freed: 0, undo, back: vec![] })
+            .unwrap();
         crate::undo(id).unwrap()
     };
     old(7, Undo::MoveBack(vec![(t.c("nowe"), t.c("stare"))]));

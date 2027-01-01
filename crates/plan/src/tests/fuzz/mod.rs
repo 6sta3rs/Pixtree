@@ -4,6 +4,7 @@
 //! 0 wcale; nigdy przy PIXTREE_TEST_FAR, bo Kosz drugiego dysku może być czyjś), PIXTREE_FUZZ_KILL (ile awarii w osobnym procesie).
 mod killed;
 mod plans;
+mod rest;
 
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
