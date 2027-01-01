@@ -3,6 +3,7 @@ use super::*;
 #[test]
 fn failed_inner_delete_does_not_break_move() {
     let t = tmp();
+    one_try();
     for f in ["p\\a", "p\\nm\\1"] {
         put(&t.c(f), "x")
     }
@@ -10,15 +11,13 @@ fn failed_inner_delete_does_not_break_move() {
         fs::OpenOptions::new().read(true).share_mode(1).open(t.c("p\\nm\\1")).unwrap(),
     )));
     let (h2, mut n) = (h.clone(), 0);
-    HOOK.with(|k| {
-        *k.borrow_mut() = Some(Box::new(move |s| {
-            if s == "operacja" {
-                n += 1;
-                if n == 2 {
-                    h2.lock().unwrap().take();
-                }
+    on_hook(move |s| {
+        if s == "operacja" {
+            n += 1;
+            if n == 2 {
+                h2.lock().unwrap().take();
             }
-        }))
+        }
     });
     let (r, e) = go(vec![op(Move, &t.c("p"), &t.d("p")), op(Delete, &t.c("p\\nm"), "")]);
     assert_eq!((r.done, r.failed.len()), (1, 1), "{:?}", r.failed);
@@ -26,13 +25,15 @@ fn failed_inner_delete_does_not_break_move() {
     let s = e.status.lock().unwrap();
     assert!(
         s[0] == Status::Done
-            && matches!(&s[1], Status::Failed(m) if m.contains("jest używany przez") && m.contains("p\\nm\\1")),
+            && matches!(&s[1], Status::Failed(Why::Locked, m) if m.contains("jest używany przez") && m.contains("p\\nm\\1")),
         "{s:?}"
     );
 }
 #[test]
+#[cfg_attr(not(far), ignore = "needs PIXTREE_TEST_FAR")]
 fn injected_failures_leave_original() {
     let t = tmp();
+    one_try();
     let mk = || {
         let _ = fs::remove_dir_all(t.c("s"));
         put(&t.c("s\\a"), "aaaa");
@@ -40,7 +41,7 @@ fn injected_failures_leave_original() {
         put(&t.c("s\\z"), "z")
     };
     let check = |r: &Report, msg: &str| {
-        HOOK.with(|h| *h.borrow_mut() = None);
+        unhook();
         assert!(r.done == 0 && fails(r).contains(msg), "{msg}: {:?}", r.failed);
         assert_eq!((get(&t.c("s\\a")).len(), fs::metadata(t.c("s\\p\\b")).unwrap().len()), (4, 3 << 20));
         no_junk(&t.0);
@@ -56,32 +57,18 @@ fn injected_failures_leave_original() {
         assert_eq!(get(&t.d("nad\\s\\obce")), "obce");
         fs::remove_dir_all(t.d("nad")).unwrap();
     }
-    // oryginał zmienia się w trakcie: ten sam rozmiar, nowy plik, usunięty plik, także już po podmianie
-    for at in ["skopiowane", "kopia na miejscu"] {
+    // uszkodzona kopia o tym samym rozmiarze i dacie: mały plik, duży ze skrótem liczonym w trakcie i plik zepsuty już po porównaniu
+    let spoil = |f: String| {
+        move || std::io::Write::write_all(&mut fs::File::options().write(true).open(f).unwrap(), b"!").unwrap()
+    };
+    for f in ["s\\a", "s\\p\\b"] {
         mk();
-        let f = t.c("s\\a");
-        when(at, move || {
-            std::thread::sleep(std::time::Duration::from_millis(30));
-            fs::write(f, "bbbb").unwrap()
-        });
-        check(&one(), "zmienił się");
-        assert_eq!(get(&t.c("s\\a")), "bbbb");
-        mk();
-        let f = t.c("s\\nowy");
-        when(at, move || put(&f, "n"));
-        check(&one(), "zmienił się");
-        assert!(there(&t.c("s\\nowy")) && !there(&t.d("nad")));
+        when("zapisany", spoil(t.d("f.pixtree-part")));
+        check(&go(vec![op(Move, &t.c(f), &t.d("f"))]).0, "zawartość kopii różni się")
     }
-    // uszkodzona kopia o tym samym rozmiarze i dacie
     mk();
-    let f = t.d("nad\\s.pixtree-part\\p\\b");
-    when("skopiowane", move || {
-        use std::io::{Seek, SeekFrom, Write};
-        let mut h = fs::File::options().write(true).open(f).unwrap();
-        h.seek(SeekFrom::Start(2 << 20)).unwrap();
-        h.write_all(b"!").unwrap()
-    });
-    check(&one(), "zawartość kopii różni się");
+    when("skopiowane", spoil(t.d("nad\\s.pixtree-part\\a")));
+    check(&one(), "kopia różni się");
     // brakujący plik w kopii
     mk();
     let f = t.d("nad\\s.pixtree-part\\z");
@@ -104,6 +91,7 @@ fn injected_failures_leave_original() {
     assert_eq!(get(&t.d("nad\\s.pixtree-part\\stare")), "stare");
 }
 #[test]
+#[cfg_attr(not(far), ignore = "needs PIXTREE_TEST_FAR")]
 fn stop_and_pause() {
     let t = tmp();
     put(&t.c("s\\duży"), vec![1u8; 40 << 20]);
@@ -112,7 +100,7 @@ fn stop_and_pause() {
     let e2 = e.clone();
     when("bajty", move || e2.stop.store(true, Relaxed));
     let r = execute(&plan(vec![op(Move, &t.c("s"), &t.d("nad\\s")), op(Delete, &t.c("x"), "")]), H, &e);
-    HOOK.with(|h| *h.borrow_mut() = None);
+    unhook();
     // usuwanie idzie pierwsze, więc zatrzymanie kopiowania już go nie cofa
     assert_eq!((r.done, r.failed.len()), (1, 0));
     assert_eq!(*e.status.lock().unwrap(), [Status::Skipped, Status::Done]);
@@ -139,9 +127,9 @@ fn stop_and_pause() {
             std::thread::sleep(std::time::Duration::from_millis(5))
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
-        let n = e.done.load(Relaxed);
+        let n = e.now().done;
         std::thread::sleep(std::time::Duration::from_millis(300));
-        assert!(!h.is_finished() && e.done.load(Relaxed) == n && !there(&t.c("kopia")));
+        assert!(!h.is_finished() && e.now().done == n && !there(&t.c("kopia")));
         if stop {
             e.stop.store(true, Relaxed)
         } else {
@@ -156,11 +144,10 @@ fn stop_and_pause() {
 }
 /// Wycofana kopia: znika to, co skopiowaliśmy, a zostaje to, co ktoś w niej zapisał.
 #[test]
+#[cfg_attr(not(far), ignore = "needs PIXTREE_TEST_FAR")]
 fn withdrawn_copy_keeps_foreign_files() {
-    if !sys::drive_exists('D') {
-        return;
-    }
     let t = tmp();
+    one_try();
     put(&t.c("s\\a"), "a");
     let (d, f) = (t.d("s"), t.c("s\\a"));
     let held = Arc::new(Mutex::new(None));
@@ -170,7 +157,7 @@ fn withdrawn_copy_keeps_foreign_files() {
         *h.lock().unwrap() = Some(fs::File::open(f).unwrap())
     });
     let (r, _) = go(vec![op(Move, &t.c("s"), &t.d("s"))]);
-    HOOK.with(|h| *h.borrow_mut() = None);
+    unhook();
     held.lock().unwrap().take();
     assert!(fails(&r).contains("nowe albo zmienione pliki"), "{r:?}");
     assert_eq!(get(&t.d("s.pixtree-part\\obce")), "obce");

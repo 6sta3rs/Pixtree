@@ -8,8 +8,17 @@ use px_plan::{Kind, Level};
 
 pub(crate) fn structure(a: &mut App, ui: &Ui, r: Rect) {
     let p = ui.painter().with_clip_rect(r);
-    title(&p, r, Some(Ic::Model), tr!("Struktura: TERAZ → SZKIC", "Structure: NOW → DRAFT"), "");
-    t(&p, r.left() + 236.0, r.top() + 17.0, tr!("pliki na dysku bez zmian", "files on disk unchanged"), AD, 12.0);
+    // obok czatu w małym oknie zostaje sam szkic: strona TERAZ jest tylko do oglądania
+    let one = r.width() < 700.0;
+    if one {
+        title(&p, r, None, "", ""); // samych przycisków starcza na całą szerokość
+        if a.focus == ST_L {
+            a.focus = ST_R
+        }
+    } else {
+        title(&p, r, Some(Ic::Model), tr!("Struktura: TERAZ → SZKIC", "Structure: NOW → DRAFT"), "");
+        t(&p, r.left() + 236.0, r.top() + 17.0, tr!("pliki na dysku bez zmian", "files on disk unchanged"), AD, 12.0);
+    }
     let cy = r.top() + 17.0;
     let (er, wa) = a.count_issues();
     let mut x = r.right() - 12.0;
@@ -21,12 +30,12 @@ pub(crate) fn structure(a: &mut App, ui: &Ui, r: Rect) {
         c
     };
     let has = if a.plan.ops.is_empty() { St::Off } else { St::Primary };
-    if b(tr!("Przejrzyj plan", "Review plan"), Ic::Move, has, &mut x) {
-        a.cmds.push(Cmd::Page(Page::Review))
+    if b(tr!("Sprawdź plan", "Check plan"), Ic::Check, has, &mut x) {
+        a.cmds.push(Cmd::PlanCheck)
     }
     let s = format!(
         "{er} {}, {wa} {}",
-        trn!(er, "błąd", "błędy", "błędów"; "error", "errors"),
+        trn!(er, "problem", "problemy", "problemów"; "problem", "problems"),
         trn!(wa, "uwaga", "uwagi", "uwag"; "warning", "warnings")
     );
     x = tr(
@@ -50,7 +59,7 @@ pub(crate) fn structure(a: &mut App, ui: &Ui, r: Rect) {
         a.cmds.push(Cmd::Undo)
     }
     let body = cut(r, 34.0);
-    let m = (body.left() + body.width() * 0.4).round();
+    let m = if one { body.left() - 14.0 } else { (body.left() + body.width() * 0.4).round() };
     let src = a.shown().first().copied().unwrap_or(0);
     // lista dysków może być jeszcze pusta
     if a.trees.get(src as usize).is_none_or(|t| t.is_none()) {
@@ -72,11 +81,12 @@ pub(crate) fn structure(a: &mut App, ui: &Ui, r: Rect) {
         }
     }
     let roots: Vec<Key> = ds.iter().map(|&d| (d, RKey::Real(ROOT))).collect();
-    tree::tree(a, ui, Rect::from_min_max(body.min, pos2(m - 14.0, body.bottom())), ST_L, &roots[..1], false);
-    let g = Rect::from_min_max(pos2(m - 14.0, body.top()), pos2(m + 14.0, body.bottom()));
-    fill(&p, g, THEAD);
+    if !one {
+        tree::tree(a, ui, Rect::from_min_max(body.min, pos2(m - 14.0, body.bottom())), ST_L, &roots[..1], false);
+        fill(&p, Rect::from_min_max(pos2(m - 14.0, body.top()), pos2(m + 14.0, body.bottom())), THEAD);
+    }
     tree::tree(a, ui, Rect::from_min_max(pos2(m + 14.0, body.top()), body.max), ST_R, &roots, true);
-    if let Some(v) = a.views.get(&ST_L) {
+    if let Some(v) = a.views.get(&ST_L).filter(|_| !one) {
         for (k, y) in &v.pos {
             if let Some(&i) = a.cx().real(*k).and_then(|r| a.ov.mark.get(&r)) {
                 let (c, i2) = match a.plan.ops[i].kind {

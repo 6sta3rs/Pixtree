@@ -21,6 +21,27 @@ pub fn two() -> (Vec<String>, Trees) {
 pub fn op(kind: Kind, src: &str, dst: &str) -> Op {
     Op { kind, src: src.into(), dst: dst.into(), task: String::new() }
 }
+/// Folder danych testów jest wspólny dla całego procesu, więc testy, które go czytają, idą po kolei.
+pub fn home() -> (std::sync::MutexGuard<'static, ()>, std::path::PathBuf) {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let g = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let home = std::env::temp_dir().join("pixtree-test-app");
+    std::env::set_var("PIXTREE_HOME", &home);
+    std::fs::create_dir_all(&home).unwrap();
+    (g, home)
+}
+/// Program bez okna: pusty folder danych i dwa wczytane drzewa z `two`.
+pub fn app() -> (std::sync::MutexGuard<'static, ()>, crate::state::App) {
+    let (g, home) = home();
+    for f in ["plany.json", "plan.filemap", "okno.json", "uwagi.json"] {
+        let _ = std::fs::remove_file(home.join(f));
+    }
+    std::fs::write(home.join("okno.json"), r#"{"update_check":false}"#).unwrap();
+    let cc = eframe::CreationContext::_new_kittest(Default::default());
+    let mut a = crate::state::App::new(&cc, vec![], None);
+    a.trees = two().1;
+    (g, a)
+}
 #[test]
 fn overlay_moves_sizes_between_disks() {
     let (roots, trees) = two();

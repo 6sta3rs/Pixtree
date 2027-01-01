@@ -1,6 +1,7 @@
 use super::*;
 
 #[test]
+#[cfg_attr(not(far), ignore = "needs PIXTREE_TEST_FAR")]
 fn cross_move_keeps_everything() {
     let t = tmp();
     let (s, d) = (t.c("źródło 日本 🙂"), t.d("nowy\\cel 日本 🙂"));
@@ -47,9 +48,7 @@ fn cross_move_keeps_everything() {
     }
     assert_eq!(e.done.load(Relaxed), e.total.load(Relaxed));
     assert_eq!(e.files.load(Relaxed), 4);
-    if t.1.starts_with("D:") {
-        assert_eq!(r.freed, e.total.load(Relaxed))
-    }
+    assert_eq!(r.freed, e.total.load(Relaxed));
     assert!(there(&t.c("poza\\straznik")));
     no_junk(&t.0);
     no_junk(&t.d("nowy"));
@@ -150,7 +149,7 @@ fn deletes_go_first() {
         op(Delete, "C:\\k", ""),
         op(Delete, "C:\\a\\x", ""),
     ];
-    assert_eq!(crate::plan::graph(&ops).order, [4, 5, 3, 2, 0, 1]);
+    assert_eq!(crate::plan::graph(&ops).class, [2, 2, 0, 1, 0, 0]);
 }
 /// Kosz i przeniesienia na przemian: jeden wpis, cofany od ostatniego kroku.
 #[test]
@@ -224,17 +223,14 @@ fn rescue_before_delete_in_any_order() {
 }
 /// Strumienie folderu jadą z nim; gdy dysk docelowy ich nie zna, oryginał zostaje.
 #[test]
+#[cfg_attr(not(far), ignore = "needs PIXTREE_TEST_FAR")]
 fn alternate_streams() {
     let t = tmp();
     put(&t.c("f\\1"), "x");
     put(&t.c("p"), "x");
     fs::write(t.c("f:dane"), "folder").unwrap();
     fs::write(t.c("p:dane"), "plik").unwrap();
-    assert_eq!(sys::streams(&vp(&t.c("f"))).unwrap(), [(":dane:$DATA".into(), 6)]);
-    if !t.1.starts_with("D:") {
-        return;
-    }
-    run::FAT.set(true);
+    run::FAT.store(true, Relaxed);
     for p in ["f", "p"] {
         let (r, _) = go(vec![op(Move, &t.c(p), &t.d(p))]);
         assert!(
@@ -242,7 +238,7 @@ fn alternate_streams() {
             "{r:?}"
         );
     }
-    run::FAT.set(false);
+    run::FAT.store(false, Relaxed);
     let (r, _) = go(vec![op(Move, &t.c("f"), &t.d("f")), op(Move, &t.c("p"), &t.d("p"))]);
     assert_eq!(
         (r.done, get(&t.d("f:dane")), get(&t.d("p:dane"))),
@@ -252,11 +248,18 @@ fn alternate_streams() {
     );
 }
 #[test]
+fn streams_of_a_folder_are_seen() {
+    let t = tmp();
+    fs::create_dir(t.c("f")).unwrap();
+    fs::write(t.c("f:dane"), "folder").unwrap();
+    assert_eq!(sys::streams(&vp(&t.c("f"))).unwrap(), [(":dane:$DATA".into(), 6, blake3::hash(b"folder"))]);
+}
+#[test]
 fn flush_keeps_attributes() {
     let t = tmp();
     put(&t.c("ro"), "x");
     let p = vp(&t.c("ro"));
     sys::set_attrs(&p, 1 | 2).unwrap();
-    sys::flush(&p).unwrap();
+    sys::flush(&p, true).unwrap();
     assert_eq!(fs::metadata(&p).unwrap().file_attributes() & 3, 3);
 }

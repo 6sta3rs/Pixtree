@@ -4,7 +4,8 @@ use px_core::inside;
 
 impl App {
     pub(crate) fn delete_now(&mut self, forever: bool) {
-        if !self.chosen() || self.targets().is_empty() || !self.deleting && self.working() {
+        // w kolejce czeka się tylko na inne usuwanie: cofanie właśnie oddaje pliki, których pytanie jeszcze nie policzyło
+        if !self.chosen() || self.targets().is_empty() || self.del_now.is_none() && self.working() {
             return;
         }
         // wiersz z planu nie jest plikiem: usunięcie go stąd znaczy wycofanie z planu, nigdy skasowanie oryginału
@@ -31,7 +32,7 @@ impl App {
         };
         let mut ids = self.reals();
         let mut paths: Vec<String> = ids.iter().map(|&(d, i)| self.cx().tree(d).path(i)).collect();
-        if paths.is_empty() || self.warn_protected(&paths) {
+        if paths.is_empty() || self.warn_protected(&paths) || self.archive_needs(&paths) {
             return;
         }
         // to, co już się usuwa albo czeka w kolejce, nie trafia tam drugi raz
@@ -94,7 +95,7 @@ impl App {
             self.start_delete(j, false)
         }
     }
-    fn start_delete(&mut self, j: DelJob, tell: bool) {
+    pub(super) fn start_delete(&mut self, j: DelJob, tell: bool) {
         let DelJob { ids, paths, forever, epoch, was, keep, label } = j;
         if tell {
             self.note(
@@ -108,7 +109,9 @@ impl App {
             );
         }
         self.deleting = true;
-        self.del_now = Some(DelNow { paths: paths.clone(), label, forever, at: std::time::Instant::now() });
+        // ze skasowanym dowiązaniem nie byłoby już widać, że plan przez nie coś ratował
+        let ties = if self.ties.of(&self.plan.ops) { self.ties.clone() } else { px_plan::Ties::new(&self.plan.ops) };
+        self.del_now = Some(DelNow { paths: paths.clone(), label, forever, at: std::time::Instant::now(), ties });
         self.bg(move || {
             // od szukania duplikatów pliki mogły się zmienić
             let bad = keep

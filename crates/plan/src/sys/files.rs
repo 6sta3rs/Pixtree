@@ -79,20 +79,36 @@ pub fn probe(p: &Path) -> io::Result<()> {
     open_raw(p, 0x1_0000).map(drop)
 }
 
-/// Czeka, aż zawartość pliku naprawdę trafi na dysk. Plik tylko do odczytu na chwilę przestaje nim być.
-pub fn flush(p: &Path) -> io::Result<()> {
+#[link(name = "ntdll")]
+extern "system" {
+    fn NtFlushBuffersFileEx(h: *mut c_void, flags: u32, p: *const c_void, n: u32, io: *mut [usize; 2]) -> i32;
+}
+/// Zapisuje dane i metadane pliku na dysk. Pamięć samego dysku opróżnia tylko `full`, i to od razu dla całego dysku,
+/// więc po wielu plikach wystarczy jedno takie wywołanie. Plik tylko do odczytu na chwilę przestaje nim być.
+pub fn flush(p: &Path, full: bool) -> io::Result<()> {
     let a = fs::symlink_metadata(p)?.file_attributes();
     if a & 1 != 0 {
         set_attrs(p, a & 0x2026)?
     }
-    let r = OpenOptions::new().write(true).open(p).and_then(|f| f.sync_all());
+    let r = OpenOptions::new().write(true).open(p).and_then(|f| {
+        // 2: FLUSH_FLAGS_NO_SYNC; system plików, który go nie zna, dostaje zwykłe opróżnienie
+        if !full && unsafe { NtFlushBuffersFileEx(f.as_raw_handle(), 2, std::ptr::null(), 0, &mut [0; 2]) } == 0 {
+            return Ok(());
+        }
+        f.sync_all()
+    });
     if a & 1 != 0 {
         set_attrs(p, a & 0x2027)?
     }
     r
 }
-/// Dodatkowe strumienie (nazwa z `:` na początku, rozmiar), bez pustych i bez znacznika pobrania z sieci.
-pub fn streams(p: &Path) -> io::Result<Vec<(OsString, u64)>> {
+fn stream(p: &Path, name: &OsString) -> OsString {
+    [p.as_os_str(), name].into_iter().collect()
+}
+/// Dodatkowy strumień: nazwa z `:` na początku, rozmiar i skrót treści.
+pub type Stream = (OsString, u64, blake3::Hash);
+/// Dodatkowe strumienie, bez pustych i bez znacznika pobrania z sieci.
+pub fn streams(p: &Path) -> io::Result<Vec<Stream>> {
     let (mut d, mut v) = (WIN32_FIND_STREAM_DATA::default(), vec![]);
     let f = match unsafe { FindFirstStreamW(pw(&wide(p)), FindStreamInfoStandard, &mut d as *mut _ as _, None) }
         .map_err(io_err)
@@ -104,7 +120,12 @@ pub fn streams(p: &Path) -> io::Result<Vec<(OsString, u64)>> {
         let n = &d.cStreamName[..d.cStreamName.iter().position(|c| *c == 0).unwrap_or(d.cStreamName.len())];
         let n = OsString::from_wide(n);
         if d.StreamSize > 0 && n != "::$DATA" && !n.eq_ignore_ascii_case(":Zone.Identifier:$DATA") {
-            v.push((n, d.StreamSize as u64))
+            let mut h = blake3::Hasher::new();
+            let r = File::open(stream(p, &n)).and_then(|f| h.update_reader(f).map(|_| ()));
+            if let Err(e) = r {
+                break Err(e);
+            }
+            v.push((n, d.StreamSize as u64, h.finalize()))
         }
         if let Err(e) = unsafe { FindNextStreamW(f, &mut d as *mut _ as _) }.map_err(io_err) {
             break if e.raw_os_error() == Some(38) { Ok(v) } else { Err(e) };
@@ -114,14 +135,21 @@ pub fn streams(p: &Path) -> io::Result<Vec<(OsString, u64)>> {
     r
 }
 pub fn copy_stream(a: &Path, b: &Path, name: &OsString) -> io::Result<()> {
-    let at = |p: &Path| {
-        let mut s = p.as_os_str().to_os_string();
-        s.push(name);
-        s
-    };
-    let mut to = File::create(at(b))?;
-    io::copy(&mut File::open(at(a))?, &mut to)?;
+    let mut from = File::open(stream(a, name))?;
+    let mut to = File::create(stream(b, name))?;
+    io::copy(&mut from, &mut to)?;
     to.sync_all()
+}
+pub fn del_stream(p: &Path, name: &OsString) -> io::Result<()> {
+    fs::remove_file(stream(p, name))
+}
+/// Nazwa tak, jak porównuje je Windows: dwie takie same nie zmieszczą się w jednym folderze.
+pub fn fold(n: &str) -> Vec<u16> {
+    #[link(name = "ntdll")]
+    extern "system" {
+        fn RtlUpcaseUnicodeChar(c: u16) -> u16;
+    }
+    n.encode_utf16().map(|c| unsafe { RtlUpcaseUnicodeChar(c) }).collect()
 }
 pub(super) fn h(f: &File) -> HANDLE {
     HANDLE(f.as_raw_handle())

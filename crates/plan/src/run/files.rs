@@ -4,12 +4,13 @@ use super::{
     list::{list, Ent, K},
     why, Fail,
 };
-use crate::{path::*, plan::exists, sys, Exec};
+use crate::{path::*, plan::exists, sys, Exec, Why};
 use px_core::trf;
 use std::fs;
 use std::io;
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::time::Duration;
 
 /// Krótkie ponawianie (antywirus i indeksowanie chwilowo trzymają świeże pliki).
@@ -38,31 +39,40 @@ pub(super) fn held(e: io::Error, src: &Path) -> Fail {
     let files: Vec<PathBuf> = l.iter().filter(|x| x.kind == K::File).map(|x| x.at(src)).collect();
     let w = files.chunks(500).take(40).map(sys::who_locks).find(|w| !w.is_empty()).unwrap_or_default();
     let p = show(src);
-    Fail::Msg(if w.is_empty() {
+    let text = if w.is_empty() {
         trf!(
             "{p} jest używany przez jakiś program (np. terminal lub edytor) albo brakuje uprawnień",
             "{p} is in use by a program (such as a terminal or editor), or access is denied"
         )
     } else {
         trf!("{p} jest używany przez: {}", "{p} is in use by: {}", w.join(", "))
-    })
+    };
+    Fail::Msg(Why::Locked, text)
+}
+/// Początek nazwy, który ma najwyżej `room` znaków Windows.
+pub(super) fn fit(n: &str, room: usize) -> &str {
+    let mut len = 0;
+    let fit = n.chars().take_while(|c| {
+        len += c.len_utf16();
+        len <= room
+    });
+    &n[..fit.map(char::len_utf8).sum()]
 }
 /// Wolna nazwa tymczasowa obok `base`; długa nazwa jest skracana, bo Windows przyjmuje najwyżej 255 znaków.
 pub(super) fn free_name(base: &str, ext: &str) -> PathBuf {
     let n = name(base);
-    let mut len = 0;
-    let fit = n.chars().take_while(|c| {
-        len += c.len_utf16();
-        len <= 230
-    });
-    let base = &base[..base.len() - n.len() + fit.map(char::len_utf8).sum::<usize>()];
-    (1..)
+    let fit = fit(n, 230).len(); // po nim zostaje miejsce na dopisek
+                                 // skrócone nazwy dwóch operacji bywają takie same, więc każda dostaje własny numer
+    static CUT: AtomicU32 = AtomicU32::new(2);
+    let from = if fit < n.len() { CUT.fetch_add(1, Relaxed) } else { 1 };
+    let base = &base[..base.len() - n.len() + fit];
+    (from..)
         .map(|i| format!("{base}.{ext}{}", if i == 1 { String::new() } else { i.to_string() }))
         .find(|p| !exists(p))
         .map(|p| vp(&p))
         .unwrap()
 }
-fn del_one(p: &Path, k: K) -> io::Result<()> {
+pub(super) fn del_one(p: &Path, k: K) -> io::Result<()> {
     let go = || if matches!(k, K::Dir | K::Link(true)) { fs::remove_dir(p) } else { fs::remove_file(p) };
     go().or_else(|e| match e.raw_os_error() {
         Some(5) => {
@@ -135,8 +145,8 @@ fn scrap(part: &Path) -> Option<String> {
 }
 pub(super) fn scrapped(f: Fail, part: &Path) -> Fail {
     match (scrap(part), f) {
-        (Some(n), Fail::Msg(m)) => Fail::Msg(format!("{m}. {n}")),
-        (Some(n), _) => Fail::Msg(trf!("Zatrzymano. {n}", "Stopped. {n}")),
+        (Some(n), Fail::Stopped) => trf!("Zatrzymano. {n}", "Stopped. {n}").into(),
+        (Some(n), f) => f.map(|m| format!("{m}. {n}")),
         (_, f) => f,
     }
 }

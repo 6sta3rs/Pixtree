@@ -13,7 +13,7 @@ fn main() {
     let p = px_scan::Progress::default();
     let t = time("SKAN zwykły", || px_scan::scan(&root, px_scan::Mode::Normal, &p).unwrap());
     println!("    {} węzłów, {} plików, folderów z numerem {}", t.nodes.len(), t.get(ROOT).files, t.dirs.len());
-    let f = std::env::temp_dir().join(format!("pixtree-audit-{}.pxt", std::process::id()));
+    let f = std::env::temp_dir().join(format!("pixtree-audit-{}.scan", std::process::id()));
     time("ZAPIS skanu", || t.save(&f).unwrap());
     println!("    {} MB", std::fs::metadata(&f).unwrap().len() >> 20);
     let l = time("WCZYTANIE skanu", || Tree::load(&f).unwrap());

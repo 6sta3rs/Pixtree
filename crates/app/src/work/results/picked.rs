@@ -46,6 +46,8 @@ impl App {
                     }
                 }
             }
+            Pick::Source | Pick::SourceFile => self.fix_picked(s, false),
+            Pick::Target => self.fix_picked(s, true),
             Pick::Rule(i) => {
                 let n = crate::pages::RULES[i];
                 self.s.rules.retain(|r| r.0 != n);

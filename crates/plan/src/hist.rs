@@ -76,7 +76,15 @@ pub struct Book {
 impl Book {
     pub fn new(who: &str) -> Book {
         Book {
-            e: Entry { id: 0, when: 0, who: who.into(), text: String::new(), freed: 0, undo: Undo::Nothing },
+            e: Entry {
+                id: 0,
+                when: 0,
+                who: who.into(),
+                text: String::new(),
+                freed: 0,
+                undo: Undo::Nothing,
+                back: vec![],
+            },
             verb: Verb::Mixed,
             first: String::new(),
             n: 0,

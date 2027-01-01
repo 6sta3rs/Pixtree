@@ -1,7 +1,7 @@
 //! Polecenia dopisujące do planu i wycofujące z niego.
 use crate::commands::*;
 use px_core::inside;
-use px_plan::{Kind, Op};
+use px_plan::{Kind, Op, Status};
 use std::collections::{HashMap, HashSet};
 
 impl App {
@@ -89,12 +89,6 @@ impl App {
         });
         self.s.plan_open = true;
     }
-    pub(crate) fn plan_drop(&mut self, p: String) {
-        self.edit_plan(|q| {
-            q.remove(&p);
-            Ok(())
-        });
-    }
     pub(crate) fn plan_remove(&mut self) {
         let cx = self.cx();
         let mut v: Vec<String> = vec![];
@@ -126,12 +120,7 @@ impl App {
                 }
             }
         }
-        self.edit_plan(|p| {
-            for x in v {
-                p.remove(&x)
-            }
-            Ok(())
-        });
+        self.drop_ops(v)
     }
     pub(crate) fn plan_clear(&mut self) {
         self.edit_plan(|p| {
@@ -145,14 +134,17 @@ impl App {
         self.run(Cmd::Page(Page::Review))
     }
     pub(crate) fn skip_failed(&mut self) {
-        if let Some(r) = self.exec.as_ref().and_then(|e| e.report.as_ref()) {
-            let f: Vec<String> = r.0.failed.iter().map(|x| x.0.clone()).collect();
-            self.edit_plan(|p| {
-                for x in f {
-                    p.remove(&x)
-                }
-                Ok(())
-            });
+        let Some(e) = &self.exec else { return };
+        let st = e.p.status.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let left = e.plan.left(&st, &e.p.went.lock().unwrap_or_else(|e| e.into_inner()));
+        let rest = st.iter().filter(|s| **s != Status::Done);
+        let bad: Vec<Op> =
+            left.ops.into_iter().zip(rest).filter(|x| matches!(x.1, Status::Failed(..))).map(|x| x.0).collect();
+        if !self.edit_plan(|p| {
+            p.ops.retain(|o| !bad.contains(o));
+            Ok(())
+        }) {
+            return;
         }
         if let Some(e) = &mut self.exec {
             if let Some(r) = &mut e.report {

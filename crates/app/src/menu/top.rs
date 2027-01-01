@@ -86,12 +86,11 @@ pub fn top_items(a: &App, i: usize) -> Vec<Item> {
             ]
         }
         3 => vec![
-            on(plan, act(Ic::Move, tr!("Przejrzyj plan", "Review plan"), "Ctrl+P", Page(crate::state::Page::Review))),
+            on(plan, act(Ic::Check, tr!("Sprawdź plan", "Check plan"), "Ctrl+P", PlanCheck)),
             on(
                 plan,
                 act(Ic::Model, tr!("Rozdziel na dyski…", "Split across drives…"), "", Page(crate::state::Page::Table)),
             ),
-            on(plan, act(Ic::Check, tr!("Sprawdź plan", "Check plan"), "", PlanCheck)),
             on(
                 plan,
                 act(

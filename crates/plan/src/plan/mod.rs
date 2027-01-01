@@ -3,12 +3,16 @@ mod after;
 mod check;
 mod edit;
 mod graph;
+mod order;
+mod places;
 mod text;
+mod ties;
 
 pub use after::follow;
 pub use check::{standing, vol_of};
 pub use edit::Index;
-pub use graph::{exists, graph};
+pub use graph::{exists, gone, graph, Graph};
+pub use ties::{spare, Ties};
 
 use crate::{Kind, Op};
 

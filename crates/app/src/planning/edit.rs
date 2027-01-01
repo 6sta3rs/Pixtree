@@ -12,22 +12,47 @@ impl App {
         }
     }
     pub fn edit_plan(&mut self, f: impl FnOnce(&mut Plan) -> Result<(), String>) -> bool {
+        let gone = self.edit(true, f);
+        gone.iter().for_each(|v| self.tell_gone(v));
+        gone.is_some()
+    }
+    /// Zmiana planu; None, gdy się nie udała. Wynik: usunięcia, które odeszły razem ze zmianą, na którą czekały.
+    /// `settle: false` tylko tam, gdzie użytkownik wprost zdecydował, że usunięcie ma zostać.
+    pub(crate) fn edit(&mut self, settle: bool, f: impl FnOnce(&mut Plan) -> Result<(), String>) -> Option<Vec<Op>> {
         if self.exec.as_ref().is_some_and(|e| e.report.is_none()) {
             self.working();
-            return false;
+            return None;
         }
         let old = self.plan.clone();
         // plan ze złą ścieżką (np. nazwą „aux”) zapisałby się, ale już by się nie wczytał
         if let Err(e) = f(&mut self.plan).and_then(|_| self.plan.check_paths()) {
             self.plan = old;
             self.note(tr!("Tego nie da się dodać do planu", "This cannot be added to the plan"), &e, true);
-            return false;
+            return None;
         }
+        // zależności z ostatniego sprawdzenia: liczenie od nowa przy tysiącach zmian zatrzymałoby okno
+        let gone = match settle {
+            true if self.ties.of(&old.ops) => self.plan.settle_by(&self.ties),
+            true => self.plan.settle(&old),
+            false => vec![],
+        };
         if old != self.plan {
             self.undo.push(Und::Plan(old));
             self.save_plan();
         }
-        true
+        Some(gone)
+    }
+    pub(crate) fn tell_gone(&mut self, v: &[Op]) {
+        if !v.is_empty() {
+            self.note(
+                &gone_text(v),
+                tr!(
+                    "Czekało na zmianę, której nie ma już w planie. Ctrl+Z przywraca.",
+                    "The change it waited for is gone. Ctrl+Z restores it."
+                ),
+                false,
+            )
+        }
     }
     pub(crate) fn plan_to(&mut self, kind: Kind, keys: &[Key], dir: &str) {
         // miejsce z planu zmienia cel operacji, prawdziwy plik dostaje nową
@@ -55,7 +80,7 @@ impl App {
             return;
         }
         let n = list.len() as u64;
-        let ok = self.edit_plan(|p| {
+        let gone = self.edit(true, |p| {
             for (a, b, virt) in list {
                 if inside(&dir, &a) {
                     return Err(
@@ -72,7 +97,10 @@ impl App {
             }
             Ok(())
         });
-        if ok && n > 0 {
+        let ok = gone.is_some();
+        // zmianę widać już w panelu planu albo w szkicu Struktury, a dymek tylko by je zasłaniał
+        let seen = self.page == Page::Tree && !self.map_full || self.page == Page::Struct;
+        if ok && n > 0 && !seen {
             self.note(
                 &trf!(
                     "W planie: {n} {} do {}",
@@ -87,7 +115,19 @@ impl App {
                 false,
             )
         }
+        self.tell_gone(&gone.unwrap_or_default());
         self.s.plan_open |= n > 0 && ok;
+    }
+}
+/// „Wycofane też usunięcie: nazwa”.
+pub fn gone_text(v: &[Op]) -> String {
+    match v {
+        [o] => trf!(
+            "Wycofane też usunięcie: {}",
+            "Also removed the delete: {}",
+            o.src.rsplit('\\').next().unwrap_or(&o.src)
+        ),
+        _ => trf!("Wycofane też usunięcia: {}", "Also removed deletes: {}", v.len()),
     }
 }
 /// Zmienia cel wszystkich operacji prowadzących do `old` (albo w głąb) na `new`.

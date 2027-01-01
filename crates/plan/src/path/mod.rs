@@ -63,7 +63,7 @@ pub fn clean(p: &str) -> Result<String, String> {
     }
     Ok(o)
 }
-fn check_name(c: &str) -> Result<(), &'static str> {
+pub(crate) fn check_name(c: &str) -> Result<(), &'static str> {
     if c == ".." {
         return Err(tr!("„..” jest niedozwolone", "“..” is not allowed"));
     }
@@ -115,13 +115,17 @@ pub fn real(p: &str) -> String {
         }
     }
 }
-/// Klucz do porównań: jak `real`, ale samo dowiązanie zostaje sobą (działamy na nim, nie na jego celu).
-pub fn key(p: &str) -> String {
+/// Jak `real`, ale samo dowiązanie zostaje sobą (działamy na nim, nie na jego celu).
+pub fn own(p: &str) -> String {
     let link = std::fs::symlink_metadata(vp(p)).is_ok_and(|m| m.is_symlink());
-    norm(&match parent(p) {
+    match parent(p) {
         Some(q) if link => format!("{}\\{}", real(q).trim_end_matches('\\'), name(p)),
         _ => real(p),
-    })
+    }
+}
+/// Klucz do porównań: dwie ścieżki do tego samego elementu dają to samo.
+pub fn key(p: &str) -> String {
+    norm(&own(p))
 }
 /// Wszystkie foldery nad kluczem, od najbliższego.
 pub fn ups(k: &str) -> impl Iterator<Item = &str> {

@@ -21,11 +21,15 @@ impl App {
         let ds = self.shown();
         self.bg(move || Msg::Hits(seq, find(&trees, &ds, &q, &prot)));
     }
+    /// Są trafienia, na których można pracować: tylko wtedy na dole jest pasek działań.
+    pub(crate) fn any_hits(&self) -> bool {
+        self.hits.as_ref().is_some_and(|h| !h.list.is_empty())
+    }
     pub fn end_search(&mut self) {
         (self.hits, self.qerr, self.qmode) = (None, None, 0);
         self.query.clear();
         self.qold.clear();
-        self.qwhen = None;
+        (self.qwhen, self.qenter) = (None, false);
         self.qseq += 1;
         self.rev += 1;
         for v in self.views.values_mut() {

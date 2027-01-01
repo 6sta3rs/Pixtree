@@ -42,6 +42,13 @@ fn missing_source_takes_its_followers_along() {
     // późniejsza kopia w to samo miejsce jest już w porządku
     assert_eq!(missing(&p, |s| s == "C:\\ok"), vec![0, 1, 2]);
     assert!(missing(&Plan::default(), |_| false).is_empty());
+    // folder, z którego plan chciał coś najpierw zabrać, nie może zniknąć bez tego
+    let q = plan(vec![
+        op(Kind::Delete, "C:\\old", ""),
+        op(Kind::Delete, "C:\\other", ""),
+        op(Kind::Move, "C:\\old\\keep", "D:\\keep"),
+    ]);
+    assert_eq!(missing(&q, |s| ["C:\\old", "C:\\other"].contains(&s)), vec![0, 2]);
 }
 #[test]
 fn routes_and_names() {
@@ -72,8 +79,7 @@ fn new_plans_get_different_flags() {
 /// Jeden test na pliki: folder danych jest wspólny dla całego procesu (ten sam co w `trees_after_execution`).
 #[test]
 fn open_plan_and_its_copy_stay_in_sync() {
-    let home = std::env::temp_dir().join("pixtree-test-app");
-    std::env::set_var("PIXTREE_HOME", &home);
+    let (_g, home) = crate::model::tests::home();
     let main = home.join("plan.filemap");
     let _ = std::fs::remove_dir_all(home.join("plany"));
     for f in ["plany.json", "plany.json.bad", "plan.filemap"] {

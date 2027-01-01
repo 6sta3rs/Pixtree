@@ -2,6 +2,7 @@
 //! Okno programu: pasek tytułu, dyski, ścieżka, panele i stopka.
 #[macro_use]
 extern crate px_core;
+mod archive;
 mod cards;
 mod commands;
 mod icons;
@@ -39,6 +40,11 @@ fn only_window() -> Option<Option<std::fs::File>> {
     None
 }
 fn main() -> eframe::Result {
+    let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    // z menu Windows: osobne małe okno, więc bez blokady, planu i ustawień
+    if let Some(r) = archive::from_explorer(&args) {
+        return r;
+    }
     let s = Settings::load().0;
     // przed pierwszym napisem
     px_core::lang::set(s.lang);
@@ -52,6 +58,7 @@ fn main() -> eframe::Result {
             .show();
         return Ok(());
     };
+    px_plan::mend_explorer();
     let script = script::Script::load();
     let size = if script.is_some() { (1440.0, 900.0) } else { s.size };
     let o = eframe::NativeOptions {
@@ -65,9 +72,5 @@ fn main() -> eframe::Result {
         persist_window: false,
         ..Default::default()
     };
-    eframe::run_native(
-        "pixtree",
-        o,
-        Box::new(|cc| Ok(Box::new(App::new(cc, std::env::args().skip(1).collect(), script)))),
-    )
+    eframe::run_native("pixtree", o, Box::new(move |cc| Ok(Box::new(App::new(cc, args, script)))))
 }

@@ -49,7 +49,20 @@ pub fn drive_exists(letter: char) -> bool {
     let l = letter.to_ascii_uppercase();
     l.is_ascii_uppercase() && unsafe { GetLogicalDrives() } >> (l as u32 - 65) & 1 == 1
 }
-/// (USB lub wymienny, talerzowy)
+/// Fizyczny dysk, na którym leży wolumin: ten sam napis dla C: i E: na jednym dysku. Gdy Windows go nie poda, sam wolumin.
+pub fn disk_id(v: &Vol) -> String {
+    let ask = || {
+        let f = OpenOptions::new().access_mode(0).open(format!(r"\\.\{}", v.root.trim_end_matches('\\'))).ok()?;
+        let (mut d, mut n) = (STORAGE_DEVICE_NUMBER::default(), 0);
+        let (out, size) = (Some(&mut d as *mut _ as _), size_of::<STORAGE_DEVICE_NUMBER>() as u32);
+        unsafe { DeviceIoControl(h(&f), IOCTL_STORAGE_GET_DEVICE_NUMBER, None, 0, out, size, Some(&mut n), None) }
+            .ok()?;
+        // numer jest niepowtarzalny tylko w obrębie rodzaju urządzenia
+        Some(format!("{}:{}", d.DeviceType, d.DeviceNumber))
+    };
+    ask().unwrap_or(v.id.clone())
+}
+/// (USB lub wymienny, talerzowy); dysk, o którym Windows nic nie powie, uchodzi za szybki
 pub fn disk_kind(root: &str) -> (bool, bool) {
     let removable = unsafe { GetDriveTypeW(&HSTRING::from(root)) == 2 };
     let dev = format!(r"\\.\{}", root.trim_end_matches('\\'));

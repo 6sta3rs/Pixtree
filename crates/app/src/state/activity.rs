@@ -38,6 +38,8 @@ pub struct DelNow {
     pub label: String,
     pub forever: bool,
     pub at: Instant,
+    /// na co czekały usunięcia z planu, zanim cokolwiek zniknęło z dysku
+    pub ties: px_plan::Ties,
 }
 pub enum Und {
     Plan(Plan),
@@ -68,7 +70,15 @@ pub struct ExecJob {
     pub start: Instant,
     pub report: Option<(px_plan::Report, f32)>,
     pub free: Vec<(u64, u64)>,
-    pub speed: Vec<(f32, u64)>,
+    pub o: px_plan::Opts,
+    pub eta: crate::planning::eta::Eta,
+    /// szacunek pokazany przed startem
+    pub before: crate::planning::eta::Before,
+    pub sizes: Vec<u64>,
+    /// co zatrzymało część planu i co z tym zrobić
+    pub cards: Vec<crate::planning::problems::Card>,
+    /// to wykonanie zostało potem cofnięte
+    pub undone: bool,
     pub(crate) saved: usize,
 }
 pub struct BenchJob {

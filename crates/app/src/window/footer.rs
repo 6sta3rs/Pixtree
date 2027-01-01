@@ -1,7 +1,7 @@
 //! Stopka: przełączniki widoków i podpowiedź albo ścieżka.
 use super::*;
 use crate::icons::Ic;
-use crate::panes;
+use crate::{commands::AiCmd, menu, panes};
 use eframe::egui::{self, Rect, Sense, Ui};
 
 pub(crate) fn footer(a: &mut App, ui: &Ui, r: Rect) {
@@ -12,8 +12,8 @@ pub(crate) fn footer(a: &mut App, ui: &Ui, r: Rect) {
     let cy = y + 12.5;
     let mut x = r.right() - 12.0;
     let page = a.page;
-    let np = a.props.len();
-    for (l, i, on, c) in [
+    let np = a.outside().count();
+    let mut all = vec![
         (
             "Plan".to_string(),
             Ic::Panel,
@@ -29,14 +29,13 @@ pub(crate) fn footer(a: &mut App, ui: &Ui, r: Rect) {
             page == Page::Struct,
             Cmd::Page(if page == Page::Struct { Page::Tree } else { Page::Struct }),
         ),
-        (tr!("Czat", "Chat").into(), Ic::Edit, a.chat_open, Cmd::Ai(crate::commands::AiCmd::Chat(None))),
-        (
-            if np > 0 { trf!("Agenci {np}", "Agents {np}") } else { tr!("Agenci", "Agents").into() },
-            Ic::Agent,
-            a.agents_open,
-            Cmd::Agents,
-        ),
-    ] {
+        (tr!("Zapytaj AI", "Ask AI").into(), Ic::Agent, a.chat_shown(), Cmd::Ai(AiCmd::Chat(None))),
+    ];
+    // tylko cudze propozycje: te z rozmowy są w rozmowie
+    if np > 0 {
+        all.push((trf!("Propozycje {np}", "Proposals {np}"), Ic::Check, a.agents_open, Cmd::Agents))
+    }
+    for (l, i, on, c) in all {
         let bw = w(&l, 12.0) + 34.0;
         let b = r4(x - bw, y + 2.0, bw, 20.0);
         let re = ui.interact(b, ui.scope_id().with(("ft", i as u8)), Sense::click());
@@ -44,7 +43,7 @@ pub(crate) fn footer(a: &mut App, ui: &Ui, r: Rect) {
         if on || re.hovered() {
             p.rect_filled(b, 3.0, if on { SELB } else { SOFT });
         }
-        let c2 = if np > 0 && i == Ic::Agent {
+        let c2 = if i == Ic::Check {
             HIT
         } else if on || re.hovered() {
             WH
@@ -80,6 +79,18 @@ pub(crate) fn footer(a: &mut App, ui: &Ui, r: Rect) {
         let c = a.disks[d as usize].job.as_ref().unwrap().p.current.lock().unwrap().clone();
         let l = tr!("Czytam: ", "Reading: ");
         t(p, 12.0, cy, &format!("{l}{}", tail(&c, (room / (12.0 * CW)) as usize - l.len())), TX, 12.0);
+        return;
+    }
+    if page == Page::Tree && a.hover.is_none() && a.hits.as_ref().is_some_and(|h| h.list.is_empty()) {
+        let f = menu::find(a, &a.query).into_iter().find(|f| menu::by_enter(&f.cmd));
+        let esc = tr!("Esc: zamknij szukanie", "Esc: close search");
+        tm(p, 12.0, cy, &f.map_or(esc.into(), |f| format!("Enter: {}   {esc}", f.label)), DIM, 12.0, room);
+        return;
+    }
+    // panel planu widać tylko w drzewie, a zlecony start może ruszyć z każdej strony
+    if let Some(l) = a.waiting.as_ref().and_then(|_| a.held_up()).filter(|_| page != Page::Review) {
+        ic(p, Ic::Pause, 20.0, cy, HIT, 1.0);
+        tm(p, 32.0, cy, &format!("Plan: {l}"), HIT, 12.0, room - 20.0);
         return;
     }
     let hint = match page {

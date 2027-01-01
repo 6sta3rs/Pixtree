@@ -1,6 +1,6 @@
 //! Wyniki: lista dysków, skan, zgoda administratora.
 use crate::{model::*, state::*};
-use px_core::{Tree, ROOT};
+use px_core::{Id, Tree, ROOT};
 use px_scan::Drive;
 use std::sync::{atomic::Ordering::Relaxed, Arc};
 
@@ -8,7 +8,13 @@ impl App {
     pub(crate) fn got_drives(&mut self, v: Vec<Drive>) {
         self.drives_busy = false;
         let b = self.boot.take();
+        let seen = |a: &App| a.disks.iter().map(|d| (d.d.root.clone(), d.gone)).collect::<Vec<_>>();
+        let old = seen(self);
         self.set_drives(v, b.is_some());
+        // podłączony dysk sam rozwiązuje problem „dysk nie odpowiada”
+        if old != seen(self) && self.issues.iter().any(|i| i.why == px_plan::Why::Drive) {
+            self.dirty = true
+        }
         if let Some(x) = b {
             self.restore(x)
         }
@@ -60,6 +66,9 @@ impl App {
                 self.trees[d as usize] = Some(t.clone());
                 drop(old);
                 let v = self.view(d);
+                if first && v.open.iter().all(|k| k.1 == RKey::Real(ROOT)) {
+                    v.open.extend(heavy(&t).into_iter().map(|i| (d, RKey::Real(i))))
+                }
                 v.open.insert((d, RKey::Real(ROOT)));
                 if first {
                     v.active = Some((d, RKey::Real(ROOT)))
@@ -85,5 +94,42 @@ impl App {
             }
         }
         self.dirty = true;
+    }
+}
+/// Najwięcej tylu folderów otwiera się samo po pierwszym skanie.
+const DEEP: usize = 4;
+/// Droga w głąb największym podfolderem, dopóki zajmuje on co najmniej połowę swojego folderu.
+fn heavy(t: &Tree) -> Vec<Id> {
+    let next = |&i: &Id| {
+        let k = t.kids(i).iter().copied().filter(|&k| t.get(k).is_dir()).max_by_key(|&k| t.get(k).size)?;
+        (t.get(k).size > 0 && t.get(k).size * 2 >= t.get(i).size).then_some(k)
+    };
+    std::iter::successors(Some(ROOT), next).skip(1).take(DEEP).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use px_core::{Builder, DIR};
+
+    #[test]
+    fn heavy_folders_open_down_to_the_first_even_split() {
+        let mut b = Builder::new(16);
+        let mut at = ROOT;
+        for n in ["a", "b", "c", "d", "e"] {
+            b.push(at, "drobne", 1, 1, 0, 0);
+            at = b.push(at, n, 0, 0, 0, DIR);
+        }
+        b.push(at, "duży plik", 100, 100, 0, 0);
+        let t = b.finish("C:\\");
+        let names = |t: &Tree| heavy(t).into_iter().map(|i| t.path(i)).collect::<Vec<_>>();
+        assert_eq!(names(&t), ["C:\\a", "C:\\a\\b", "C:\\a\\b\\c", "C:\\a\\b\\c\\d"], "najwyżej cztery poziomy");
+        let mut b = Builder::new(8);
+        for (n, size) in [("x", 40), ("y", 35), ("z", 30)] {
+            let d = b.push(ROOT, n, 0, 0, 0, DIR);
+            b.push(d, "f", size, size, 0, 0);
+        }
+        assert!(heavy(&b.finish("C:\\")).is_empty(), "żaden nie ma połowy");
+        assert!(heavy(&Builder::new(1).finish("C:\\")).is_empty());
     }
 }

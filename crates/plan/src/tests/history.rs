@@ -3,6 +3,7 @@ use super::*;
 #[test]
 fn history_saved_before_copy() {
     let t = tmp();
+    LANES.store(1, Relaxed);
     for f in ["a", "b", "k"] {
         put(&t.c(f), "x")
     }
@@ -11,7 +12,7 @@ fn history_saved_before_copy() {
     when("plik", move || *s.lock().unwrap() = history().iter().any(|h| back(h, &b)));
     let (r, _) =
         go(vec![op(Move, &t.c("a"), &t.c("a2")), op(Move, &t.c("b"), &t.c("b2")), op(Copy, &t.c("k"), &t.c("k2"))]);
-    HOOK.with(|h| *h.borrow_mut() = None);
+    unhook();
     assert!(r.done == 3 && *seen.lock().unwrap());
 }
 #[test]
@@ -29,7 +30,7 @@ fn undo_waits_its_turn() {
     let g = got.clone();
     when("cofanie", move || g.lock().unwrap().push(undo(id).unwrap_err()));
     undo(id).unwrap();
-    HOOK.with(|h| *h.borrow_mut() = None);
+    unhook();
     assert_eq!(*got.lock().unwrap(), ["Najpierw poczekaj na koniec planu", "Ten wpis jest już cofany"]);
     assert!(there(&t.c("a")) && there(&t.c("b2")));
 }
@@ -98,7 +99,8 @@ fn old_entries_still_undo() {
     let b = recycle(&[t.c("kosz")], "Ty").ok().unwrap();
     let when = history().iter().find(|e| e.id == b).unwrap().when;
     let old = |id, undo| {
-        crate::hist::write(&Entry { id, when, who: "Ty".into(), text: String::new(), freed: 0, undo }).unwrap();
+        crate::hist::write(&Entry { id, when, who: "Ty".into(), text: String::new(), freed: 0, undo, back: vec![] })
+            .unwrap();
         crate::undo(id).unwrap()
     };
     old(7, Undo::MoveBack(vec![(t.c("nowe"), t.c("stare"))]));
@@ -107,16 +109,31 @@ fn old_entries_still_undo() {
 }
 /// Awaria w chwili usuwania oryginału: droga powrotna jest już zapisana.
 #[test]
+#[cfg_attr(not(far), ignore = "needs PIXTREE_TEST_FAR")]
 fn move_saved_before_original_goes() {
-    if !sys::drive_exists('D') {
-        return;
-    }
     let t = tmp();
     put(&t.c("s\\1"), "x");
     let (seen, s) = (Arc::new(Mutex::new(false)), t.c("s"));
     let n = seen.clone();
     when("oryginał znika", move || *n.lock().unwrap() = history().iter().any(|h| back(h, &s)));
     let (r, _) = go(vec![op(Move, &t.c("s"), &t.d("s"))]);
-    HOOK.with(|h| *h.borrow_mut() = None);
+    unhook();
     assert!(r.done == 1 && *seen.lock().unwrap());
+}
+/// Raport wskazuje wpis tylko wtedy, gdy jest co cofnąć: przeniesienie, a nie kopia czy usunięcie na stałe.
+#[test]
+fn report_points_at_what_can_be_undone() {
+    let t = tmp();
+    for f in ["a", "k", "u"] {
+        put(&t.c(f), f)
+    }
+    let copy = op(Copy, &t.c("k"), &t.c("k2"));
+    let (r, _) = go(vec![copy, op(Delete, &t.c("u"), ""), op(NewDir, &t.c("n"), "")]);
+    assert!(r.done == 3 && r.id.is_none(), "{r:?}");
+    let (r, _) = go(vec![op(Move, &t.c("nie ma"), &t.c("x"))]);
+    assert!(r.done == 0 && r.id.is_none(), "{r:?}");
+    let (r, _) = go(vec![op(Copy, &t.c("k"), &t.c("k3")), op(Move, &t.c("a"), &t.c("a2"))]);
+    assert_eq!(r.id, Some(entry(&t.c("a")).id));
+    undo(r.id.unwrap()).unwrap();
+    assert!(there(&t.c("a")) && !there(&t.c("a2")) && there(&t.c("k3")));
 }

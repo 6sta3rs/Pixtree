@@ -202,7 +202,7 @@ pub(crate) fn dups(a: &mut App, ui: &Ui, r: Rect) {
     let ok = if n > 0 && whole == 0 { St::Plain } else { St::Off };
     if button(
         ui,
-        r4(f.right() - 494.0, f.top() + 9.0, 210.0, 26.0),
+        r4(f.right() - 512.0, f.top() + 9.0, 210.0, 26.0),
         tr!("Zaznacz nadmiarowe kopie", "Select extra copies"),
         Some(Ic::Check),
         St::Plain,
@@ -211,14 +211,15 @@ pub(crate) fn dups(a: &mut App, ui: &Ui, r: Rect) {
     }
     if button(
         ui,
-        r4(f.right() - 276.0, f.top() + 9.0, 140.0, 26.0),
+        r4(f.right() - 294.0, f.top() + 9.0, 140.0, 26.0),
         tr!("Dodaj do planu", "Add to plan"),
         Some(Ic::Plus),
         ok,
     ) {
         a.cmds.push(Cmd::PlanDel)
     }
-    if button(ui, r4(f.right() - 128.0, f.top() + 9.0, 116.0, 26.0), tr!("Do Kosza", "Recycle"), Some(Ic::Trash), ok) {
+    let l = tr!("Do Kosza", "To Recycle Bin");
+    if button(ui, r4(f.right() - 146.0, f.top() + 9.0, 134.0, 26.0), l, Some(Ic::Trash), ok) {
         a.cmds.push(Cmd::Recycle)
     }
     a.dups = Some((d, g));

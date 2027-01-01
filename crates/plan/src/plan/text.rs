@@ -1,8 +1,8 @@
 //! Zapis planu w pliku: czytanie i pisanie.
 use super::{KINDS, STATUS};
 use crate::{path::*, sys, Kind, Op, Plan};
-use px_core::{tr, trf};
-use std::{fs, path::Path};
+use px_core::{norm, tr, trf};
+use std::{collections::HashSet, fs, path::Path};
 
 /// (tekst, czy w cudzysłowie)
 fn tokens(line: &str) -> Result<Vec<(String, bool)>, String> {
@@ -60,11 +60,8 @@ fn parse_line(line: &str, base: &str, plan: &mut Plan) -> Result<(), String> {
         plan.tasks.push((id.into(), title));
         return Ok(());
     }
-    let kind = KINDS
-        .iter()
-        .find(|k| k.0 == act)
-        .ok_or_else(|| trf!("nieznana operacja „{act}”", "unknown operation “{act}”"))?
-        .1;
+    let kind =
+        KINDS.iter().find(|k| k.0 == act).ok_or_else(|| trf!("nieznana zmiana „{act}”", "unknown change “{act}”"))?.1;
     let mut w = tokens(rest)?;
     let task = if w.len() > 1 && w.last().is_some_and(|t| t.0.starts_with('@')) {
         w.pop().unwrap().0[1..].to_string()
@@ -109,6 +106,9 @@ impl Plan {
             }
             parse_line(l, &b, &mut p).map_err(|e| trf!("Linia {}: {e}", "Line {}: {e}", i + 1))?;
         }
+        // ten sam wiersz dwa razy to jedna zmiana, a nie dwie sprzeczne
+        let mut seen = HashSet::new();
+        p.ops.retain(|o| seen.insert((o.kind as u8, norm(&o.src), norm(&o.dst))));
         Ok(p)
     }
     pub fn to_text(&self) -> String {

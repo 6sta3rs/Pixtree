@@ -14,11 +14,11 @@ pub fn button(ui: &Ui, r: Rect, label: &str, icon: Option<Ic>, st: St) -> bool {
     button_sz(ui, r, label, icon, st, 12.0)
 }
 pub fn button_sz(ui: &Ui, r: Rect, label: &str, icon: Option<Ic>, st: St, size: f32) -> bool {
-    let re = ui.interact(
-        r,
-        ui.scope_id().with(("b", label, r.min.x as i32, r.min.y as i32)),
-        if st == St::Off { Sense::hover() } else { Sense::click() },
-    );
+    button_id(ui, ui.scope_id().with(("b", label, r.min.x as i32, r.min.y as i32)), r, label, icon, st, size)
+}
+/// Przycisk, który się przewija: bez stałego `id` zgubiłby fokus.
+pub fn button_id(ui: &Ui, id: Id, r: Rect, label: &str, icon: Option<Ic>, st: St, size: f32) -> bool {
+    let re = ui.interact(r, id, if st == St::Off { Sense::hover() } else { Sense::click() });
     re.widget_info(|| WidgetInfo::labeled(Role::Button, st != St::Off, label));
     let hov = re.hovered() && st != St::Off;
     let (f, bg, e) = match st {
@@ -35,7 +35,18 @@ pub fn button_sz(ui: &Ui, r: Rect, label: &str, icon: Option<Ic>, st: St, size: 
         ic(p, i, x + 7.0, r.center().y, f, 1.0)
     }
     t(p, x + if icon.is_some() { 20.0 } else { 0.0 }, r.center().y, label, f, size);
-    re.clicked()
+    re.clicked() && !repeated(ui)
+}
+/// Przytrzymany Enter albo Spacja to jedno kliknięcie. Powtórzenia nie potwierdzają pytania ani nie klikają przycisku, na który przeszedł fokus.
+fn repeated(ui: &Ui) -> bool {
+    let again = |e: &Event| match e {
+        Event::Key { key: Key::Enter | Key::Space, pressed: true, repeat, .. } => Some(*repeat),
+        _ => None,
+    };
+    ui.input(|i| {
+        let mut keys = i.events.iter().filter_map(again).peekable();
+        keys.peek().is_some() && keys.all(|r| r) && !i.pointer.any_click()
+    })
 }
 pub fn check(p: &Painter, x: f32, cy: f32, on: bool) {
     let r = r4(x, (cy - 6.0).round(), 12.0, 12.0);

@@ -38,6 +38,7 @@ pub(crate) fn note_box(a: &mut App, ui: &Ui, row: Rect, body: Rect) {
                     ))
                     .desired_width(W - 28.0),
             );
+            let w = w.accessible_name(tr!("Uwaga dla agenta", "Note for the agent"));
             if std::mem::take(&mut e.fresh) {
                 w.request_focus()
             }
@@ -58,7 +59,7 @@ pub(crate) fn note_box(a: &mut App, ui: &Ui, row: Rect, body: Rect) {
                 r.left() + 14.0,
                 by + 13.0,
                 tr!("Pusta uwaga usuwa obecną", "An empty note removes the current one"),
-                GREY,
+                DIM,
                 11.0,
             );
         },

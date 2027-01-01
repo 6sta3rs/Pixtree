@@ -1,5 +1,5 @@
 //! Wynik usuwania: drzewo, plan, duplikaty i Cofnij nadążają za dyskiem.
-use crate::{state::*, work::*};
+use crate::{planning::gone_text, state::*, work::*};
 use px_core::{fmt_size, inside, Id};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -15,7 +15,7 @@ impl App {
         rm: px_plan::Removed,
     ) {
         self.deleting = false;
-        self.del_now = None;
+        let ties = self.del_now.take().map(|n| n.ties).unwrap_or_default();
         let r = match rm.err {
             Some(e) => Err(e),
             None => Ok(()),
@@ -68,7 +68,8 @@ impl App {
             format!("{} {}", paths.len(), trn!(paths.len() as u64, "element", "elementy", "elementów"; "item", "items"))
         };
         if let Some(id) = rm.id {
-            self.undo.push(Und::History(id, gone.clone()))
+            self.undo.push(Und::History(id, gone.clone()));
+            self.undid = false
         }
         match r {
             Ok(()) => {
@@ -99,7 +100,21 @@ impl App {
         }
         let del: Vec<&String> = paths.iter().zip(&rm.gone).filter(|x| *x.1).map(|x| x.0).collect();
         if self.plan.ops.iter().any(|o| del.iter().any(|p| inside(&o.src, p))) {
+            let old = self.plan.clone();
             self.plan.ops.retain(|o| !del.iter().any(|p| inside(&o.src, p)));
+            let mut gone = self.plan.settle_by(&ties);
+            if !ties.of(&old.ops) {
+                gone.extend(self.plan.settle(&old)) // plan zmienił się w trakcie usuwania
+            }
+            for u in &mut self.undo {
+                if let Und::Plan(p) = u {
+                    p.ops.retain(|o| !gone.contains(o))
+                }
+            }
+            // dymek z „Cofnij” zostaje, więc tylko dopisujemy
+            if let (Some(t), false) = (&mut self.toast, gone.is_empty()) {
+                t.text = format!("{} {}", gone_text(&gone), t.text)
+            }
             self.save_plan()
         }
         self.dupsel.clear();

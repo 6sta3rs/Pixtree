@@ -13,19 +13,41 @@ const OLD: &[u8; 8] = b"PXTREE04";
 type Slot = Arc<Mutex<(u64, u64)>>;
 static SAVED: Mutex<Vec<(PathBuf, Slot)>> = Mutex::new(vec![]);
 
-/// "C:\\" -> %APPDATA%\pixtree\skany\C.pxt ; folder -> nazwa z oczyszczonych znaków
-pub fn snapshot_path(root: &str) -> PathBuf {
+/// Folder zapisanych skanów, uporządkowany raz na uruchomienie programu.
+fn scans() -> PathBuf {
     let d = crate::data_dir().join("skany");
     let _ = std::fs::create_dir_all(&d);
     static CLEAN: Once = Once::new();
-    CLEAN.call_once(|| clean(&d, 60));
+    CLEAN.call_once(|| {
+        clean(&d, 60);
+        rename_old(&d)
+    });
+    d
+}
+/// "C:\\" -> %APPDATA%\pixtree\skany\C.scan ; folder -> nazwa z oczyszczonych znaków
+pub fn snapshot_path(root: &str) -> PathBuf {
     let n: String = crate::norm(root)
         .to_uppercase()
         .chars()
         .filter(|c| *c != ':')
         .map(|c| if c.is_alphanumeric() { c } else { '_' })
         .collect();
-    d.join(format!("{}.pxt", n.chars().take(120).collect::<String>()))
+    scans().join(format!("{}.scan", n.chars().take(120).collect::<String>()))
+}
+/// Dawniej skany miały rozszerzenie .pxt, które teraz ma archiwum. Zmiana nazwy oszczędza ponownego skanowania.
+/// Z dwóch skanów tego samego miejsca zostaje nowszy, bo starsza wersja programu mogła działać już po zmianie.
+fn rename_old(dir: &Path) {
+    let when = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    for p in std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()) {
+        let scan = || {
+            let mut m = [0; 6];
+            std::fs::File::open(&p)?.read_exact(&mut m).map(|_| m == MAGIC[..6])
+        };
+        if p.extension().is_some_and(|x| x == "pxt") && scan().unwrap_or(false) {
+            let new = p.with_extension("scan");
+            let _ = if when(&p) > when(&new) { std::fs::rename(&p, new) } else { std::fs::remove_file(&p) };
+        }
+    }
 }
 /// Usuwa pliki tymczasowe po zapisach przerwanych razem z programem ("C.1234.tmp").
 /// Trwający zapis jest bezpieczny: otwartego pliku nie da się usunąć, a tuż przed zmianą nazwy jest młodszy niż `secs`.
@@ -44,11 +66,11 @@ fn clean(dir: &Path, secs: u64) {
 }
 /// Zapisane skany, najnowszy pierwszy.
 pub fn snapshots() -> Vec<PathBuf> {
-    let mut v: Vec<_> = std::fs::read_dir(crate::data_dir().join("skany"))
+    let mut v: Vec<_> = std::fs::read_dir(scans())
         .into_iter()
         .flatten()
         .flatten()
-        .filter(|e| e.path().extension().is_some_and(|x| x == "pxt"))
+        .filter(|e| e.path().extension().is_some_and(|x| x == "scan"))
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
         .collect();
     v.sort_by(|a, b| b.0.cmp(&a.0));

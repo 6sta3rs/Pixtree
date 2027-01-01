@@ -33,6 +33,8 @@ pub const ST_R: u8 = 201;
 
 pub struct App {
     pub s: Settings,
+    /// pakowanie albo rozpakowywanie, które trwa lub właśnie się skończyło
+    pub(crate) arc: Option<crate::archive::Archive>,
     pub(crate) saved_json: String,
     pub disks: Vec<Disk>,
     pub trees: Trees,
@@ -52,9 +54,13 @@ pub struct App {
     pub ai: Option<px_agent::ai::Status>,
     pub ai_checking: bool,
     pub chat_open: bool,
-    /// uwaga wybrana w czacie
-    pub chat_note: Option<String>,
+    /// folder, o którym jest rozmowa
+    pub chat_at: Option<String>,
     pub chat_text: String,
+    /// pole czatu ma dostać kursor w najbliższej klatce
+    pub(crate) chat_focus: bool,
+    /// w ostatniej klatce kursor był w polu czatu
+    pub(crate) chat_typing: bool,
     /// uwaga, na którą AI właśnie odpowiada
     pub chat_busy: Option<String>,
     pub key_dlg: Option<KeyDlg>,
@@ -66,6 +72,23 @@ pub struct App {
     pub(crate) plan_reveal: bool,
     pub issues: Vec<px_plan::Issue>,
     pub checking: bool,
+    /// na co czekają usunięcia z planu, policzone razem z `issues`
+    pub(crate) ties: px_plan::Ties,
+    /// usunięcia wycofane z planu przez trwające cofanie; powie o nich dymek na końcu
+    pub(crate) spared: Vec<px_plan::Op>,
+    /// problemy z `issues` razem z wyborami
+    pub cards: Vec<crate::planning::problems::Card>,
+    /// zlecony start planu czeka na koniec skanu, sprawdzania albo usuwania: (plan, ile operacji już wtedy stało)
+    pub(crate) waiting: Option<(Plan, usize)>,
+    /// polecenie, które czeka na drugie, potwierdzające kliknięcie
+    pub sure: Option<(Cmd, Instant)>,
+    /// rozmiary na dysku dla pytań o usunięcie na stałe: (numer liczenia, ścieżka i wynik)
+    #[allow(clippy::type_complexity)]
+    pub(crate) sizes: (u64, HashMap<String, Option<(u64, u64)>>),
+    /// naprawę wybrano z klawiatury: po nowym sprawdzeniu fokus wraca na pierwszy problem
+    pub(crate) refocus: bool,
+    /// operacja, dla której otwarte jest okno wyboru
+    pub(crate) fixing: Option<px_plan::Op>,
     pub page: Page,
     pub prev: Page,
     pub menu: Option<Menu>,
@@ -79,11 +102,17 @@ pub struct App {
     pub qmode: u8,
     pub hits: Option<Hits>,
     pub qfocus: bool,
+    /// Enter w polu szukania czeka na wynik dla całego wpisanego tekstu
+    pub(crate) qenter: bool,
+    /// numer szukania, z którego są `hits` albo `qerr`
+    pub(crate) qdone: u64,
     pub hit_at: usize,
     pub drag: Option<Drag>,
     pub hover: Option<Key>,
     pub edit: Option<Edit>,
     pub undo: Vec<Und>,
+    /// ostatnie Ctrl+Z cofnęło zmianę planu: następne nie może po cichu ruszyć plików
+    pub(crate) undid: bool,
     pub agents_open: bool,
     pub props: Vec<px_agent::Proposal>,
     /// uwagi użytkownika dla agentów (uwagi.json)

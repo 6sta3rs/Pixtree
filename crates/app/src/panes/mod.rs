@@ -24,7 +24,9 @@ pub(crate) fn pct(f: f32) -> String {
 /// Wszystkie panele dysków albo jeden na całość.
 pub fn panes(a: &mut App, ui: &Ui, r: Rect) {
     let Some(mut l) = a.lay.take() else { return };
-    if let Some(d) = a.solo.filter(|d| l.leaves().contains(d)) {
+    // obok czatu w małym oknie mieści się tylko jeden panel: ten, w którym się pracuje
+    let one = (a.chat_shown() && r.width() < 700.0 && l.leaves().len() > 1).then(|| a.cur());
+    if let Some(d) = a.solo.or(one).filter(|d| l.leaves().contains(d)) {
         a.lay = Some(l);
         pane(a, ui, r, d, true);
         return;

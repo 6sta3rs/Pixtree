@@ -11,7 +11,7 @@ fn round_trip() {
     (t.journal, t.dirs) = ((9, -5), vec![(5, ROOT), (7, a), (8, g)]);
     t.denied.push("C:\\z".into());
     (t.scanned_at, t.serial) = (77, 0xAB);
-    let p = std::env::temp_dir().join(format!("pxt-{}.pxt", std::process::id()));
+    let p = std::env::temp_dir().join(format!("pxt-{}.scan", std::process::id()));
     t.save(&p).unwrap();
     let u = Tree::load(&p).unwrap();
     assert_eq!((u.get(ROOT).size, u.get(ROOT).files, u.nodes.len(), u.scanned_at, &u.denied), (7, 1, 3, 77, &t.denied));
@@ -41,7 +41,7 @@ fn tree(files: usize) -> Tree {
 #[test]
 fn older_tree_never_replaces_newer() {
     let d = dir("kolejnosc");
-    let p = d.join("C.pxt");
+    let p = d.join("C.scan");
     let size = || Tree::load(&p).unwrap().get(ROOT).size;
     // po każdym usunięciu osobny wątek zapisuje swoją kopię, a wątki ruszają w dowolnej kolejności
     let mut t = tree(20_000);
@@ -79,9 +79,9 @@ fn no_temporary_files_left() {
         v.sort();
         v
     };
-    std::fs::create_dir_all(d.join("C.pxt/zajęte")).unwrap(); // folder pod nazwą skanu: zmiana nazwy się nie uda
-    assert!(tree(3).save(&d.join("C.pxt")).is_err());
-    assert_eq!(left(), ["C.pxt"]);
+    std::fs::create_dir_all(d.join("C.scan/zajęte")).unwrap(); // folder pod nazwą skanu: zmiana nazwy się nie uda
+    assert!(tree(3).save(&d.join("C.scan")).is_err());
+    assert_eq!(left(), ["C.scan"]);
 
     for n in ["C.12.tmp", "D_ŻÓŁĆ.7.tmp", "obcy.tmp", "a b.7.tmp", "C.x.tmp"] {
         std::fs::write(d.join(n), "x").unwrap()
@@ -90,7 +90,7 @@ fn no_temporary_files_left() {
     assert_eq!(left().len(), 6);
     let live = std::fs::OpenOptions::new().write(true).share_mode(0).open(d.join("C.12.tmp")).unwrap();
     clean(&d, 0);
-    assert_eq!(left(), ["C.12.tmp", "C.pxt", "C.x.tmp", "a b.7.tmp", "obcy.tmp"]);
+    assert_eq!(left(), ["C.12.tmp", "C.scan", "C.x.tmp", "a b.7.tmp", "obcy.tmp"]);
     drop(live);
     clean(&d, 0);
     assert_eq!(left().len(), 4);
@@ -99,7 +99,7 @@ fn no_temporary_files_left() {
 #[test]
 fn reads_previous_format() {
     let d = dir("stary");
-    let p = d.join("C.pxt");
+    let p = d.join("C.scan");
     let mut t = tree(1);
     t.journal = (9, 5);
     t.save(&p).unwrap();
@@ -111,5 +111,27 @@ fn reads_previous_format() {
     std::fs::write(&p, b).unwrap();
     let u = Tree::load(&p).unwrap();
     assert_eq!((u.get(ROOT).size, u.get(1).rec, u.journal), (1, 0, (0, 0)));
+    std::fs::remove_dir_all(d).unwrap();
+}
+#[test]
+fn old_scans_get_the_new_extension() {
+    let d = dir("nazwy");
+    let at = |n: &str| d.join(n);
+    let size = |n: &str| Tree::load(&at(n)).unwrap().get(ROOT).size;
+    let later = || std::thread::sleep(std::time::Duration::from_millis(30));
+    tree(1).save(&at("C.pxt")).unwrap();
+    std::fs::write(at("archiwum.pxt"), b"\x28\xb5\x2f\xfd zstd").unwrap();
+    // D: skan po zmianie jest nowszy; E: starsza wersja programu zapisała jeszcze jeden
+    tree(2).save(&at("D.pxt")).unwrap();
+    tree(4).save(&at("E.scan")).unwrap();
+    later();
+    tree(3).save(&at("D.scan")).unwrap();
+    tree(5).save(&at("E.pxt")).unwrap();
+    rename_old(&d);
+    rename_old(&d);
+    assert_eq!((size("C.scan"), size("D.scan"), size("E.scan")), (1, 3, 5));
+    let mut v: Vec<_> = std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name()).collect();
+    v.sort();
+    assert_eq!(v, ["C.scan", "D.scan", "E.scan", "archiwum.pxt"]);
     std::fs::remove_dir_all(d).unwrap();
 }

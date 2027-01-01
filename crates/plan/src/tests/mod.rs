@@ -1,16 +1,25 @@
-//! Testy działają tylko w świeżych folderach `pixtree-test-*` w %TEMP% i (jeśli jest) na D:.
+//! Testy działają tylko w świeżych folderach `pixtree-test-*` w %TEMP%. Przeniesienia między dyskami badają dopiero,
+//! gdy PIXTREE_TEST_FAR wskazuje folder na innym woluminie; bez tego żaden inny dysk nie jest ruszany.
+mod changes;
 mod failures;
+mod fuzz;
 mod history;
+mod kept;
+mod lanes;
+mod lanes_more;
 mod moves;
+mod pack;
+mod pack_bad;
 mod protected;
 mod recycle;
 mod state;
+mod streams;
 mod text;
 mod validate;
 
 use crate::{
     path::*,
-    run::{self, HOOK},
+    run::{self, HOOK, LANES, RETRY, ROOM},
     undo::in_bin,
     *,
 };
@@ -29,7 +38,11 @@ use Kind::*;
 
 static N: AtomicU32 = AtomicU32::new(0);
 struct T(String, String, #[allow(dead_code)] MutexGuard<'static, ()>);
-/// (folder na C:, folder na D:); testy na plikach idą po kolei, bo cofanie odmawia w trakcie cudzego planu
+/// Folder na drugim dysku, wskazany przez tego, kto uruchamia testy.
+fn far() -> Option<String> {
+    std::env::var("PIXTREE_TEST_FAR").ok().filter(|d| !d.is_empty())
+}
+/// (folder w %TEMP%, folder na drugim dysku albo też w %TEMP%); testy na plikach idą po kolei, bo cofanie odmawia w trakcie cudzego planu
 fn tmp() -> T {
     static ONE: Mutex<()> = Mutex::new(());
     let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
@@ -42,7 +55,7 @@ fn tmp() -> T {
         std::env::set_var("PIXTREE_HOME", h)
     });
     let c = format!("{base}\\{id}");
-    let d = if sys::drive_exists('D') { format!("D:\\{id}") } else { format!("{base}\\{id}-d") };
+    let d = far().map_or(format!("{base}\\{id}-d"), |f| format!("{f}\\{id}"));
     for x in [&c, &d] {
         fs::create_dir(x).unwrap()
     }
@@ -52,9 +65,34 @@ impl Drop for T {
     fn drop(&mut self) {
         for x in [&self.0, &self.1] {
             assert!(x.contains("pixtree-test-"));
-            let _ = fs::remove_dir_all(vp(x));
+            // wątek testu albo antywirus może jeszcze chwilę trzymać plik
+            for _ in 0..50 {
+                if fs::remove_dir_all(vp(x)).is_ok() || !there(x) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20))
+            }
         }
+        unhook();
+        *ROOM.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        LANES.store(4, Relaxed);
+        RETRY.store(true, Relaxed)
     }
+}
+/// Po kolei i bez ponawiania, dla testów jednej próby.
+fn one_try() {
+    LANES.store(1, Relaxed);
+    RETRY.store(false, Relaxed)
+}
+fn unhook() {
+    *HOOK.lock().unwrap_or_else(|e| e.into_inner()) = None
+}
+fn on_hook(f: impl FnMut(&str) + Send + 'static) {
+    *HOOK.lock().unwrap() = Some(Box::new(f))
+}
+/// Otwarty przez „inny program”: można czytać, nie można ruszyć.
+fn hold(p: &str) -> fs::File {
+    fs::OpenOptions::new().read(true).share_mode(1).open(p).unwrap()
 }
 impl Removed {
     fn ok(self) -> Option<u64> {
@@ -107,6 +145,22 @@ fn junction(link: &str, to: &str) {
         .unwrap()
         .success())
 }
+/// Usuwa z Kosza to, co zostawił tam ten test: tylko elementy z jego własnego folderu.
+fn sweep(t: &T) {
+    let root = parent(&t.0).and_then(crate::plan::vol_of).unwrap().root;
+    for d in fs::read_dir(format!("{root}$Recycle.Bin")).unwrap().flatten() {
+        for e in fs::read_dir(d.path()).into_iter().flatten().flatten() {
+            let n = e.file_name().to_string_lossy().into_owned();
+            let Some(tail) = n.strip_prefix("$I") else { continue };
+            let from = fs::read(e.path()).ok().and_then(|b| crate::undo::info(&b));
+            if from.is_some_and(|f| [&t.0, &t.1].iter().any(|r| px_core::inside(&f.0, r))) {
+                let data = d.path().join(format!("$R{tail}"));
+                let _ = if data.is_dir() { fs::remove_dir_all(&data) } else { fs::remove_file(&data) };
+                let _ = fs::remove_file(e.path());
+            }
+        }
+    }
+}
 fn no_junk(d: &str) {
     for e in fs::read_dir(vp(d)).unwrap() {
         let n = e.unwrap().file_name().into_string().unwrap();
@@ -114,16 +168,14 @@ fn no_junk(d: &str) {
     }
 }
 /// Wywołuje `f` raz, gdy wykonanie dojdzie do etapu `at`.
-fn when(at: &'static str, f: impl FnOnce() + 'static) {
+fn when(at: &'static str, f: impl FnOnce() + Send + 'static) {
     let mut f = Some(f);
-    HOOK.with(|h| {
-        *h.borrow_mut() = Some(Box::new(move |s| {
-            if s == at {
-                if let Some(f) = f.take() {
-                    f()
-                }
+    on_hook(move |s| {
+        if s == at {
+            if let Some(f) = f.take() {
+                f()
             }
-        }))
+        }
     })
 }
 fn fails(r: &Report) -> String {

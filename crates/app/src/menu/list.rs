@@ -3,7 +3,11 @@ use super::*;
 use crate::icons::Ic;
 use eframe::egui::{self, pos2, vec2, Color32, Key as K, Pos2, Rect, Sense, Ui};
 
-pub(crate) const CONF: f32 = 142.0;
+/// Szerokość menu z pytaniem o usunięcie na stałe: mieści w wierszu większość nazw.
+pub(crate) const CONF_W: f32 = 340.0;
+pub(crate) fn conf_height(c: &Confirm) -> f32 {
+    124.0 + 18.0 * c.what.len() as f32
+}
 pub(crate) fn height(i: &Item) -> f32 {
     match i {
         Item::Sep => 9.0,
@@ -39,7 +43,7 @@ pub(crate) fn list(
     r: Rect,
     v: &[Item],
     cur: Option<usize>,
-    confirm: Option<&(String, String, String)>,
+    confirm: Option<&Confirm>,
     hold: &mut f32,
 ) -> (Option<usize>, Option<usize>, bool) {
     let p = ui.painter().clone();
@@ -61,8 +65,9 @@ pub(crate) fn list(
                 tr(&p, r.right() - 12.0, cy, v, *c, 12.0);
             }
             Item::Act(a) if a.danger && confirm.is_some() => {
-                let (path, info, warn) = confirm.unwrap();
-                let b = r4(r.left() + 3.0, y, r.width() - 6.0, CONF);
+                let c = confirm.unwrap();
+                let high = conf_height(c);
+                let b = r4(r.left() + 3.0, y, r.width() - 6.0, high);
                 p.rect(
                     b,
                     3.0,
@@ -73,13 +78,19 @@ pub(crate) fn list(
                 ic(&p, Ic::Trash, b.left() + 14.0, y + 13.0, RM, 1.0);
                 t(&p, r.left() + 34.0, y + 13.0, tr!("Usunąć na stałe?", "Delete permanently?"), RM, 12.0);
                 let mw = b.width() - 18.0;
-                tm(&p, b.left() + 9.0, y + 35.0, path, WH, 12.0, mw);
-                tm(&p, b.left() + 9.0, y + 53.0, info, TX, 12.0, mw);
-                tm(&p, b.left() + 9.0, y + 71.0, warn, TX, 12.0, mw);
-                if button(ui, r4(b.left() + 9.0, y + 84.0, mw, 23.0), tr!("Anuluj", "Cancel"), None, St::Plain) {
+                let (size, warn) = ((size_line(c.size), WH), (c.warn.clone(), TX));
+                let rows: Vec<_> = c.what.iter().chain([&size, &warn]).collect();
+                for (i, (l, c)) in rows.iter().enumerate() {
+                    tm(&p, b.left() + 9.0, y + 35.0 + 18.0 * i as f32, l, *c, 12.0, mw);
+                }
+                let said = rows.iter().map(|x| x.0.as_str()).collect::<Vec<_>>().join("\n");
+                let re = ui.interact(b, ui.scope_id().with("confirm"), Sense::hover());
+                re.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &said));
+                if button(ui, r4(b.left() + 9.0, b.bottom() - 58.0, mw, 23.0), tr!("Anuluj", "Cancel"), None, St::Plain)
+                {
                     cancel = true
                 }
-                let h = r4(b.left() + 9.0, y + 113.0, mw, 23.0);
+                let h = r4(b.left() + 9.0, b.bottom() - 29.0, mw, 23.0);
                 let re = ui.interact(h, ui.scope_id().with("hold"), Sense::click_and_drag());
                 re.widget_info(|| {
                     egui::WidgetInfo::labeled(
@@ -88,7 +99,8 @@ pub(crate) fn list(
                         tr!("Przytrzymaj, żeby usunąć", "Hold to delete"),
                     )
                 });
-                let down = re.is_pointer_button_down_on() || re.has_focus() && ui.input(|i| i.key_down(K::Space));
+                let down = c.size.is_some()
+                    && (re.is_pointer_button_down_on() || re.has_focus() && ui.input(|i| i.key_down(K::Space)));
                 *hold = if down { *hold + ui.input(|i| i.stable_dt).min(0.1) } else { 0.0 };
                 if down {
                     ui.ctx().request_repaint()
@@ -106,7 +118,7 @@ pub(crate) fn list(
                     done = true;
                     hit = Some(i)
                 }
-                y += CONF - hh;
+                y += high - hh;
             }
             Item::Act(a) => {
                 let re = ui.interact(row, ui.scope_id().with(i), if a.off { Sense::hover() } else { Sense::click() });

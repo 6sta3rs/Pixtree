@@ -30,7 +30,7 @@ impl App {
         }
     }
     pub(crate) fn restart(&mut self) {
-        if self.deleting || self.exec.as_ref().is_some_and(|e| e.report.is_none()) {
+        if self.deleting || self.archiving() || self.exec.as_ref().is_some_and(|e| e.report.is_none()) {
             return self.note(
                 tr!("Jeszcze pracuję na plikach", "Still working on files"),
                 tr!("Uruchom ponownie, gdy skończę.", "Restart when I'm done."),

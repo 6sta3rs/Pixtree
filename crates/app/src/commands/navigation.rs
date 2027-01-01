@@ -37,7 +37,8 @@ impl App {
         let d = rfd::FileDialog::new();
         self.bg(move || {
             let r = match k {
-                Pick::Scan | Pick::Move | Pick::Copy | Pick::Rule(_) => d.pick_folder(),
+                Pick::Scan | Pick::Move | Pick::Copy | Pick::Rule(_) | Pick::Source | Pick::Target => d.pick_folder(),
+                Pick::SourceFile => d.pick_file(),
                 Pick::PlanLoad => d.add_filter("Plan", &["filemap", "txt"]).pick_file(),
                 Pick::PlanSave => d.add_filter("Plan", &["filemap"]).set_file_name("plan.filemap").save_file(),
                 Pick::Csv => d.add_filter("CSV", &["csv"]).set_file_name("pixtree.csv").save_file(),
@@ -158,6 +159,7 @@ impl App {
     pub(crate) fn set_lang(&mut self, lang: u8) {
         self.s.lang = lang;
         px_core::lang::set(lang);
+        px_plan::mend_explorer();
         self.cache = Default::default(); // powody ochrony
         self.toast = None;
         if matches!(self.upd, crate::system::update::State::Failed(_)) {

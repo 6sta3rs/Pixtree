@@ -28,6 +28,7 @@ pub fn fonts(ctx: &Context) {
     ctx.all_styles_mut(|s| {
         s.visuals.panel_fill = BG;
         s.visuals.window_fill = BG;
+        s.visuals.weak_text_color = Some(DIM); // podpowiedzi w polach tekstowych
         s.visuals.selection.bg_fill = h(0x3A4A5A);
         s.visuals.text_cursor.stroke = Stroke::new(1.0, WH);
         s.interaction.selectable_labels = false;

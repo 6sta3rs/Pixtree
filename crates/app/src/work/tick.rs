@@ -14,12 +14,15 @@ impl App {
         if self.dirty {
             self.rebuild()
         }
+        self.archive_tick();
+        self.start_waiting();
         // wyjście ze Struktury: klawisze mają znów dotyczyć widocznego panelu
         if self.page != Page::Struct && self.focus >= ST_L {
             self.focus = self.shown().first().copied().unwrap_or(0)
         }
         // po każdej skończonej operacji plan na dysku zawiera już tylko resztę
         if let Some(e) = self.exec.as_mut().filter(|e| e.report.is_none()) {
+            e.eta.tick(e.start.elapsed().as_secs_f64(), &e.p, e.o.hash);
             let st = e.p.status.lock().unwrap().clone();
             let n = st.iter().filter(|s| **s == px_plan::Status::Done).count();
             if n != e.saved && st.len() == e.plan.ops.len() {
@@ -41,15 +44,14 @@ impl App {
         }
         if self.polled.elapsed().as_millis() > 1000 {
             self.polled = Instant::now();
-            let p = px_agent::proposals();
-            if p.iter().any(|x| !self.props.iter().any(|y| y.id == x.id)) {
+            let old = std::mem::replace(&mut self.props, px_agent::proposals());
+            self.notes = px_agent::notes(); // ponytail: plik czytany co sekundę; mały, więc tanio
+            if self.outside().any(|x| !old.iter().any(|y| y.id == x.id)) {
                 self.agents_open = true
             }
-            for x in &p {
+            for x in &self.props {
                 self.picks.entry(x.id.clone()).or_insert_with(|| (0..x.items.len()).collect());
             }
-            self.props = p;
-            self.notes = px_agent::notes(); // ponytail: plik czytany co sekundę; mały, więc tanio
             if self.agents_open {
                 self.alog = px_agent::log_tail(6)
             }
@@ -72,9 +74,11 @@ impl App {
         let busy = matches!(self.upd, update::State::Installing(..))
             || self.boot.is_some()
             || self.deleting
+            || self.archiving()
             || self.disks.iter().any(|d| d.job.is_some())
             || self.bench.is_some()
             || self.dupjob.is_some()
+            || self.waiting.is_some()
             || self.exec.as_ref().is_some_and(|e| e.report.is_none());
         self.ctx.request_repaint_after(std::time::Duration::from_millis(if busy { 120 } else { 1000 }));
     }
@@ -88,12 +92,17 @@ impl App {
         }
         // sprawdzanie zagląda na dysk, więc nie może blokować okna
         self.issues.clear();
+        self.cards.clear();
+        self.forget_sizes();
         self.checking = !self.plan.ops.is_empty();
         if self.checking {
             let (plan, trees, rev) = (self.plan.clone(), self.trees.clone(), self.trev);
             self.bg(move || {
                 let t: Vec<&Tree> = trees.iter().flatten().map(|t| &**t).collect();
-                Msg::Issues(rev, plan.validate(&t))
+                let v = plan.validate(&t);
+                let ties = px_plan::Ties::new(&plan.ops);
+                let cards = crate::planning::problems::review(&plan.ops, &v, &ties);
+                Msg::Issues(rev, v, cards, ties)
             });
         }
         let cx = Cx { trees: &self.trees, ov: &self.ov, plan: &self.plan };

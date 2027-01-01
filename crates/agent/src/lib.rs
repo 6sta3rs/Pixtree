@@ -13,8 +13,8 @@ mod proposals;
 mod tests;
 mod text;
 
-pub use chat::{chat_langs, chat_prompt, chat_reply, say};
-pub use config::{config, load_protected, set_config};
+pub use chat::{chat_langs, chat_prompt, chat_reply, failed, say};
+pub use config::{config, load_protected, set_config, set_language};
 pub use journal::{log, log_tail};
 pub use notes::{answer_note, notes, set_note};
 pub use paths::{drive_path, refuse};

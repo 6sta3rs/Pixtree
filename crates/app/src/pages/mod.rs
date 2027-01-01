@@ -10,7 +10,8 @@ mod table;
 mod types;
 
 pub(crate) use bench::bench_report;
-pub(crate) use plan::op_size;
+pub(crate) use plan::{op_size, whole, wrap};
+pub(crate) use settings::tabs;
 pub(crate) use table::{on_disk, RULES};
 
 use self::{

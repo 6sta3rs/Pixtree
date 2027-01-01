@@ -1,5 +1,6 @@
 //! Propozycje agentów i ich dostęp.
 use crate::commands::*;
+use px_agent::Proposal;
 use px_plan::Op;
 
 impl App {
@@ -7,12 +8,46 @@ impl App {
         self.agents_open = !self.agents_open;
         self.alog = px_agent::log_tail(6)
     }
+    /// Propozycje spoza czatu. Te z czatu widać w rozmowie, która je zrobiła.
+    pub(crate) fn outside(&self) -> impl Iterator<Item = &Proposal> {
+        let mine = |id: &str| self.notes.iter().flat_map(|n| &n.chat).any(|t| t.proposal == id);
+        self.props.iter().filter(move |p| !mine(&p.id))
+    }
     pub(crate) fn accept_proposal(&mut self, id: String, pick: Vec<usize>) {
         let Some(p) = self.props.iter().find(|p| p.id == id).cloned() else { return };
-        let n = pick.len() as u64;
         let task = p.who.clone();
-        let ops: Vec<Op> =
-            pick.iter().filter_map(|&i| p.items.get(i)).map(|i| Op { task: task.clone(), ..i.op.clone() }).collect();
+        let same = |x: &Op, o: &Op| px_core::norm(&x.src) == px_core::norm(&o.src);
+        let picked: Vec<_> = pick.iter().filter_map(|&i| p.items.get(i)).collect();
+        // odznaczone przeniesienie miało coś uratować przed usunięciem z tej samej propozycji, chyba że robi to już plan
+        let saved = |o: &Op| self.plan.ops.iter().any(|x| !matches!(x.kind, Kind::Delete | Kind::NewDir) && same(x, o));
+        let all = p.items.iter().filter(|i| picked.contains(i) || !saved(&i.op));
+        let plan = |ops: Vec<Op>| px_plan::Plan { ops, tasks: vec![] };
+        let mut new = plan(picked.iter().map(|i| i.op.clone()).collect());
+        let gone = new.settle(&plan(all.map(|i| i.op.clone()).collect()));
+        // tych usunięć nigdy nie było w planie, więc Ctrl+Z by ich nie przywróciło
+        let left_out = match &gone[..] {
+            [] => None,
+            [o] => Some(trf!("Nie dodałem usunięcia: {}", "Delete not added: {}", crate::panels::leaf(&o.src))),
+            v => Some(trf!("Nie dodałem usunięć: {}", "Deletes not added: {}", v.len())),
+        };
+        let tell = |a: &mut App| {
+            if let Some(l) = &left_out {
+                let t = tr!(
+                    "Czeka na zmianę, której nie zaznaczyłeś. Zaznacz obie.",
+                    "It waits for a change you did not select. Select both."
+                );
+                a.note(l, t, false)
+            }
+        };
+        let had = self.undo.len();
+        if new.ops.is_empty() {
+            // Ctrl+Z ma cofnąć ten krok, który nic nie zmienił, a nie coś wcześniejszego
+            self.undo.push(Und::Plan(self.plan.clone()));
+            return tell(self);
+        }
+        let n = new.ops.len() as u64;
+        let size = picked.iter().filter(|i| new.ops.contains(&i.op)).map(|i| i.size).sum();
+        let ops: Vec<Op> = new.ops.into_iter().map(|o| Op { task: task.clone(), ..o }).collect();
         let mut replaced = vec![];
         if self.edit_plan(|q| {
             if !task.is_empty() && !q.tasks.iter().any(|t| t.0 == task) {
@@ -43,16 +78,21 @@ impl App {
                     false,
                 );
             }
+            tell(self);
+            if self.undo.len() == had {
+                self.undo.push(Und::Plan(self.plan.clone()))
+            }
             px_agent::close(&id, &trf!("przyjęte {n} z {}", "accepted {n} of {}", p.items.len()));
             self.props.retain(|p| p.id != id);
+            self.chat_added(&id, n, size);
             self.s.plan_open = true;
-            self.agents_open = !self.props.is_empty()
+            self.agents_open &= self.outside().count() > 0
         }
     }
     pub(crate) fn reject_proposal(&mut self, id: String) {
         px_agent::close(&id, tr!("odrzucone", "rejected"));
         self.props.retain(|p| p.id != id);
-        self.agents_open = !self.props.is_empty()
+        self.agents_open &= self.outside().count() > 0
     }
     pub(crate) fn block_agent(&mut self, who: String) {
         self.acfg = px_agent::config();

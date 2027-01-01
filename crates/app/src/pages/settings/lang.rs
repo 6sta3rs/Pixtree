@@ -65,10 +65,10 @@ pub(super) fn tab(a: &mut App, ui: &Ui, p: &Painter, x: f32, e: f32, mut y: f32)
     y += 44.0;
     let polish = !px_core::lang::system_english();
     let now = match (polish, px_core::lang::en()) {
-        (true, false) => "Teraz: polski, jak Windows",
-        (false, false) => "Teraz: angielski, jak Windows",
-        (true, true) => "Now: Polish, as Windows",
-        (false, true) => "Now: English, as Windows",
+        (true, false) => "Teraz: polski",
+        (false, false) => "Teraz: angielski",
+        (true, true) => "Now: Polish",
+        (false, true) => "Now: English",
     };
     let cards = [
         ("sys", tr!("Systemowy", "System"), now),
@@ -85,11 +85,7 @@ pub(super) fn tab(a: &mut App, ui: &Ui, p: &Painter, x: f32, e: f32, mut y: f32)
         radio(p, c.left() + 20.0, c.top() + 22.0, on);
         tb(p, c.left() + 36.0, c.top() + 22.0, name, WH, 13.0);
         t(p, c.left() + 36.0, c.top() + 42.0, sub, TX, 12.0);
-        let ex = if *code == "en" || (*code == "sys" && !polish) {
-            "Scan · Free · Move"
-        } else {
-            "Skanuj · Wolne · Przenieś"
-        };
+        let ex = if *code == "en" || (*code == "sys" && !polish) { "Scan · Free" } else { "Skanuj · Wolne" };
         t(p, c.left() + 36.0, c.top() + 66.0, ex, DIM, 11.0);
         flag(p, code, c.right() - 50.0, c.top() + 12.0, 2.0);
         if *code == "sys" {
