@@ -2,7 +2,6 @@
 use crate::archive::{Archive, Task};
 use crate::commands::*;
 use px_core::inside;
-use px_plan::Op;
 
 impl App {
     pub(crate) fn archive(&mut self, extract: bool) {
@@ -34,13 +33,6 @@ impl App {
         );
         self.note(tr!("Trwa archiwum", "The archive is running"), &l, true);
         true
-    }
-    /// Spakowane oryginały trafiają do planu, nigdy od razu do Kosza.
-    pub(crate) fn plan_originals(&mut self, v: Vec<String>) {
-        let del = |src| Op { kind: Kind::Delete, src, dst: String::new(), task: String::new() };
-        if !self.warn_protected(&v) && self.edit_plan(|p| p.add_many(v.into_iter().map(del).collect())) {
-            self.s.plan_open = true
-        }
     }
     /// Co klatkę: odbiera wynik i dokłada go do drzew, gdy nikt inny ich teraz nie podmienia.
     pub(crate) fn archive_tick(&mut self) {

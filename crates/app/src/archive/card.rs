@@ -17,27 +17,19 @@ const MOST: usize = 6;
 pub(crate) fn draw(a: &mut App, ctx: &egui::Context, r: Rect, plan: Option<Rect>) -> Option<f32> {
     let q = seat(a, r, plan, WIDTH, a.arc.as_ref()?.height());
     let x = a.arc.as_mut()?;
-    let left: Vec<String> = x.smaller.iter().filter(|p| a.plan.state(p) == px_plan::State::None).cloned().collect();
-    let hit = egui::Area::new(egui::Id::unique("archive"))
+    let shut = egui::Area::new(egui::Id::unique("archive"))
         .order(egui::Order::Middle)
         .fixed_pos(q.min)
         .constrain(false)
         .show(ctx, |ui| {
             ui.allocate_space(q.size());
-            x.card(ui, q, left.len())
+            x.card(ui, q)
         })
         .inner;
-    match hit {
-        Some(Hit::Close) => a.arc = None,
-        Some(Hit::Plan) => a.plan_originals(left),
-        None => {}
+    if shut {
+        a.arc = None
     }
     Some(q.top())
-}
-pub(super) enum Hit {
-    Close,
-    /// oryginały do usunięcia w planie
-    Plan,
 }
 impl Archive {
     fn title(&self) -> String {
@@ -84,8 +76,8 @@ impl Archive {
             82.0 + 18.0 * self.rows().len() as f32
         }
     }
-    /// `left`: ile oryginałów można jeszcze dodać do planu; małe okno nie ma planu, więc podaje 0.
-    pub(super) fn card(&mut self, ui: &Ui, q: Rect, left: usize) -> Option<Hit> {
+    /// Rysuje kartę; true: zamknięta.
+    pub(super) fn card(&mut self, ui: &Ui, q: Rect) -> bool {
         let p = ui.painter();
         let (x, y, max) = (q.left() + 14.0, q.top(), q.width() - 28.0);
         let (title, bad) = (self.title(), !self.runs() && self.done.iter().any(|d| d.err));
@@ -119,7 +111,7 @@ impl Archive {
             if button(ui, b(0.0, 110.0), tr!("Zatrzymaj", "Stop"), None, st) {
                 self.stop()
             }
-            return None;
+            return false;
         }
         let rows = self.rows();
         for (i, (s, c)) in rows.iter().enumerate() {
@@ -132,14 +124,6 @@ impl Archive {
                 std::thread::spawn(move || px_plan::show_in_explorer(&f));
             }
         }
-        let l = if left == 1 {
-            tr!("Usuń oryginał w planie", "Delete original in plan")
-        } else {
-            tr!("Usuń oryginały w planie", "Delete originals in plan")
-        };
-        if left > 0 && button(ui, b(268.0, 184.0), l, None, St::Plain) {
-            return Some(Hit::Plan);
-        }
-        button(ui, b(0.0, 80.0), tr!("Zamknij", "Close"), None, St::Primary).then_some(Hit::Close)
+        button(ui, b(0.0, 80.0), tr!("Zamknij", "Close"), None, St::Primary)
     }
 }

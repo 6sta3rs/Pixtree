@@ -243,12 +243,8 @@ fn archive_card_shows_the_work_and_the_result() {
     }
     let v = frame(&mut a, vec![]);
     assert!(has(&v, "Skompresowane: telemetry.log.pxt") && has(&v, "% mniej") && has(&v, "Zamknij"), "{v:?}");
-    // następny krok: oryginał do planu, nigdy od razu
-    let offer = "Usuń oryginał w planie";
-    assert!(has(&v, offer), "{v:?}");
-    a.plan_originals(vec![f.clone()]);
-    assert_eq!(a.plan.ops, [op(Kind::Delete, &f, "")]);
-    assert!(!a.deleting && !has(&frame(&mut a, vec![]), offer));
+    // program nie podsuwa usunięcia oryginału: archiwum nie ma wszystkiego, na przykład dodatkowych strumieni
+    assert!(!has(&v, "Usuń"), "{v:?}");
     assert!(std::path::Path::new(&f).exists(), "oryginał zostaje");
     std::fs::remove_dir_all(&d).unwrap();
 }

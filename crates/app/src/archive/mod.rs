@@ -24,8 +24,6 @@ pub(crate) struct Archive {
     done: Vec<Done>,
     /// nowe pliki i foldery, których drzewa jeszcze nie pokazują
     pub fresh: Vec<String>,
-    /// oryginały, z których wyszło mniejsze archiwum
-    pub smaller: Vec<String>,
 }
 /// Skończona praca, gotowa do pokazania.
 struct Done {
@@ -33,13 +31,11 @@ struct Done {
     lines: Vec<(String, Color32)>,
     err: bool,
     path: Option<String>,
-    smaller: bool,
 }
 impl Archive {
     pub fn new(mut v: VecDeque<Task>) -> Option<Self> {
         let now = v.pop_front()?;
-        let mut a =
-            Archive { p: Default::default(), now, run: None, queue: v, done: vec![], fresh: vec![], smaller: vec![] };
+        let mut a = Archive { p: Default::default(), now, run: None, queue: v, done: vec![], fresh: vec![] };
         a.start();
         Some(a)
     }
@@ -56,9 +52,6 @@ impl Archive {
         let Some(j) = self.run.take_if(|j| j.is_finished()) else { return };
         let d = j.join().unwrap_or_else(|_| failed(&self.now, crash()));
         self.fresh.extend(d.path.clone());
-        if d.smaller {
-            self.smaller.push(self.now.0.clone())
-        }
         self.done.push(d);
         if let Some(n) = self.queue.pop_front() {
             self.now = n;
@@ -83,7 +76,7 @@ fn failed(t: &Task, e: &str) -> Done {
     let mut c = e.chars();
     let e = c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect());
     let kept = tr!("Oryginał jest nietknięty.", "The original is untouched.").to_string();
-    Done { title, lines: vec![(e, TX), (kept, DIM)], err: true, path: None, smaller: false }
+    Done { title, lines: vec![(e, TX), (kept, DIM)], err: true, path: None }
 }
 fn stopped(t: &Task) -> Done {
     let text = tr!(
@@ -95,7 +88,6 @@ fn stopped(t: &Task) -> Done {
         lines: vec![(text.into(), TX)],
         err: false,
         path: None,
-        smaller: false,
     }
 }
 fn packed(src: &str, p: &Exec) -> Done {
@@ -105,8 +97,6 @@ fn packed(src: &str, p: &Exec) -> Done {
         Err(None) => return stopped(&t),
         Err(Some(e)) => return failed(&t, &e),
     };
-    // dowiązania mogą nie wrócić z archiwum, więc wtedy program nie podsuwa usunięcia oryginału
-    let smaller = r.links == 0 && less(r.before, r.after) >= LEAST;
     let mut lines = vec![
         saved(r.before, r.after),
         (tr!("Oryginał został na swoim miejscu.", "The original stayed in its place.").into(), TX),
@@ -129,24 +119,13 @@ fn packed(src: &str, p: &Exec) -> Done {
         .into(),
         DIM,
     ));
-    Done {
-        title: trf!("Skompresowane: {}", "Compressed: {}", name(&r.path)),
-        lines,
-        err: false,
-        path: Some(r.path),
-        smaller,
-    }
-}
-/// Od tylu procent mniej archiwum naprawdę oszczędza miejsce.
-const LEAST: u128 = 3;
-fn less(before: u64, after: u64) -> u128 {
-    100 - (after as u128 * 100).div_ceil(before.max(1) as u128).min(100)
+    Done { title: trf!("Skompresowane: {}", "Compressed: {}", name(&r.path)), lines, err: false, path: Some(r.path) }
 }
 /// Rozmiar przed i po. Dane, które się nie kurczą, dostają zdanie wprost zamiast „0% mniej”.
 fn saved(before: u64, after: u64) -> (String, Color32) {
     let (b, a) = (fmt_size(before), fmt_size(after));
-    let less = less(before, after);
-    if less >= LEAST {
+    let less = 100 - (after as u128 * 100).div_ceil(before.max(1) as u128).min(100);
+    if less >= 3 {
         (trf!("{b} → {a}, o {less}% mniej", "{b} → {a}, {less}% less"), WH)
     } else {
         (
@@ -178,13 +157,7 @@ fn unpacked(arc: &str, p: &Exec) -> Done {
         ))
     }
     lines.push((tr!("Archiwum zostało na swoim miejscu.", "The archive stayed in its place.").into(), TX));
-    Done {
-        title: trf!("Wypakowane: {}", "Extracted: {}", name(&r.path)),
-        lines,
-        err: false,
-        path: Some(r.path),
-        smaller: false,
-    }
+    Done { title: trf!("Wypakowane: {}", "Extracted: {}", name(&r.path)), lines, err: false, path: Some(r.path) }
 }
 
 #[cfg(test)]
