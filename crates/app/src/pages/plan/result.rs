@@ -54,6 +54,8 @@ pub(crate) fn result(a: &mut App, ui: &Ui, r: Rect) {
         trf!("Wykonane: {all} {}", "Done: {all} {}", trn!(all as u64, "zmiana", "zmiany", "zmian"; "change", "changes"))
     } else if bad == 0 {
         trf!("Zatrzymane po {} z {all} zmian", "Stopped after {} of {all} changes", rep.done)
+    } else if a.plan.ops.is_empty() {
+        trf!("Wykonane {} z {all}", "Done {} of {all}", rep.done)
     } else {
         trf!("Wykonane {} z {all}, reszta czeka w planie", "Done {} of {all}, the rest waits in the plan", rep.done)
     };

@@ -4,7 +4,8 @@ use px_core::inside;
 
 impl App {
     pub(crate) fn delete_now(&mut self, forever: bool) {
-        if !self.chosen() || self.targets().is_empty() || !self.deleting && self.working() {
+        // w kolejce czeka się tylko na inne usuwanie: cofanie właśnie oddaje pliki, których pytanie jeszcze nie policzyło
+        if !self.chosen() || self.targets().is_empty() || self.del_now.is_none() && self.working() {
             return;
         }
         // wiersz z planu nie jest plikiem: usunięcie go stąd znaczy wycofanie z planu, nigdy skasowanie oryginału

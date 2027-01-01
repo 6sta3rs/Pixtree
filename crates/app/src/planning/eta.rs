@@ -117,7 +117,7 @@ fn queues(jobs: &[Job], st: &[Status], lanes: &[Lane], hash: bool) -> HashMap<Id
 }
 /// „2–9 min”, „poniżej 2 min”, „50 min – 3 h”.
 pub fn span(left: f64) -> String {
-    let (lo, hi) = ((left / SOON / 60.0).round() as u64, (left * LATE / 60.0).ceil() as u64);
+    let (lo, hi) = ((left / SOON / 60.0).floor() as u64, (left * LATE / 60.0).ceil() as u64);
     if lo == 0 {
         return if hi <= 1 {
             tr!("poniżej minuty", "under a minute").into()

@@ -91,8 +91,16 @@ impl App {
             self.qwhen = Some(Instant::now())
         }
         self.deleting = false;
+        // otwarte pytanie o usunięcie mogło policzyć folder, zanim wszystko wróciło
+        self.forget_sizes();
+        self.hold = 0.0;
         self.spare(id);
         let spared = std::mem::take(&mut self.spared);
+        // po nieudanym cofnięciu mogło nie wrócić nic, więc nie twierdzimy, że wróciło
+        let why = match r {
+            Ok(_) => tr!("Zabrałoby to, co wróciło.", "It would take what came back."),
+            Err(_) => tr!("Mogłoby zabrać to, co ma wrócić.", "It could take what is to come back."),
+        };
         let ids = if epoch == self.epoch { ids } else { vec![] };
         match r {
             Ok(note) => {
@@ -118,7 +126,6 @@ impl App {
             }
         }
         if let (Some(t), false) = (&mut self.toast, spared.is_empty()) {
-            let why = tr!("Zabrałoby to, co wróciło.", "It would take what came back.");
             t.text = format!("{}. {why} {}", gone_text(&spared), t.text).trim_end().into();
             t.until += Duration::from_secs(10)
         }

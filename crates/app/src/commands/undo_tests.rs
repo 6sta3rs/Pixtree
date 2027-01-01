@@ -95,6 +95,29 @@ fn undo_takes_out_every_delete_of_what_came_back() {
         std::fs::remove_dir_all(&d).unwrap()
     }
 }
+/// Usunięcie zlecone w trakcie cofania zabrałoby też to, co dopiero wraca: nie czeka w kolejce, a pytanie liczy od nowa.
+#[test]
+fn no_delete_waits_for_an_undo() {
+    let (_g, mut a) = app();
+    let film = (0, RKey::Real(a.trees[0].as_ref().unwrap().find("C:\\A\\proj\\film.mp4").unwrap()));
+    let d = dir("queue");
+    let at = |s: &str| format!("{d}\\{s}");
+    put(&at("F\\a"));
+    a.plan.ops = vec![op(Kind::Move, &at("F\\a"), &at("x\\a"))];
+    let id = run(&mut a, 1).unwrap();
+    a.select(0, film);
+    a.run(Cmd::HistUndo(id));
+    assert!(a.deleting);
+    a.sizes.1.insert(at("F"), Some((0, 0)));
+    for forever in [true, false] {
+        a.delete_now(forever);
+        assert!(a.del_queue.is_empty() && a.del_now.is_none(), "{}", title(&a));
+        assert!(title(&a).contains("Trwa usuwanie albo cofanie"), "{}", title(&a))
+    }
+    wait(&mut a);
+    assert!(Path::new(&at("F\\a")).exists() && a.sizes.1.is_empty());
+    std::fs::remove_dir_all(&d).unwrap()
+}
 /// Ctrl+Z po cofnięciu na dysku nie wkłada takiego usunięcia z powrotem.
 #[test]
 fn second_undo_does_not_bring_the_delete_back() {
