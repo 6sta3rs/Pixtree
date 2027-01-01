@@ -105,7 +105,8 @@ fn packed(src: &str, p: &Exec) -> Done {
         Err(None) => return stopped(&t),
         Err(Some(e)) => return failed(&t, &e),
     };
-    let smaller = less(r.before, r.after) >= LEAST;
+    // dowiązania mogą nie wrócić z archiwum, więc wtedy program nie podsuwa usunięcia oryginału
+    let smaller = r.links == 0 && less(r.before, r.after) >= LEAST;
     let mut lines = vec![
         saved(r.before, r.after),
         (tr!("Oryginał został na swoim miejscu.", "The original stayed in its place.").into(), TX),
