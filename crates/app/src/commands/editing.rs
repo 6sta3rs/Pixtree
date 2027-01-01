@@ -200,6 +200,7 @@ impl App {
             false,
         );
         self.deleting = true;
+        self.spare(id);
         let e = self.epoch;
         self.bg(move || Msg::Undone(e, id, ids, safe(|| px_plan::undo(id)).unwrap_or_else(|| Err(crash().into()))));
     }

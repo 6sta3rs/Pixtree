@@ -45,6 +45,8 @@ impl App {
             cards: vec![],
             waiting: None,
             sure: None,
+            ties: Default::default(),
+            spared: vec![],
             sizes: Default::default(),
             refocus: false,
             fixing: None,

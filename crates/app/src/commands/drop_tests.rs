@@ -5,21 +5,21 @@ use crate::planning::{library, problems::checked, problems::Does};
 use px_plan::{Exec, Op, Plan, Status, Why};
 use std::sync::Arc;
 
-fn dir(name: &str) -> String {
+pub(super) fn dir(name: &str) -> String {
     let d = std::env::temp_dir().join(format!("pixtree-drop-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     std::fs::canonicalize(&d).unwrap().to_string_lossy().trim_start_matches(r"\\?\").to_string()
 }
-fn put(p: &str) {
+pub(super) fn put(p: &str) {
     std::fs::create_dir_all(p.rsplit_once('\\').unwrap().0).unwrap();
     std::fs::write(p, p).unwrap()
 }
-fn junction(link: &str, to: &str) {
+pub(super) fn junction(link: &str, to: &str) {
     let c = std::process::Command::new("cmd").args(["/c", "mklink", "/J", link, to]).output().unwrap();
     assert!(c.status.success())
 }
-fn check(a: &mut App) {
+pub(super) fn check(a: &mut App) {
     a.issues = a.plan.validate(&[]);
     a.cards = checked(&a.plan.ops, &a.issues)
 }

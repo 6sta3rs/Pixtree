@@ -30,7 +30,12 @@ impl App {
             self.note(tr!("Tego nie da się dodać do planu", "This cannot be added to the plan"), &e, true);
             return None;
         }
-        let gone = if settle { self.plan.settle(&old) } else { vec![] };
+        // zależności z ostatniego sprawdzenia: liczenie od nowa przy tysiącach zmian zatrzymałoby okno
+        let gone = match settle {
+            true if self.ties.of(&old.ops) => self.plan.settle_by(&self.ties),
+            true => self.plan.settle(&old),
+            false => vec![],
+        };
         if old != self.plan {
             self.undo.push(Und::Plan(old));
             self.save_plan();

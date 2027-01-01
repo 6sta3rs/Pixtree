@@ -1,8 +1,8 @@
 //! Co zatrzymuje plan i jakim jednym kliknięciem ruszyć dalej. Pierwszy wybór jest zalecany.
-use crate::commands::{target_busy, Cmd, Fix};
+use crate::commands::{taken, Cmd, Fix};
 use crate::state::Page;
 use px_core::inside;
-use px_plan::{Issue, Kind, Level, Op, Status, Ties, Why};
+use px_plan::{key, Issue, Kind, Level, Op, Status, Ties, Why};
 use std::collections::HashSet;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -33,10 +33,14 @@ type Found = (Option<usize>, Why, bool, String, String);
 /// Tyle podobnych problemów ma osobne karty; więcej trafia na jedną.
 const APART: usize = 4;
 
-/// Karty z wyniku sprawdzania.
+#[cfg(test)]
 pub fn checked(ops: &[Op], issues: &[Issue]) -> Vec<Card> {
+    review(ops, issues, &Ties::new(ops))
+}
+/// Karty z wyniku sprawdzania.
+pub fn review(ops: &[Op], issues: &[Issue], ties: &Ties) -> Vec<Card> {
     let bad = |i: &Issue| i.level == Level::Error;
-    cards(ops, issues.iter().map(|i| (i.op, i.why, bad(i), i.title.clone(), i.text.clone())).collect(), false)
+    cards(ops, issues.iter().map(|i| (i.op, i.why, bad(i), i.title.clone(), i.text.clone())).collect(), ties, false)
 }
 /// Karty z wykonania. `left` to plan z tym, co zostało. To, co widać też bez wykonywania, znajdzie samo ponowne sprawdzenie.
 pub fn after_run(left: &[Op], st: &[Status]) -> Vec<Card> {
@@ -45,7 +49,7 @@ pub fn after_run(left: &[Op], st: &[Status]) -> Vec<Card> {
         Status::Failed(w, m) => Some((Some(i), *w, true, title(*w, left.get(i)?)?.to_string(), m.clone())),
         _ => None,
     });
-    cards(left, found.collect(), true)
+    cards(left, found.collect(), &Ties::new(left), true)
 }
 fn title(w: Why, o: &Op) -> Option<&'static str> {
     Some(match w {
@@ -65,7 +69,7 @@ fn title(w: Why, o: &Op) -> Option<&'static str> {
         _ => return None,
     })
 }
-fn cards(ops: &[Op], found: Vec<Found>, ran: bool) -> Vec<Card> {
+fn cards(ops: &[Op], found: Vec<Found>, ties: &Ties, ran: bool) -> Vec<Card> {
     let mut out: Vec<(String, Vec<usize>, Found)> = vec![];
     for f in &found {
         let n = found.iter().filter(|g| g.1 == f.1).count();
@@ -75,20 +79,19 @@ fn cards(ops: &[Op], found: Vec<Found>, ran: bool) -> Vec<Card> {
             Why::Loop => false,
             _ => n <= APART,
         };
-        let key = format!("{:?}{}{}", f.1, f.3, if own { &f.4 } else { "" });
-        match out.iter_mut().find(|x| x.0 == key) {
+        let id = format!("{:?}{}{}", f.1, f.3, if own { &f.4 } else { "" });
+        match out.iter_mut().find(|x| x.0 == id) {
             Some(x) => x.1.extend(f.0),
-            None => out.push((key, f.0.into_iter().collect(), f.clone())),
+            None => out.push((id, f.0.into_iter().collect(), f.clone())),
         }
     }
     out.sort_by_key(|x| !x.2 .2);
-    let ties = Ties::new(if out.is_empty() { &[] } else { ops });
     out.into_iter()
         .map(|(_, mut v, (_, why, bad, title, text))| {
             v.retain(|&i| i < ops.len());
             v.sort();
             v.dedup();
-            let (btn, auto) = if v.is_empty() { (vec![], false) } else { choices(ops, &ties, &v, why, ran) };
+            let (btn, auto) = if v.is_empty() { (vec![], false) } else { choices(ops, ties, &v, why, ran) };
             Card { bad, title, text, ops: list(ops, &v), btn, auto: auto && bad }
         })
         .collect()
@@ -160,8 +163,9 @@ fn choices(ops: &[Op], ties: &Ties, mine: &[usize], why: Why, ran: bool) -> (Vec
         Why::Exists | Why::Taken => {
             let mut v = vec![fix(tr!("Zachowaj oba", "Keep both"), Fix::Beside(all.clone()))];
             // celu, w którym leży źródło, nie da się zastąpić, a z tym, co plan już zmienia, nie wiadomo, co by się stało
+            let busy = if why == Why::Exists { taken(ops) } else { Default::default() };
             if why == Why::Exists
-                && all.iter().all(|o| !o.dst.is_empty() && !inside(&o.src, &o.dst) && !target_busy(ops, o))
+                && all.iter().all(|o| !o.dst.is_empty() && !inside(&o.src, &o.dst) && !busy.contains(&key(&o.dst)))
             {
                 v.push(fix(tr!("Zastąp, stare do Kosza", "Replace, old to Bin"), Fix::Swap(all.clone())))
             }

@@ -3,6 +3,7 @@ use super::*;
 use crate::pages::on_disk;
 use px_core::norm;
 use px_plan::{exists, key, Op, Plan};
+use std::collections::{HashMap, HashSet};
 
 /// Operacje są podane w całości, bo ich numery zmieniają się po każdej edycji. Tej, której już nie ma, naprawa nie rusza.
 #[derive(Clone, Debug, PartialEq)]
@@ -28,19 +29,27 @@ fn target(o: &Op) -> &str {
         &o.dst
     }
 }
-/// Czy to, co stoi w miejscu celu, ma już w planie własną zmianę. Zastąpienie by ją po cichu skasowało.
-pub(crate) fn target_busy(ops: &[Op], o: &Op) -> bool {
-    let t = key(&o.dst);
-    ops.iter().any(|x| key(&x.src) == t)
+/// To, co ma już w planie własną zmianę. Zastąpienie by ją po cichu skasowało. Pyta dysk, więc raz na całą naprawę.
+pub(crate) fn taken(ops: &[Op]) -> HashSet<String> {
+    ops.iter().map(|o| key(&o.src)).collect()
+}
+/// Ile zmian trafia w które miejsce i foldery nad tymi miejscami.
+fn aims(ops: &[Op]) -> (HashMap<String, usize>, HashSet<String>) {
+    let (mut at, mut over) = (HashMap::new(), HashSet::new());
+    for t in ops.iter().map(|o| norm(target(o))) {
+        over.extend(std::path::Path::new(&t).ancestors().skip(1).map(|u| u.to_string_lossy().into_owned()));
+        *at.entry(t).or_insert(0) += 1
+    }
+    (at, over)
 }
 /// Pierwsza wolna nazwa obok `path`: ani na dysku, ani w planie.
-fn free_name(p: &Plan, path: &str, file: bool) -> String {
+fn free_name(at: &HashMap<String, usize>, path: &str, file: bool) -> String {
     let (dir, name) = path.rsplit_once('\\').unwrap_or(("", path));
     let (stem, ext) = match name.rfind('.').filter(|&i| file && i > 0) {
         Some(i) => name.split_at(i),
         None => (name, ""),
     };
-    let taken = |s: &str| exists(s) || p.ops.iter().any(|o| norm(target(o)) == norm(s));
+    let taken = |s: &str| at.contains_key(&norm(s)) || exists(s);
     (2..).map(|n| format!("{dir}\\{stem} ({n}){ext}")).find(|s| !taken(s)).unwrap_or_default()
 }
 /// Ruch w samym planie; plików nie dotyka.
@@ -48,14 +57,21 @@ pub(crate) fn apply(p: &mut Plan, f: &Fix) -> Result<(), String> {
     match f {
         Fix::Drop(v) | Fix::Only(v) => p.ops.retain(|o| !v.contains(o)),
         Fix::Beside(v) => {
+            let (mut at, mut over) = aims(&p.ops);
             for o in v {
                 let Some(i) = p.ops.iter().position(|x| x == o) else { continue };
                 let old = target(o).to_string();
-                let new = free_name(p, &old, std::path::Path::new(&o.src).is_file());
-                if p.ops.iter().filter(|x| norm(target(x)) == norm(&old)).count() == 1 {
+                let new = free_name(&at, &old, std::path::Path::new(&o.src).is_file());
+                let n = at.entry(norm(&old)).or_default();
+                if *n == 1 && over.contains(&norm(&old)) {
                     // to, co miało trafić do środka, idzie za nową nazwą
-                    retarget(p, &old, &new)
-                } else if o.kind == Kind::NewDir {
+                    retarget(p, &old, &new);
+                    (at, over) = aims(&p.ops);
+                    continue;
+                }
+                *n = n.saturating_sub(1);
+                *at.entry(norm(&new)).or_default() += 1;
+                if o.kind == Kind::NewDir {
                     p.ops[i].src = new
                 } else {
                     p.ops[i].dst = new
@@ -63,16 +79,18 @@ pub(crate) fn apply(p: &mut Plan, f: &Fix) -> Result<(), String> {
             }
         }
         Fix::Swap(v) => {
-            for o in v.iter().filter(|o| p.ops.contains(o)).collect::<Vec<_>>() {
-                if target_busy(&p.ops, o) {
+            let (mut busy, mut old) = (taken(&p.ops), vec![]);
+            for o in v.iter().filter(|o| p.ops.contains(o)) {
+                if !busy.insert(key(&o.dst)) {
                     return Err(trf!(
                         "Plan zmienia już to, co tam stoi: {}",
                         "The plan already changes what is there: {}",
                         o.dst
                     ));
                 }
-                p.add(Op { kind: Kind::Delete, src: o.dst.clone(), dst: String::new(), task: o.task.clone() })?
+                old.push(Op { kind: Kind::Delete, src: o.dst.clone(), dst: String::new(), task: o.task.clone() })
             }
+            p.add_many(old)?
         }
         _ => {}
     }
@@ -116,8 +134,8 @@ impl App {
     pub(crate) fn fix_picked(&mut self, path: String, to: bool) {
         let Some(o) = self.fixing.take() else { return };
         let name = o.dst.rsplit('\\').next().unwrap_or("").to_string();
-        // źródło znalazł użytkownik, więc usunięcie, które na nie czekało, może zostać
-        self.edit(false, |p| {
+        // źródło znalazł użytkownik, więc usunięcie, które na nie czekało, może zostać; stare, którego miejsca już nic nie zajmie, nie
+        let gone = self.edit(to, |p| {
             if let Some(x) = p.ops.iter_mut().find(|x| **x == o) {
                 if to {
                     x.dst = format!("{}\\{name}", path.trim_end_matches('\\'))
@@ -127,6 +145,7 @@ impl App {
             }
             Ok(())
         });
+        self.tell_gone(&gone.unwrap_or_default())
     }
     /// Kosz tego nie przyjął, a użytkownik potwierdził usunięcie na stałe.
     fn forever(&mut self, v: Vec<Op>) {

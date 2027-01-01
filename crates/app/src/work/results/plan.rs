@@ -1,8 +1,12 @@
 //! Wyniki: wykonany plan i cofnięcie zmiany.
-use crate::{state::*, work::*};
+use crate::{
+    planning::{gone_text, library::file},
+    state::*,
+    work::*,
+};
 use px_core::{Id, Tree, ROOT};
 use px_plan::{Kind, Plan, Status};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use std::{collections::HashSet, sync::Arc};
 
 impl App {
@@ -50,11 +54,45 @@ impl App {
             }
         }
     }
+    /// Bramka każdego cofnięcia: żadne usunięcie nie zabierze tego, co ono oddaje. Ani z otwartego planu, ani z tego,
+    /// co przywróci Ctrl+Z, ani z planów na liście. Raz przed startem, bo po awarii zostałby sam plan, i raz po końcu.
+    pub(crate) fn spare(&mut self, id: u64) {
+        let back = px_plan::undo_brings(id);
+        let other = self.lib.list.iter().filter(|e| self.lib.active.as_ref() != Some(&e.id)).map(|e| file(&e.id));
+        let mut saved: Vec<_> = other.filter_map(|f| Some((Plan::load(&f).ok()?, f))).collect();
+        let was: Vec<usize> = saved.iter().map(|x| x.0.ops.len()).collect();
+        let mut all = vec![&mut self.plan];
+        all.extend(saved.iter_mut().map(|x| &mut x.0));
+        let mine = all.len();
+        all.extend(self.undo.iter_mut().filter_map(|u| if let Und::Plan(p) = u { Some(p) } else { None }));
+        // usunięcie znane już tylko z Ctrl+Z użytkownik sam wcześniej wycofał, więc o nim nie mówimy
+        let gone: Vec<_> = px_plan::spare(&mut all, &back).into_iter().take(mine).flatten().collect();
+        for ((p, f), n) in saved.iter().zip(was) {
+            if p.ops.len() != n {
+                self.err(tr!("Nie zapisałem planu", "Could not save the plan"), p.save(f))
+            }
+        }
+        if !gone.is_empty() {
+            self.save_plan()
+        }
+        for o in gone {
+            if !self.spared.contains(&o) {
+                self.spared.push(o)
+            }
+        }
+        // karty wykonania opisują stan sprzed cofnięcia
+        if let Some(e) = &mut self.exec {
+            e.cards.clear()
+        }
+        self.sure = None
+    }
     pub(crate) fn got_undone(&mut self, epoch: u64, id: u64, ids: Vec<(u8, Id)>, r: Result<String, String>) {
         if !self.query.is_empty() {
             self.qwhen = Some(Instant::now())
         }
         self.deleting = false;
+        self.spare(id);
+        let spared = std::mem::take(&mut self.spared);
         let ids = if epoch == self.epoch { ids } else { vec![] };
         match r {
             Ok(note) => {
@@ -78,6 +116,11 @@ impl App {
                 self.refresh_loaded();
                 self.note(tr!("Nie udało się cofnąć", "Could not undo"), &e, true)
             }
+        }
+        if let (Some(t), false) = (&mut self.toast, spared.is_empty()) {
+            let why = tr!("Zabrałoby to, co wróciło.", "It would take what came back.");
+            t.text = format!("{}. {why} {}", gone_text(&spared), t.text).trim_end().into();
+            t.until += Duration::from_secs(10)
         }
         self.hist = px_plan::history();
         (self.types, self.dirty) = (None, true);

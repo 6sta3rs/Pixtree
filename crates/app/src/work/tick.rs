@@ -100,8 +100,9 @@ impl App {
             self.bg(move || {
                 let t: Vec<&Tree> = trees.iter().flatten().map(|t| &**t).collect();
                 let v = plan.validate(&t);
-                let cards = crate::planning::problems::checked(&plan.ops, &v);
-                Msg::Issues(rev, v, cards)
+                let ties = px_plan::Ties::new(&plan.ops);
+                let cards = crate::planning::problems::review(&plan.ops, &v, &ties);
+                Msg::Issues(rev, v, cards, ties)
             });
         }
         let cx = Cx { trees: &self.trees, ov: &self.ov, plan: &self.plan };

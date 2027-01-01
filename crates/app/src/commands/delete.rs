@@ -108,7 +108,9 @@ impl App {
             );
         }
         self.deleting = true;
-        self.del_now = Some(DelNow { paths: paths.clone(), label, forever, at: std::time::Instant::now() });
+        // ze skasowanym dowiązaniem nie byłoby już widać, że plan przez nie coś ratował
+        let ties = if self.ties.of(&self.plan.ops) { self.ties.clone() } else { px_plan::Ties::new(&self.plan.ops) };
+        self.del_now = Some(DelNow { paths: paths.clone(), label, forever, at: std::time::Instant::now(), ties });
         self.bg(move || {
             // od szukania duplikatów pliki mogły się zmienić
             let bad = keep

@@ -24,7 +24,7 @@ pub enum Msg {
     Note(String, bool),
     Undone(u64, u64, Vec<(u8, Id)>, Result<String, String>),
     Admin(Result<(), String>),
-    Issues(u64, Vec<px_plan::Issue>, Vec<Card>),
+    Issues(u64, Vec<px_plan::Issue>, Vec<Card>, px_plan::Ties),
     /// (numer liczenia, rozmiary i ścieżki)
     Sizes(u64, Vec<((u64, u64), String)>),
     /// (sprawdzenie ciche, przy starcie; wynik)
@@ -69,9 +69,9 @@ impl App {
             Msg::Update(quiet, r) => self.got_update(quiet, r),
             Msg::Installed(n, r) => self.got_installed(n, r),
             Msg::Undone(epoch, id, ids, r) => self.got_undone(epoch, id, ids, r),
-            Msg::Issues(rev, v, cards) => {
+            Msg::Issues(rev, v, cards, ties) => {
                 if rev == self.trev {
-                    (self.issues, self.cards, self.checking) = (v, cards, false)
+                    (self.issues, self.cards, self.ties, self.checking) = (v, cards, ties, false)
                 }
             }
             Msg::Sizes(n, v) => self.got_sizes(n, v),

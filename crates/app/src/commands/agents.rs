@@ -24,8 +24,26 @@ impl App {
         let plan = |ops: Vec<Op>| px_plan::Plan { ops, tasks: vec![] };
         let mut new = plan(picked.iter().map(|i| i.op.clone()).collect());
         let gone = new.settle(&plan(all.map(|i| i.op.clone()).collect()));
+        // tych usunięć nigdy nie było w planie, więc Ctrl+Z by ich nie przywróciło
+        let left_out = match &gone[..] {
+            [] => None,
+            [o] => Some(trf!("Nie dodałem usunięcia: {}", "Delete not added: {}", crate::panels::leaf(&o.src))),
+            v => Some(trf!("Nie dodałem usunięć: {}", "Deletes not added: {}", v.len())),
+        };
+        let tell = |a: &mut App| {
+            if let Some(l) = &left_out {
+                let t = tr!(
+                    "Czeka na zmianę, której nie zaznaczyłeś. Zaznacz obie.",
+                    "It waits for a change you did not select. Select both."
+                );
+                a.note(l, t, false)
+            }
+        };
+        let had = self.undo.len();
         if new.ops.is_empty() {
-            return self.tell_gone(&gone);
+            // Ctrl+Z ma cofnąć ten krok, który nic nie zmienił, a nie coś wcześniejszego
+            self.undo.push(Und::Plan(self.plan.clone()));
+            return tell(self);
         }
         let n = new.ops.len() as u64;
         let size = picked.iter().filter(|i| new.ops.contains(&i.op)).map(|i| i.size).sum();
@@ -60,7 +78,10 @@ impl App {
                     false,
                 );
             }
-            self.tell_gone(&gone);
+            tell(self);
+            if self.undo.len() == had {
+                self.undo.push(Und::Plan(self.plan.clone()))
+            }
             px_agent::close(&id, &trf!("przyjęte {n} z {}", "accepted {n} of {}", p.items.len()));
             self.props.retain(|p| p.id != id);
             self.chat_added(&id, n, size);

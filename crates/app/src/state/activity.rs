@@ -38,6 +38,8 @@ pub struct DelNow {
     pub label: String,
     pub forever: bool,
     pub at: Instant,
+    /// na co czekały usunięcia z planu, zanim cokolwiek zniknęło z dysku
+    pub ties: px_plan::Ties,
 }
 pub enum Und {
     Plan(Plan),

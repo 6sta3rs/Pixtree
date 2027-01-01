@@ -72,6 +72,10 @@ pub struct App {
     pub(crate) plan_reveal: bool,
     pub issues: Vec<px_plan::Issue>,
     pub checking: bool,
+    /// na co czekają usunięcia z planu, policzone razem z `issues`
+    pub(crate) ties: px_plan::Ties,
+    /// usunięcia wycofane z planu przez trwające cofanie; powie o nich dymek na końcu
+    pub(crate) spared: Vec<px_plan::Op>,
     /// problemy z `issues` razem z wyborami
     pub cards: Vec<crate::planning::problems::Card>,
     /// zlecony start planu czeka na koniec skanu, sprawdzania albo usuwania: (plan, ile operacji już wtedy stało)

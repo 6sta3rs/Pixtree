@@ -19,12 +19,14 @@ mod updates;
 mod drop_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod undo_tests;
 
 use crate::planning::*;
 use crate::{model::*, state::*, work::*};
 pub use ai::AiCmd;
 use eframe::egui;
-pub(crate) use fix::target_busy;
+pub(crate) use fix::taken;
 pub use fix::Fix;
 pub use plans::PlanCmd;
 use px_core::Id;
