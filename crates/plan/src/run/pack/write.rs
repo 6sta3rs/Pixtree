@@ -3,7 +3,7 @@ use super::{
     belt::belt,
     flow::frames,
     names::{keep, parts},
-    place, BLOCK, EXT,
+    place, BLOCK, EXT, LEVEL,
 };
 use crate::{
     path::*,
@@ -171,7 +171,7 @@ fn archive(l: &[Ent], s: &Path, top: &str, part: &Path, p: &Exec) -> Res<Hash> {
     };
     let squeeze = |b: Vec<u8>| {
         let go = || {
-            let mut z = zstd::bulk::Compressor::new(3)?;
+            let mut z = zstd::bulk::Compressor::new(LEVEL)?;
             z.include_checksum(true)?;
             z.compress(&b)
         };
