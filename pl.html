@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pixtree: co zajmuje miejsce na dysku</title>
+<meta name="description" content="Pixtree pokazuje, co zajmuje miejsce na dyskach, i pomaga zaplanować porządki.">
+<meta name="theme-color" content="#111111">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20fill%3D%22%23888%22%20viewBox%3D%220%200%2012%2012%22%20width%3D%2248%22%20height%3D%2248%22%20aria-hidden%3D%22true%22%3E%3Cpath%20d%3D%22M0%200h12v1h-12zM0%201h1v1h-1zM6%201h1v1h-1zM11%201h1v1h-1zM0%202h1v1h-1zM6%202h1v1h-1zM11%202h1v1h-1zM0%203h1v1h-1zM6%203h1v1h-1zM11%203h1v1h-1zM0%204h1v1h-1zM6%204h1v1h-1zM11%204h1v1h-1zM0%205h1v1h-1zM6%205h6v1h-6zM0%206h1v1h-1zM6%206h1v1h-1zM9%206h1v1h-1zM11%206h1v1h-1zM0%207h1v1h-1zM6%207h1v1h-1zM9%207h1v1h-1zM11%207h1v1h-1zM0%208h8v1h-8zM9%208h1v1h-1zM11%208h1v1h-1zM0%209h1v1h-1zM7%209h1v1h-1zM9%209h1v1h-1zM11%209h1v1h-1zM0%2010h12v1h-12z%22/%3E%3Cpath%20opacity%3D%22.45%22%20d%3D%22M2%202h3v1h-3zM8%202h2v1h-2zM2%203h3v1h-3zM8%203h2v1h-2zM2%204h3v1h-3zM2%205h3v1h-3zM2%206h3v1h-3z%22/%3E%3C/svg%3E">
+<link rel="alternate" hreflang="en" href="index.html"><link rel="alternate" hreflang="pl" href="pl.html">
+<script>var j;;document.documentElement.classList.add('js')</script>
+<style>
+@font-face{font-family:'Pixtree Mono';src:url(pixtree-mono.woff2) format('woff2');font-weight:200 700;font-display:swap}
+:root{ --tlo:#111111;--panel:#181818;--karta:#1C1C1C;--przycisk:#232323;--linia:#2E2E2E;--krawedz:#3A3A3A;--krawedz2:#4A4A4A;--wylaczone:#2A2A2A;--pasek:#B0B0B0;--tekst:#DDDDDD;--przygaszony:#9A9A9A;--szary:#6A6A6A;--bialy:#FFFFFF;--przenies:#4DA6FF;--usun:#FF5F5F;--dodaj:#35E07F;--nazwa:#FF9D3B;--dane:#14D9C0;--s:1;--pad:clamp(20px,7vw,100px);--sek:clamp(64px,10vw,150px)}
+*{box-sizing:border-box}
+html{background:var(--tlo);color:var(--tekst);font:400 16px/1.5 'Pixtree Mono','Cascadia Mono',ui-monospace,Menlo,Consolas,monospace;font-variant-ligatures:none;-webkit-text-size-adjust:100%;scroll-padding-top:84px}
+body{margin:0;overflow-x:clip}
+h1,h2,h3,p,ul,ol{margin:0;padding:0}ul,ol{list-style:none}
+h1,h2,h3{color:var(--bialy);font-weight:700}
+a{color:inherit;text-decoration:none}
+:focus-visible{outline:2px solid var(--przenies);outline-offset:3px}
+svg{fill:currentColor;shape-rendering:crispEdges;flex:none;display:block}
+img{display:block;max-width:100%;height:auto;border:1px solid var(--krawedz);border-radius:4px;background:var(--panel)}
+.w{width:min(100% - 2*var(--pad),1240px);margin-inline:auto}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.skok{position:fixed;left:20px;top:-60px;z-index:60;background:var(--bialy);color:var(--tlo);padding:8px 16px;border-radius:3px}.skok:focus{top:14px}
+.cicho{color:var(--przygaszony)}
+section{padding-block:var(--sek)}
+
+/* Jedna zmienna --s (0..1) mówi, jak daleko przewinięto scenę. Ustawia ją skrypt na dole, bez skryptu jest 1.
+   .p bierze z niej swój kawałek od --a do --b i dostaje własny postęp --p. */
+.p{--p:clamp(0,(var(--s) - var(--a,0)) / (var(--b,1) - var(--a,0)),1)}
+
+nav{position:sticky;top:0;z-index:50;background:color-mix(in srgb,var(--tlo) 82%,transparent);backdrop-filter:blur(16px)}
+nav .w{display:flex;align-items:center;gap:36px;height:76px;font-size:15px;color:var(--przygaszony)}
+nav a{transition:color .18s}nav a:hover{color:var(--bialy)}
+.marka{display:flex;align-items:center;gap:12px;color:var(--bialy);font-weight:700;font-size:18px;margin-right:auto}
+.jezyk{display:flex;border:1px solid var(--krawedz);border-radius:3px}
+.jezyk>*{padding:8px 10px;line-height:22px;font-weight:400}.jezyk b{background:var(--krawedz);color:var(--bialy)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:12px;height:52px;padding:0 26px;border:1px solid var(--krawedz);border-radius:3px;background:var(--przycisk);color:var(--tekst);font-weight:600;white-space:nowrap;transition:background .18s,border-color .18s}
+.btn:hover{border-color:var(--przygaszony)}
+.btn.g{background:var(--bialy);border-color:var(--bialy);color:var(--tlo)}.btn.g:hover{background:var(--tekst);color:var(--tlo)}
+nav .btn{height:40px;padding:0 20px;font-size:15px}
+.btns{display:flex;flex-wrap:wrap;gap:16px}
+
+/* nagłówek jak gałąź w drzewie folderów */
+.tree{--max:100px;--miejsce:min(100vw - 2*var(--pad),1240px);--ind:.78em;position:relative;padding-left:var(--ind);font-size:min(var(--max),calc(var(--miejsce)*.97/var(--n)));line-height:1.02;letter-spacing:-.045em}
+.tree span{display:block;width:max-content}.tree span+span{margin-left:var(--ind)}
+.tree svg{position:absolute;left:0;top:.4em;width:.3em;height:.3em;color:var(--szary)}
+.tree::before,.tree::after{content:"";position:absolute;left:.14em;background:var(--krawedz2)}
+.tree::before{top:.74em;width:max(2px,.02em);height:.83em;transform-origin:0 0;scale:1 clamp(0,var(--s)*2.5,1)}
+.tree::after{top:1.56em;height:max(2px,.02em);width:calc(2*var(--ind) - .3em);transform-origin:0 0;scale:clamp(0,var(--s)*2.5 - 1,1) 1}
+.tree span{opacity:clamp(0,var(--s)*4,1);translate:0 calc((1 - clamp(0,var(--s)*2.2,1))*.5em)}
+.tree span+span{opacity:clamp(0,var(--s)*4 - 1.6,1);translate:calc((1 - clamp(0,var(--s)*2.2 - .9,1))*.9em) 0}
+
+.hero{position:relative;padding-block:clamp(40px,6vw,72px) var(--sek)}
+.hero .tekst>p{max-width:540px}
+.hero .lead{font-size:19px;line-height:31px;color:var(--przygaszony);margin-block:36px 40px}.lead b{color:var(--tekst);font-weight:600}
+.hero .btns+p{font-size:15px;margin-top:20px}
+.dysk{container-type:inline-size;max-width:500px;margin-top:72px;font-size:15px;font-weight:600}
+.dysk div{display:flex;align-items:center;gap:14px}.dysk div>:last-child{margin-left:auto}
+.seg{--z:min(8.4px,100cqw/59.5);display:block;height:22px;margin-block:10px;position:relative;width:calc(var(--z)*59.3);max-width:100%;overflow:hidden}
+.seg i{position:absolute;inset:0 auto 0 0;background:repeating-linear-gradient(90deg,var(--c) 0 calc(var(--z)*.72),transparent 0 var(--z));width:calc(var(--k)*var(--z))}
+.hero .okno{position:relative}
+.karta-planu{width:384px;max-width:calc(100% - var(--pad));background:var(--panel);border:1px solid var(--krawedz2);border-radius:4px;box-shadow:0 16px 48px #000000b3}
+.karta-planu>*{padding:14px 18px}.karta-planu li,.karta-planu .suma{display:flex;gap:16px;align-items:center;line-height:32px}
+.karta-planu li b,.karta-planu .suma b{margin-left:auto;color:var(--bialy);font-weight:600}
+.karta-planu ul{border-block:1px solid var(--linia);padding-block:10px;color:var(--przenies);font-weight:600}
+.karta-planu .btn{display:flex;height:44px;margin-top:12px;padding:0 12px}
+.kafel{display:grid;place-items:center;width:var(--w);height:var(--w);border:1px solid var(--krawedz);border-radius:3px;background:var(--karta)}
+@keyframes wjazd{from{opacity:0;transform:translateY(16px)}}
+@keyframes spad{from{opacity:0;transform:translateY(28px) rotate(20deg) scale(.6)}}
+@keyframes rosnie{from{width:0}}
+@media (min-width:1100px){
+  .hero{height:1000px;overflow:clip}
+  .hero .tree{--miejsce:calc(min(50vw,720px) - var(--pad) - 24px)}
+  .hero .tekst{width:min(calc(50% - 40px),540px)}
+  .hero .tekst>p{max-width:none}
+  .hero .okno{position:absolute;left:calc(50% + 4px);top:72px;width:1296px}.okno img{max-width:none}
+  .karta-planu{position:absolute;left:min(244px,50vw - 420px);top:476px}
+  .kafle .kafel{position:absolute}.kafle .kafel:nth-child(1){left:-60px;top:728px}.kafle .kafel:nth-child(2){left:60px;top:848px}.kafle .kafel:nth-child(3){left:-132px;top:848px}
+}
+@media (max-width:1099px){
+  .hero .okno{margin:56px 0 0 var(--pad);overflow:clip;padding-bottom:40px}.okno img{width:1000px;max-width:none}
+  .karta-planu{margin:-150px var(--pad) 0 0;position:relative}.kafle{display:none}
+}
+
+.zmiany .tree{--max:150px}
+.zmiany ul{display:flex;flex-wrap:wrap;gap:40px 20px;margin-top:clamp(56px,8vw,88px)}
+.zmiany li{flex:1 1 150px;margin-top:var(--y)}
+.zmiany b{display:block;color:var(--bialy);font-size:20px;margin-top:20px}.zmiany small{font-size:15px;color:var(--przygaszony)}
+@media (max-width:1099px){.zmiany li{margin-top:0}}
+
+/* przypięta scena: kopia, porównanie, dopiero potem usunięcie */
+.kopia{padding-block:var(--sek)}
+.kopia .tree{--max:clamp(44px,9.5vh,84px)}
+.kopia ol{position:relative;margin-top:clamp(24px,5vh,56px)}
+.krok{display:flex;align-items:center;gap:14px;background:var(--karta);border:1px solid var(--krawedz);border-radius:3px;padding:0 16px;height:clamp(76px,12vh,96px);opacity:clamp(0,var(--p)*3,1)}
+.krok b{display:block;color:var(--bialy);font-size:17px}.krok small{font-size:14px;color:var(--przygaszony);display:block}
+.krok.ok{border-color:var(--dodaj)}
+.tor{display:none}
+.kopia .koniec{margin-top:24px}
+@media (min-width:1180px){
+  .kopia ol{--l:clamp(104px,17vh,168px);--h:clamp(76px,12vh,96px);height:calc(3*var(--l));border-bottom:1px solid var(--linia)}
+  .tor{display:flex;flex-direction:column;justify-content:center;gap:10px;height:var(--l);border-top:1px solid var(--linia);color:var(--bialy);font-weight:700}
+  .tor .seg{width:96px;--z:8px;height:14px;margin:0}.tor .seg i:nth-child(3){left:calc(var(--od)*var(--z));width:calc(3*var(--z)*var(--ile))}
+  .krok{position:absolute;left:calc(var(--x)/12.4*1%);width:calc(var(--w)/12.4*1%);top:calc(var(--r)*var(--l) + (var(--l) - var(--h))/2);translate:0 calc((1 - var(--p))*-56px);rotate:calc((1 - var(--p))*5deg)}
+  .lin{position:absolute;background:var(--krawedz2);left:calc(var(--x)/12.4*1%)}
+  .lin.v{width:2px;height:calc(var(--l) - var(--h));top:calc(var(--r)*var(--l) + (var(--l) + var(--h))/2);transform-origin:0 0;scale:1 var(--p)}
+  .lin.h{height:2px;width:calc(var(--w)/12.4*1%);top:calc((var(--r) + .5)*var(--l) - 1px);transform-origin:0 0;scale:var(--p) 1}
+  .lin.w{height:calc(2*var(--l) - var(--h)/2);top:calc((var(--l) + var(--h))/2);transform-origin:0 100%}
+  .gdzie{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .kopia .koniec{margin-left:12.1%}
+}
+@media (max-width:1179px){
+  .lin{display:none}.krok{--a:0!important;--b:.45!important;margin-top:28px;position:relative;translate:0 calc((1 - var(--p))*24px)}
+  .krok+.krok::before,.lin+.krok::before{content:"";position:absolute;left:30px;bottom:calc(100% + 1px);width:2px;height:27px;background:var(--krawedz2);transform-origin:0 0;scale:1 var(--p)}
+  .krok .gdzie{margin-left:auto;align-self:start;margin-top:12px;color:var(--przygaszony);font-size:13px;white-space:nowrap}
+}
+@media (min-width:1180px) and (min-height:620px) and (prefers-reduced-motion:no-preference){
+  .js .kopia{height:330vh;padding:0}
+  .js .scena{position:sticky;top:76px;height:calc(100vh - 76px);display:flex;flex-direction:column;justify-content:center}
+}
+
+.karty h2{font-size:clamp(25px,6.6vw,80px);line-height:1.08;letter-spacing:-.045em}
+.karty h2 span{display:block;opacity:clamp(0,var(--s)*4,1);translate:0 calc((1 - clamp(0,var(--s)*2.2,1))*.5em)}.karty h2 span+span{opacity:clamp(0,var(--s)*4 - 1.6,1);translate:0 calc((1 - clamp(0,var(--s)*2.2 - .9,1))*.5em)}
+.karty h3{font-size:20px;line-height:28px;white-space:pre-line}
+.karty figure{margin:0;opacity:clamp(0,var(--s)*3,1);translate:0 calc((1 - var(--s))*90px);rotate:calc((1 - var(--s))*var(--o))}
+.karty .siatka{display:grid;gap:56px;margin-top:clamp(48px,7vw,110px)}
+.karty figcaption p{color:var(--przygaszony);margin-top:10px}.karty figcaption{margin-bottom:20px}
+@media (min-width:1100px){
+  .karty h2{text-align:left;width:max-content;max-width:100%;margin-inline:auto}
+  .karty .siatka{grid-template-columns:392px 1fr;column-gap:64px;row-gap:48px}
+  .karty figure:nth-child(1){grid-row:1/3}
+}
+@media (min-width:1360px){
+  .karty figure:nth-child(2){display:grid;grid-template-columns:minmax(0,439px) 1fr;gap:32px}.karty figure:nth-child(2) figcaption{order:2}
+  .karty figure:nth-child(3){display:grid;grid-template-columns:1fr minmax(0,480px);gap:32px;align-items:center}
+}
+
+.zasada{font-weight:700;font-size:clamp(28px,4.3vw,62px);line-height:1.26;letter-spacing:-.042em;color:var(--szary)}
+.zasada b{color:color-mix(in srgb,var(--bialy) calc(var(--p)*100%),var(--szary))}
+.agenci h3{margin:clamp(48px,6vw,80px) 0 14px;font-size:16px}
+.agenci pre{margin:0;display:flex;gap:22px;align-items:center;background:var(--panel);border:1px solid var(--krawedz);border-radius:3px;padding:20px 24px;color:var(--przygaszony);font:inherit}
+.agenci code{font:inherit;font-size:clamp(14px,1.3vw,18px);color:var(--tekst);user-select:all;white-space:pre-wrap;overflow-wrap:anywhere}
+.agenci pre+p{margin-top:20px;font-size:15px}
+
+/* pomiary: paski rosną w tym samym tempie, więc krótszy czas kończy pierwszy */
+.pomiary>div+div{margin-top:clamp(96px,11vw,160px)}
+.naglowek{text-align:right;color:var(--dodaj);font-weight:600;font-size:15px;margin:clamp(40px,6vw,72px) 0 20px}
+.grupa{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;margin-bottom:52px}
+.grupa h3{font-size:20px;line-height:28px}.grupa small{display:block;font-size:15px;font-weight:400;color:var(--przygaszony);line-height:28px}
+.grupa li{--z:8px;--t:calc(var(--s)*1.2);display:grid;grid-template-columns:130px auto 1fr auto;align-items:center;height:52px;color:var(--przygaszony)}
+.grupa li.my{color:var(--bialy);font-weight:700}
+.grupa li i{height:30px;width:min(calc(var(--k)*var(--z)),calc(var(--t)*62*var(--z)));background:repeating-linear-gradient(90deg,var(--szary) 0 calc(var(--z)*.75),transparent 0 var(--z))}
+.grupa li.my i{background-image:repeating-linear-gradient(90deg,var(--dodaj) 0 calc(var(--z)*.75),transparent 0 var(--z))}
+.czas{margin-left:12px;white-space:nowrap;opacity:clamp(0,(var(--t) - var(--v))*12,1)}
+.grupa li b{--q:clamp(0,(var(--t) - var(--v) - .05)*9,1);font-size:44px;line-height:52px;letter-spacing:-2px;color:var(--dodaj);opacity:var(--q);scale:calc(.5 + var(--q)*.5);transform-origin:100% 50%}
+.uwaga{font-size:14px;color:var(--przygaszony)}
+@media (min-width:1000px){.grupa{grid-template-columns:280px 1fr}.uwaga{margin-left:430px}}
+@media (min-width:700px) and (max-width:1249px){.grupa li{--z:5px}}
+@media (max-width:699px){
+  .grupa li{--z:4px;grid-template-columns:auto 1fr auto;height:auto;padding-block:8px}.grupa li>span:first-child{grid-column:1/3}.grupa li i{grid-area:2/1}.grupa li b{grid-area:1/3}.grupa li .czas{grid-area:2/2/auto/4}.grupa li i{height:24px}
+  .grupa li b{font-size:30px;line-height:24px}.naglowek{margin-bottom:0}
+}
+
+/* 1628 kwadratów w jednym elemencie; wypełniają się jak czytany tekst */
+.proby{--c:103;--z:12px;position:relative;margin-block:clamp(40px,6vw,80px) 24px;width:calc(var(--c)*var(--z));height:calc(round(up,1628/var(--c),1)*var(--z))}
+.proby::before,.proby::after{content:"";position:absolute;inset:0;--ile:1628;--rz:round(down,var(--ile)/var(--c),1);--re:calc((var(--ile) - var(--rz)*var(--c))*var(--z));
+  background:linear-gradient(var(--tlo) 2px,transparent 0) 0 0/var(--z) var(--z),linear-gradient(90deg,var(--tlo) 2px,transparent 0) 0 0/var(--z) var(--z),var(--wylaczone);
+  clip-path:polygon(0 0,100% 0,100% calc(var(--rz)*var(--z)),var(--re) calc(var(--rz)*var(--z)),var(--re) calc((var(--rz) + 1)*var(--z)),0 calc((var(--rz) + 1)*var(--z)))}
+.proby::after{--ile:round(down,var(--s)*1628,1);background-color:var(--dodaj)}
+@media (max-width:1439px){.proby{--c:80}}@media (max-width:1119px){.proby{--c:50}}@media (max-width:699px){.proby{--c:40;--z:8px}}
+.pomiary .duzy{font-size:18px}.pomiary .stopka-pom{margin-top:28px}
+
+.final{padding-bottom:0}.final .tree{--max:112px}.final .btns{margin-top:64px}
+.mapa{position:relative;height:440px;margin-top:clamp(64px,8vw,110px)}
+.mapa i{position:absolute;left:var(--x);top:var(--y);width:calc(var(--w) - 1px);height:calc(var(--h) - 1px);background:linear-gradient(var(--c1),var(--c2));font-style:normal;opacity:clamp(0,var(--p)*2,1);scale:calc(.6 + var(--p)*.4)}
+.mapa span{position:absolute;left:8px;top:8px;padding:2px 8px;background:#111111cc;color:var(--bialy);font-size:15px;font-weight:600;line-height:22px}
+@media (max-width:699px){.mapa i{left:var(--mx);top:var(--my);width:calc(var(--mw) - 1px);height:calc(var(--mh) - 1px)}.mapa span{font-size:12px;padding:0 5px;left:4px;top:4px}}
+footer .w{display:flex;flex-wrap:wrap;gap:12px 32px;padding-block:32px;font-size:15px;color:var(--przygaszony)}footer a:hover{color:var(--bialy)}
+footer .marka{font-size:15px;font-weight:400;color:inherit}
+@media (max-width:899px){nav .tn{display:none}nav .w{gap:16px;height:64px}}
+@media (max-width:420px){.hero .btn,.final .btn{width:100%}}
+
+@media (prefers-reduced-motion:no-preference){
+  html{scroll-behavior:smooth}
+  .hero .tekst>*,.hero .okno>img{animation:wjazd .8s cubic-bezier(.2,.7,.2,1) both}
+  .hero .tekst>:nth-child(2){animation-delay:.09s}.hero .tekst>:nth-child(3){animation-delay:.18s}.hero .tekst>:nth-child(n+4){animation-delay:.27s}.hero .okno>img{animation-delay:.15s}
+  .hero .kafel,.karta-planu{animation:spad .9s cubic-bezier(.2,.7,.2,1) .5s both}.hero .kafel:nth-child(2){animation-delay:.62s}.hero .kafel:nth-child(3){animation-delay:.74s}
+  .karta-planu{animation-name:wjazd}
+  .dysk .seg i{animation:rosnie 1.1s cubic-bezier(.3,.7,.2,1) .5s both}
+  .js .zmiany .kafel{opacity:0;translate:0 -2.4em;rotate:24deg;transition:translate .55s cubic-bezier(.3,1.35,.5,1),rotate .55s cubic-bezier(.3,1.2,.5,1),opacity .15s linear;transition-delay:calc(var(--i)*80ms)}
+  .js .zmiany .jest .kafel{opacity:1;translate:none;rotate:none}
+}
+</style>
+</head>
+<body>
+<a class="skok" href="#tresc">Przejdź do treści</a>
+<nav><div class="w">
+  <a class="marka" href="#tresc"><svg viewBox="0 0 12 12" width="24" height="24" aria-hidden="true"><path d="M0 0h12v1h-12zM0 1h1v1h-1zM6 1h1v1h-1zM11 1h1v1h-1zM0 2h1v1h-1zM6 2h1v1h-1zM11 2h1v1h-1zM0 3h1v1h-1zM6 3h1v1h-1zM11 3h1v1h-1zM0 4h1v1h-1zM6 4h1v1h-1zM11 4h1v1h-1zM0 5h1v1h-1zM6 5h6v1h-6zM0 6h1v1h-1zM6 6h1v1h-1zM9 6h1v1h-1zM11 6h1v1h-1zM0 7h1v1h-1zM6 7h1v1h-1zM9 7h1v1h-1zM11 7h1v1h-1zM0 8h8v1h-8zM9 8h1v1h-1zM11 8h1v1h-1zM0 9h1v1h-1zM7 9h1v1h-1zM9 9h1v1h-1zM11 9h1v1h-1zM0 10h12v1h-12z"/><path opacity=".45" d="M2 2h3v1h-3zM8 2h2v1h-2zM2 3h3v1h-3zM8 3h2v1h-2zM2 4h3v1h-3zM2 5h3v1h-3zM2 6h3v1h-3z"/></svg>pixtree</a>
+  <a class="tn" href="#jak">Jak to działa</a><a class="tn" href="#agenci">Agenci</a><a class="tn" href="#pomiary">Pomiary</a><a class="tn" href="https://github.com/6sta3rs/Pixtree">GitHub</a>
+  <div class="jezyk" role="group" aria-label="Język"><a href="index.html" hreflang="en" lang="en" data-jezyk="en">EN</a><b aria-current="true">PL</b></div>
+  <a class="btn" href="https://github.com/6sta3rs/Pixtree/releases/latest">Pobierz</a>
+</div></nav>
+
+<main id="tresc">
+<header class="hero">
+  <div class="w"><div class="tekst">
+    <h1 class="tree start" data-s style="--n:8.75"><svg viewBox="0 0 9 9" width="9" height="9" aria-hidden="true"><path d="M0 0h9v1h-9zM0 1h1v1h-1zM8 1h1v1h-1zM0 2h1v1h-1zM8 2h1v1h-1zM0 3h1v1h-1zM8 3h1v1h-1zM0 4h1v1h-1zM2 4h5v1h-5zM8 4h1v1h-1zM0 5h1v1h-1zM8 5h1v1h-1zM0 6h1v1h-1zM8 6h1v1h-1zM0 7h1v1h-1zM8 7h1v1h-1zM0 8h9v1h-9z"/></svg><span>Co zajmuje</span> <span>tyle miejsca?</span></h1>
+    <p class="lead">Pixtree pokazuje, co zajmuje miejsce na dyskach, i pomaga zaplanować porządki. <b>Nic się nie rusza, dopóki nie klikniesz „Wykonaj plan”.</b></p>
+    <div class="btns"><a class="btn g" href="https://github.com/6sta3rs/Pixtree/releases/latest"><svg viewBox="0 0 16 16" width="24" height="24" aria-hidden="true"><path d="M1 5h14v1h-14zM0 6h1v1h-1zM15 6h1v1h-1zM0 7h1v1h-1zM15 7h1v1h-1zM0 8h1v1h-1zM12 8h2v1h-2zM15 8h1v1h-1zM0 9h1v1h-1zM12 9h2v1h-2zM15 9h1v1h-1zM0 10h1v1h-1zM15 10h1v1h-1zM1 11h14v1h-14z"/><path opacity=".45" d="M3 3h10v1h-10zM2 4h12v1h-12zM2 8h6v1h-6zM2 9h6v1h-6z"/></svg>Pobierz dla Windows</a><a class="btn" href="https://github.com/6sta3rs/Pixtree"><svg viewBox="0 0 12 12" width="18" height="18" aria-hidden="true"><path d="M3 2h1v1h-1zM8 2h1v1h-1zM2 3h2v1h-2zM8 3h2v1h-2zM1 4h2v1h-2zM9 4h2v1h-2zM0 5h2v1h-2zM10 5h2v1h-2zM0 6h2v1h-2zM10 6h2v1h-2zM1 7h2v1h-2zM9 7h2v1h-2zM2 8h2v1h-2zM8 8h2v1h-2zM3 9h1v1h-1zM8 9h1v1h-1z"/><path opacity=".45" d="M5 4h2v1h-2zM5 5h2v1h-2zM4 6h2v1h-2zM4 7h2v1h-2z"/></svg>Kod na GitHubie</a></div>
+    <p class="cicho">Windows 10 i 11, po polsku i po angielsku. Mac w planach.</p>
+    <div class="dysk" role="img" aria-label="Dysk DC-WAW-01, 2,0 TB. Wolne 212,0 GB, po planie 271,7 GB.">
+      <div><svg viewBox="0 0 16 16" width="24" height="24" aria-hidden="true"><path d="M1 5h14v1h-14zM0 6h1v1h-1zM15 6h1v1h-1zM0 7h1v1h-1zM15 7h1v1h-1zM0 8h1v1h-1zM12 8h2v1h-2zM15 8h1v1h-1zM0 9h1v1h-1zM12 9h2v1h-2zM15 9h1v1h-1zM0 10h1v1h-1zM15 10h1v1h-1zM1 11h14v1h-14z"/><path opacity=".45" d="M3 3h10v1h-10zM2 4h12v1h-12zM2 8h6v1h-6zM2 9h6v1h-6z"/></svg><span>DC-WAW-01</span><span class="cicho">2,0 TB</span></div>
+      <span class="seg"><i style="--k:60;--c:var(--wylaczone);animation:none"></i><i style="--k:54;--c:var(--przenies)"></i><i style="--k:52;--c:var(--pasek)"></i></span>
+      <div><span>wolne 212,0 GB</span><span style="color:var(--przenies)">po planie 271,7 GB</span></div>
+    </div>
+  </div></div>
+  <div class="okno">
+    <img src="img/treemapa.png" width="1296" height="810" alt="Okno Pixtree: drzewo folderów, a pod nim treemapa">
+    <div class="kafle" aria-hidden="true"><span class="kafel" style="--w:120px"><svg viewBox="0 0 12 12" width="48" height="48" aria-hidden="true"><path d="M0 3h12v1h-12zM0 4h12v1h-12zM0 5h12v1h-12zM0 6h12v1h-12zM0 7h12v1h-12zM0 8h12v1h-12zM0 9h12v1h-12z"/><path opacity=".45" d="M1 1h4v1h-4zM0 2h6v1h-6z"/></svg></span><span class="kafel" style="--w:72px"><svg viewBox="0 0 12 12" width="24" height="24" aria-hidden="true" style="color:#CFE02B"><path d="M0 1h12v1h-12zM0 2h1v1h-1zM11 2h1v1h-1zM0 3h12v1h-12zM1 4h1v1h-1zM10 4h1v1h-1zM1 5h1v1h-1zM4 5h4v1h-4zM10 5h1v1h-1zM1 6h1v1h-1zM10 6h1v1h-1zM1 7h1v1h-1zM10 7h1v1h-1zM1 8h10v1h-10z"/><path opacity=".45" d="M1 2h10v1h-10z"/></svg></span><span class="kafel" style="--w:72px"><svg viewBox="0 0 12 12" width="24" height="24" aria-hidden="true" style="color:#9466FF"><path d="M0 1h12v1h-12zM0 2h1v1h-1zM11 2h1v1h-1zM0 3h1v1h-1zM4 3h1v1h-1zM11 3h1v1h-1zM0 4h1v1h-1zM4 4h3v1h-3zM11 4h1v1h-1zM0 5h1v1h-1zM4 5h5v1h-5zM11 5h1v1h-1zM0 6h1v1h-1zM4 6h3v1h-3zM11 6h1v1h-1zM0 7h1v1h-1zM4 7h1v1h-1zM11 7h1v1h-1zM0 8h1v1h-1zM11 8h1v1h-1zM0 9h12v1h-12z"/></svg></span></div>
+    <div class="karta-planu" aria-hidden="true">
+      <div style="color:var(--bialy);font-weight:700">Plan: 2 zmiany</div>
+      <ul><li><svg viewBox="0 0 12 12" width="18" height="18" aria-hidden="true"><path d="M6 1h1v1h-1zM6 2h2v1h-2zM6 3h3v1h-3zM0 4h10v1h-10zM0 5h11v1h-11zM0 6h10v1h-10zM6 7h3v1h-3zM6 8h2v1h-2zM6 9h1v1h-1z"/></svg>srv-db-021<b>20,4 GB</b></li><li><svg viewBox="0 0 12 12" width="18" height="18" aria-hidden="true"><path d="M6 1h1v1h-1zM6 2h2v1h-2zM6 3h3v1h-3zM0 4h10v1h-10zM0 5h11v1h-11zM0 6h10v1h-10zM6 7h3v1h-3zM6 8h2v1h-2zM6 9h1v1h-1z"/></svg>srv-db-018<b>39,3 GB</b></li></ul>
+      <div><div class="suma">przenoszone<b>59,7 GB</b></div><small style="color:var(--dodaj);font-size:14px">pliki bez zmian, dopóki nie wykonasz</small><span class="btn g"><svg viewBox="0 0 12 12" width="18" height="18" aria-hidden="true"><path d="M9 2h2v1h-2zM8 3h2v1h-2zM7 4h2v1h-2zM1 5h1v1h-1zM6 5h2v1h-2zM1 6h2v1h-2zM5 6h2v1h-2zM2 7h4v1h-4zM3 8h2v1h-2z"/></svg>Sprawdź plan  Ctrl+P</span></div>
+    </div>
+  </div>
+</header>
+
+<section class="zmiany w" id="jak">
+  <h2 class="tree " data-s style="--n:7.65"><svg viewBox="0 0 9 9" width="9" height="9" aria-hidden="true"><path d="M0 0h9v1h-9zM0 1h1v1h-1zM8 1h1v1h-1zM0 2h1v1h-1zM8 2h1v1h-1zM0 3h1v1h-1zM8 3h1v1h-1zM0 4h1v1h-1zM2 4h5v1h-5zM8 4h1v1h-1zM0 5h1v1h-1zM8 5h1v1h-1zM0 6h1v1h-1zM8 6h1v1h-1zM0 7h1v1h-1zM8 7h1v1h-1zM0 8h9v1h-9z"/></svg><span>Pięć zmian.</span> <span>Jeden plan.</span></h2>
+  <ul data-s>
+    <li style="--i:0;--y:40px"><span class="kafel" style="--w:128px"><svg viewBox="0 0 12 12" width="60" height="60" aria-hidden="true" style="color:var(--przenies)"><path d="M6 1h1v1h-1zM6 2h2v1h-2zM6 3h3v1h-3zM0 4h10v1h-10zM0 5h11v1h-11zM0 6h10v1h-10zM6 7h3v1h-3zM6 8h2v1h-2zM6 9h1v1h-1z"/></svg></span><b>Przenieś</b><small>F6</small></li>
+    <li style="--i:1;--y:136px"><span class="kafel" style="--w:96px"><svg viewBox="0 0 12 12" width="36" height="36" aria-hidden="true" style="color:var(--przenies)"><path d="M2 1h7v1h-7zM2 2h1v1h-1zM8 2h1v1h-1zM2 3h1v1h-1zM4 3h6v1h-6zM2 4h1v1h-1zM4 4h1v1h-1zM9 4h1v1h-1zM2 5h1v1h-1zM4 5h1v1h-1zM9 5h1v1h-1zM2 6h1v1h-1zM4 6h1v1h-1zM9 6h1v1h-1zM2 7h3v1h-3zM9 7h1v1h-1zM4 8h1v1h-1zM9 8h1v1h-1zM4 9h6v1h-6z"/><path opacity=".45" d="M6 5h2v1h-2zM6 7h2v1h-2z"/></svg></span><b>Kopiuj do</b><small>prawy przycisk</small></li>
+    <li style="--i:2;--y:0px"><span class="kafel" style="--w:112px"><svg viewBox="0 0 16 16" width="64" height="64" aria-hidden="true" style="color:var(--nazwa)"><path d="M9 1h2v1h-2zM12 1h2v1h-2zM11 2h1v1h-1zM11 3h1v1h-1zM0 4h9v1h-9zM11 4h1v1h-1zM14 4h2v1h-2zM0 5h1v1h-1zM11 5h1v1h-1zM15 5h1v1h-1zM0 6h1v1h-1zM3 6h2v1h-2zM11 6h1v1h-1zM15 6h1v1h-1zM0 7h1v1h-1zM2 7h1v1h-1zM5 7h1v1h-1zM11 7h1v1h-1zM15 7h1v1h-1zM0 8h1v1h-1zM2 8h4v1h-4zM11 8h1v1h-1zM15 8h1v1h-1zM0 9h1v1h-1zM2 9h1v1h-1zM5 9h1v1h-1zM11 9h1v1h-1zM15 9h1v1h-1zM0 10h1v1h-1zM11 10h1v1h-1zM15 10h1v1h-1zM0 11h9v1h-9zM11 11h1v1h-1zM14 11h2v1h-2zM11 12h1v1h-1zM11 13h1v1h-1zM9 14h2v1h-2zM12 14h2v1h-2z"/></svg></span><b>Zmień nazwę</b><small>F2</small></li>
+    <li style="--i:3;--y:104px"><span class="kafel" style="--w:96px"><svg viewBox="0 0 12 12" width="36" height="36" aria-hidden="true" style="color:var(--dodaj)"><path d="M5 1h2v1h-2zM5 2h2v1h-2zM5 3h2v1h-2zM5 4h2v1h-2zM1 5h10v1h-10zM1 6h10v1h-10zM5 7h2v1h-2zM5 8h2v1h-2zM5 9h2v1h-2zM5 10h2v1h-2z"/></svg></span><b>Nowy folder</b><small>Ctrl+N</small></li>
+    <li style="--i:4;--y:24px"><span class="kafel" style="--w:128px"><svg viewBox="0 0 12 12" width="60" height="60" aria-hidden="true" style="color:var(--usun)"><path d="M4 0h4v1h-4zM1 1h10v1h-10zM2 3h8v1h-8zM2 4h1v1h-1zM4 4h1v1h-1zM7 4h1v1h-1zM9 4h1v1h-1zM2 5h1v1h-1zM4 5h1v1h-1zM7 5h1v1h-1zM9 5h1v1h-1zM2 6h1v1h-1zM4 6h1v1h-1zM7 6h1v1h-1zM9 6h1v1h-1zM2 7h1v1h-1zM4 7h1v1h-1zM7 7h1v1h-1zM9 7h1v1h-1zM2 8h1v1h-1zM9 8h1v1h-1zM2 9h8v1h-8z"/></svg></span><b>Usuń</b><small>P</small></li>
+  </ul>
+</section>
+
+<section class="kopia" data-s="pin"><div class="scena w">
+  <h2 class="tree " data-s style="--n:13.15"><svg viewBox="0 0 9 9" width="9" height="9" aria-hidden="true"><path d="M0 0h9v1h-9zM0 1h1v1h-1zM8 1h1v1h-1zM0 2h1v1h-1zM8 2h1v1h-1zM0 3h1v1h-1zM8 3h1v1h-1zM0 4h1v1h-1zM2 4h5v1h-5zM8 4h1v1h-1zM0 5h1v1h-1zM8 5h1v1h-1zM0 6h1v1h-1zM8 6h1v1h-1zM0 7h1v1h-1zM8 7h1v1h-1zM0 8h9v1h-9z"/></svg><span>Najpierw kopia.</span> <span>Potem znika oryginał.</span></h2>
+  <ol>
+    <li class="tor" aria-hidden="true">Ty</li>
+    <li class="tor" aria-hidden="true">Dysk D:<span class="seg"><i style="--k:12;--c:var(--wylaczone)"></i><i style="--k:4;--c:var(--pasek)"></i><i class="p" style="--a:.16;--b:.3;--od:4;--ile:var(--p);--c:var(--przenies)"></i></span></li>
+    <li class="tor" aria-hidden="true">Dysk C:<span class="seg"><i style="--k:12;--c:var(--wylaczone)"></i><i style="--k:6;--c:var(--pasek)"></i><i class="p" style="--a:.7;--b:.77;--od:6;--ile:(1 - var(--p));--c:var(--przenies)"></i></span></li>
+    <li class="krok p" data-s="krok" style="--x:150;--w:294;--r:0;--a:0;--b:.07"><svg viewBox="0 0 12 12" width="30" height="30" aria-hidden="true" style="color:var(--przenies)"><path d="M6 1h1v1h-1zM6 2h2v1h-2zM6 3h3v1h-3zM0 4h10v1h-10zM0 5h11v1h-11zM0 6h10v1h-10zM6 7h3v1h-3zM6 8h2v1h-2zM6 9h1v1h-1z"/></svg><span><b>Wykonaj plan</b><small>srv-db-021 na dysk D:</small></span><span class="gdzie">Ty</span></li>
+    <li class="lin v p" aria-hidden="true" style="--x:281;--r:0;--a:.1;--b:.16"></li>
+    <li class="krok p" data-s="krok" style="--x:150;--w:264;--r:1;--a:.16;--b:.25"><svg viewBox="0 0 12 12" width="30" height="30" aria-hidden="true"><path d="M2 1h7v1h-7zM2 2h1v1h-1zM8 2h1v1h-1zM2 3h1v1h-1zM4 3h6v1h-6zM2 4h1v1h-1zM4 4h1v1h-1zM9 4h1v1h-1zM2 5h1v1h-1zM4 5h1v1h-1zM9 5h1v1h-1zM2 6h1v1h-1zM4 6h1v1h-1zM9 6h1v1h-1zM2 7h3v1h-3zM9 7h1v1h-1zM4 8h1v1h-1zM9 8h1v1h-1zM4 9h6v1h-6z"/><path opacity=".45" d="M6 5h2v1h-2zM6 7h2v1h-2z"/></svg><span><b>Kopia</b><small>nazwa tymczasowa</small></span><span class="gdzie">Dysk D:</span></li>
+    <li class="lin h p" aria-hidden="true" style="--x:414;--w:30;--r:1;--a:.3;--b:.34"></li>
+    <li class="krok p" data-s="krok" style="--x:444;--w:264;--r:1;--a:.34;--b:.43"><svg viewBox="0 0 12 12" width="30" height="30" aria-hidden="true"><path d="M2 1h5v1h-5zM1 2h1v1h-1zM7 2h1v1h-1zM1 3h1v1h-1zM7 3h1v1h-1zM1 4h1v1h-1zM7 4h1v1h-1zM1 5h1v1h-1zM7 5h1v1h-1zM2 6h5v1h-5zM6 7h2v1h-2zM7 8h2v1h-2zM8 9h2v1h-2z"/><path opacity=".45" d="M3 3h1v1h-1z"/></svg><span><b>Porównanie</b><small>kopia z oryginałem</small></span><span class="gdzie">Dysk D:</span></li>
+    <li class="lin h p" aria-hidden="true" style="--x:708;--w:30;--r:1;--a:.48;--b:.52"></li>
+    <li class="krok p" data-s="krok" style="--x:738;--w:264;--r:1;--a:.52;--b:.61"><svg viewBox="0 0 12 12" width="30" height="30" aria-hidden="true" style="color:var(--dodaj)"><path d="M9 2h2v1h-2zM8 3h2v1h-2zM7 4h2v1h-2zM1 5h1v1h-1zM6 5h2v1h-2zM1 6h2v1h-2zM5 6h2v1h-2zM2 7h4v1h-4zM3 8h2v1h-2z"/></svg><span><b>Gotowa kopia</b><small>nazwa docelowa</small></span><span class="gdzie">Dysk D:</span></li>
+    <li class="lin v p" aria-hidden="true" style="--x:869;--r:1;--a:.64;--b:.68"></li>
+    <li class="krok p" data-s="krok" style="--x:738;--w:264;--r:2;--a:.68;--b:.77"><svg viewBox="0 0 12 12" width="30" height="30" aria-hidden="true" style="color:var(--usun)"><path d="M4 0h4v1h-4zM1 1h10v1h-10zM2 3h8v1h-8zM2 4h1v1h-1zM4 4h1v1h-1zM7 4h1v1h-1zM9 4h1v1h-1zM2 5h1v1h-1zM4 5h1v1h-1zM7 5h1v1h-1zM9 5h1v1h-1zM2 6h1v1h-1zM4 6h1v1h-1zM7 6h1v1h-1zM9 6h1v1h-1zM2 7h1v1h-1zM4 7h1v1h-1zM7 7h1v1h-1zM9 7h1v1h-1zM2 8h1v1h-1zM9 8h1v1h-1zM2 9h8v1h-8z"/></svg><span><b>Oryginał</b><small>dopiero teraz znika</small></span><span class="gdzie">Dysk C:</span></li>
+    <li class="lin h p" aria-hidden="true" style="--x:1002;--w:126;--r:2;--a:.79;--b:.83"></li>
+    <li class="lin v w p" aria-hidden="true" style="--x:1127;--r:0;--a:.83;--b:.88"></li>
+    <li class="krok ok p" data-s="krok" style="--x:976;--w:264;--r:0;--a:.88;--b:.95"><svg viewBox="0 0 12 12" width="30" height="30" aria-hidden="true" style="color:var(--dodaj)"><path d="M3 1h1v1h-1zM2 2h2v1h-2zM1 3h8v1h-8zM2 4h2v1h-2zM9 4h1v1h-1zM3 5h1v1h-1zM10 5h1v1h-1zM10 6h1v1h-1zM10 7h1v1h-1zM9 8h1v1h-1zM3 9h6v1h-6z"/></svg><span><b>Gotowe</b><small>Ctrl+Z cofa zmianę</small></span><span class="gdzie">Ty</span></li>
+  </ol>
+  <p class="koniec cicho">Gdy kopia różni się od oryginału, oryginał zostaje, a niepełna kopia znika.</p>
+</div></section>
+
+<section class="karty w">
+  <h2 data-s><span>Problem ma kartę.</span> <span>Karta ma rozwiązanie.</span></h2>
+  <div class="siatka">
+    <figure data-s style="--o:-4deg"><figcaption><h3>Jeden problem nie
+zatrzymuje reszty planu.</h3></figcaption><img loading="lazy" src="img/problemy.png" width="392" height="503" alt="Trzy problemy w planie, każdy z przyciskami rozwiązań"></figure>
+    <figure data-s style="--o:3deg"><figcaption><h3>Zapytaj AI o folder.</h3><p>Propozycję dodajesz do planu jednym kliknięciem. Możesz ją też odrzucić.</p></figcaption><img loading="lazy" src="img/ai.png" width="439" height="424" alt="Czat z AI: propozycja przeniesienia trzech kopii zapasowych, przyciski Dodaj do planu i Odrzuć"></figure>
+    <figure data-s style="--o:-3deg"><figcaption><h3>Spakuj to, co zostaje.</h3><p>.pxt to zwykły tar i zstd.</p></figcaption><img loading="lazy" src="img/kompresja.png" width="480" height="154" alt="Wynik kompresji: 158,3 MB zmniejszone do 23,9 MB"></figure>
+  </div>
+</section>
+
+<section class="agenci w" id="agenci">
+  <h2 class="zasada" data-s>Agent może <b class="p" style="--a:0.00;--b:0.24">czytać skan</b> i <b class="p" style="--a:0.19;--b:0.43">proponować zmiany.</b> <b class="p" style="--a:0.38;--b:0.62">Niczego nie usuwa, nie przenosi</b> i <b class="p" style="--a:0.57;--b:0.81">nie uruchamia planu.</b> O każdej propozycji <b class="p" style="--a:0.76;--b:1.00">decydujesz Ty.</b></h2>
+  <h3>Podłącz Claude Code</h3>
+  <pre><svg viewBox="0 0 12 12" width="24" height="24" aria-hidden="true"><path d="M0 1h12v1h-12zM0 2h1v1h-1zM11 2h1v1h-1zM0 3h1v1h-1zM2 3h1v1h-1zM11 3h1v1h-1zM0 4h1v1h-1zM3 4h1v1h-1zM11 4h1v1h-1zM0 5h1v1h-1zM4 5h1v1h-1zM11 5h1v1h-1zM0 6h1v1h-1zM3 6h1v1h-1zM11 6h1v1h-1zM0 7h1v1h-1zM2 7h1v1h-1zM11 7h1v1h-1zM0 8h1v1h-1zM11 8h1v1h-1zM0 9h12v1h-12z"/><path opacity=".45" d="M5 7h4v1h-4z"/></svg><code>claude mcp add --scope user pixtree -- C:\Programy\pixtree\pixtree-cli.exe mcp</code></pre>
+  <p class="cicho">Działa też z Codexem i innymi programami z MCP. Agent widzi nazwy i rozmiary plików, ale nie ich zawartość.</p>
+</section>
+
+<section class="pomiary w" id="pomiary">
+  <div><h2 class="tree " data-s style="--n:10.40"><svg viewBox="0 0 9 9" width="9" height="9" aria-hidden="true"><path d="M0 0h9v1h-9zM0 1h1v1h-1zM8 1h1v1h-1zM0 2h1v1h-1zM8 2h1v1h-1zM0 3h1v1h-1zM8 3h1v1h-1zM0 4h1v1h-1zM2 4h5v1h-5zM8 4h1v1h-1zM0 5h1v1h-1zM8 5h1v1h-1zM0 6h1v1h-1zM8 6h1v1h-1zM0 7h1v1h-1zM8 7h1v1h-1zM0 8h9v1h-9z"/></svg><span>Przenosi szybciej</span> <span>niż Eksplorator.</span></h2>
+    <p class="naglowek" aria-hidden="true">Pixtree szybszy</p><div class="grupa" data-s><h3>SSD → USB<small>1200 małych plików</small></h3><ul><li style="--v:0.5216;--k:32" class=my><span>Pixtree</span><i></i><span class="czas">2,5 s</span></li><li style="--v:1.0000;--k:62"><span>Eksplorator</span><i></i><span class="czas">4,9 s</span><b><span class="sr">Pixtree szybszy </span>1,9×</b></li></ul></div><div class="grupa" data-s><h3>USB → SSD<small>1200 małych plików</small></h3><ul><li style="--v:0.3342;--k:21" class=my><span>Pixtree</span><i></i><span class="czas">7,9 s</span></li><li style="--v:1.0000;--k:62"><span>Eksplorator</span><i></i><span class="czas">23,5 s</span><b><span class="sr">Pixtree szybszy </span>3×</b></li></ul></div>
+    <p class="uwaga">Pixtree sprawdza przy tym każdą kopię. Przy jednym dużym pliku decyduje prędkość dysku.</p></div>
+  <div><h2 class="tree " data-s style="--n:10.95"><svg viewBox="0 0 9 9" width="9" height="9" aria-hidden="true"><path d="M0 0h9v1h-9zM0 1h1v1h-1zM8 1h1v1h-1zM0 2h1v1h-1zM8 2h1v1h-1zM0 3h1v1h-1zM8 3h1v1h-1zM0 4h1v1h-1zM2 4h5v1h-5zM8 4h1v1h-1zM0 5h1v1h-1zM8 5h1v1h-1zM0 6h1v1h-1zM8 6h1v1h-1zM0 7h1v1h-1zM8 7h1v1h-1zM0 8h9v1h-9z"/></svg><span>Pakuje szybciej</span> <span>niż ZIP i WinRAR.</span></h2>
+    <p class="naglowek" aria-hidden="true">Pixtree szybszy</p><div class="grupa" data-s><h3>Folder 313 MB<small>5788 plików</small></h3><ul><li style="--v:0.2586;--k:16" class=my><span>Pixtree</span><i></i><span class="czas">2,5 s</span></li><li style="--v:0.7175;--k:44"><span>WinRAR</span><i></i><span class="czas">6,9 s</span><b><span class="sr">Pixtree szybszy </span>2,8×</b></li><li style="--v:1.0000;--k:62"><span>ZIP w Windows</span><i></i><span class="czas">9,6 s</span><b><span class="sr">Pixtree szybszy </span>3,9×</b></li></ul></div>
+    <p class="uwaga">Archiwum: Pixtree 78 MB, WinRAR 82 MB, ZIP 101 MB. Pixtree od razu sprawdza gotowe archiwum.</p></div>
+  <div><h2 class="tree " data-s style="--n:12.05"><svg viewBox="0 0 9 9" width="9" height="9" aria-hidden="true"><path d="M0 0h9v1h-9zM0 1h1v1h-1zM8 1h1v1h-1zM0 2h1v1h-1zM8 2h1v1h-1zM0 3h1v1h-1zM8 3h1v1h-1zM0 4h1v1h-1zM2 4h5v1h-5zM8 4h1v1h-1zM0 5h1v1h-1zM8 5h1v1h-1zM0 6h1v1h-1zM8 6h1v1h-1zM0 7h1v1h-1zM8 7h1v1h-1zM0 8h9v1h-9z"/></svg><span>Szybki skan</span> <span>bez administratora.</span></h2>
+    <p class="naglowek" aria-hidden="true">Pixtree szybszy</p><div class="grupa" data-s><h3>Cały dysk C:<small>1,9 mln plików</small></h3><ul><li style="--v:0.6189;--k:38" class=my><span>Pixtree</span><i></i><span class="czas">5,8 s</span></li><li style="--v:0.8579;--k:53"><span>WizTree</span><i></i><span class="czas">8,0 s</span><b><span class="sr">Pixtree szybszy </span>1,4×</b></li><li style="--v:1.0000;--k:62"><span>WinDirStat</span><i></i><span class="czas">9,3 s</span><b><span class="sr">Pixtree szybszy </span>1,6×</b></li></ul></div><div class="grupa" data-s><h3>C:\Windows<small>144 754 pliki</small></h3><ul><li style="--v:0.6408;--k:40" class=my><span>Pixtree</span><i></i><span class="czas">0,91 s</span></li><li style="--v:0.8239;--k:51"><span>WinDirStat</span><i></i><span class="czas">1,17 s</span><b><span class="sr">Pixtree szybszy </span>1,3×</b></li><li style="--v:1.0000;--k:62"><span>WizTree</span><i></i><span class="czas">1,42 s</span><b><span class="sr">Pixtree szybszy </span>1,6×</b></li></ul></div>
+    <p class="uwaga">Bez uprawnień administratora, z zapisem do CSV. Pixtree z konsoli, pozostałe z oknem.</p></div>
+  <div><h2 class="tree " data-s style="--n:12.60"><svg viewBox="0 0 9 9" width="9" height="9" aria-hidden="true"><path d="M0 0h9v1h-9zM0 1h1v1h-1zM8 1h1v1h-1zM0 2h1v1h-1zM8 2h1v1h-1zM0 3h1v1h-1zM8 3h1v1h-1zM0 4h1v1h-1zM2 4h5v1h-5zM8 4h1v1h-1zM0 5h1v1h-1zM8 5h1v1h-1zM0 6h1v1h-1zM8 6h1v1h-1zM0 7h1v1h-1zM8 7h1v1h-1zM0 8h9v1h-9z"/></svg><span>1628 planów.</span> <span>0 zgubionych plików.</span></h2>
+    <div class="proby" data-s aria-hidden="true"></div>
+    <p class="duzy">Jeden kwadrat to jeden losowy plan: przenoszenie, zmiany nazw, usuwanie i cofanie.</p>
+    <p class="duzy cicho">W 46 z nich program został zabity w trakcie pracy.</p>
+    <p class="uwaga stopka-pom" style="margin-left:0">Wszystkie pomiary na jednym laptopie, 2 stycznia 2027. Czasy to mediany.</p></div>
+</section>
+
+<section class="final">
+  <div class="w"><h2 class="tree " data-s style="--n:10.15"><svg viewBox="0 0 9 9" width="9" height="9" aria-hidden="true"><path d="M0 0h9v1h-9zM0 1h1v1h-1zM8 1h1v1h-1zM0 2h1v1h-1zM8 2h1v1h-1zM0 3h1v1h-1zM8 3h1v1h-1zM0 4h1v1h-1zM2 4h5v1h-5zM8 4h1v1h-1zM0 5h1v1h-1zM8 5h1v1h-1zM0 6h1v1h-1zM8 6h1v1h-1zM0 7h1v1h-1zM8 7h1v1h-1zM0 8h9v1h-9z"/></svg><span>Odzyskaj miejsce.</span> <span>Bez zgadywania.</span></h2>
+    <div class="btns"><a class="btn g" href="https://github.com/6sta3rs/Pixtree/releases/latest"><svg viewBox="0 0 16 16" width="24" height="24" aria-hidden="true"><path d="M1 5h14v1h-14zM0 6h1v1h-1zM15 6h1v1h-1zM0 7h1v1h-1zM15 7h1v1h-1zM0 8h1v1h-1zM12 8h2v1h-2zM15 8h1v1h-1zM0 9h1v1h-1zM12 9h2v1h-2zM15 9h1v1h-1zM0 10h1v1h-1zM15 10h1v1h-1zM1 11h14v1h-14z"/><path opacity=".45" d="M3 3h10v1h-10zM2 4h12v1h-12zM2 8h6v1h-6zM2 9h6v1h-6z"/></svg>Pobierz dla Windows</a><a class="btn" href="https://github.com/6sta3rs/Pixtree"><svg viewBox="0 0 12 12" width="18" height="18" aria-hidden="true"><path d="M3 2h1v1h-1zM8 2h1v1h-1zM2 3h2v1h-2zM8 3h2v1h-2zM1 4h2v1h-2zM9 4h2v1h-2zM0 5h2v1h-2zM10 5h2v1h-2zM0 6h2v1h-2zM10 6h2v1h-2zM1 7h2v1h-2zM9 7h2v1h-2zM2 8h2v1h-2zM8 8h2v1h-2zM3 9h1v1h-1zM8 9h1v1h-1z"/><path opacity=".45" d="M5 4h2v1h-2zM5 5h2v1h-2zM4 6h2v1h-2zM4 7h2v1h-2z"/></svg>Kod na GitHubie</a></div></div>
+  <div class="mapa" data-s aria-hidden="true"><i class="p" style="--a:0.00;--b:0.40;--x:0.000%;--y:0px;--w:30.000%;--h:169px;--mx:0.000%;--my:0px;--mw:23.077%;--mh:220px;--c1:#A984FF;--c2:#7651CC"><span>wideo</span></i><i class="p" style="--a:0.02;--b:0.42;--x:0.000%;--y:169px;--w:11.250%;--h:271px;--mx:23.077%;--my:0px;--mw:36.923%;--mh:82px;--c1:#A984FF;--c2:#7651CC"></i><i class="p" style="--a:0.04;--b:0.44;--x:11.250%;--y:169px;--w:18.750%;--h:109px;--mx:23.077%;--my:82px;--mw:14.872%;--mh:138px;--c1:#A984FF;--c2:#7651CC"></i><i class="p" style="--a:0.07;--b:0.47;--x:11.250%;--y:278px;--w:12.500%;--h:162px;--mx:37.949%;--my:82px;--mw:22.051%;--mh:92px;--c1:#A984FF;--c2:#7651CC"></i><i class="p" style="--a:0.09;--b:0.49;--x:23.750%;--y:278px;--w:6.250%;--h:162px;--mx:37.949%;--my:174px;--mw:22.051%;--mh:46px;--c1:#A984FF;--c2:#7651CC"></i><i class="p" style="--a:0.11;--b:0.51;--x:30.000%;--y:0px;--w:20.000%;--h:196px;--mx:60.000%;--my:0px;--mw:40.000%;--mh:98px;--c1:#43E0CC;--c2:#10AD99"><span>dane</span></i><i class="p" style="--a:0.13;--b:0.53;--x:30.000%;--y:196px;--w:7.986%;--h:244px;--mx:60.000%;--my:98px;--mw:15.897%;--mh:122px;--c1:#43E0CC;--c2:#10AD99"></i><i class="p" style="--a:0.16;--b:0.56;--x:37.986%;--y:196px;--w:12.014%;--h:163px;--mx:75.897%;--my:98px;--mw:24.103%;--mh:81px;--c1:#43E0CC;--c2:#10AD99"></i><i class="p" style="--a:0.18;--b:0.58;--x:37.986%;--y:359px;--w:12.014%;--h:81px;--mx:75.897%;--my:179px;--mw:24.103%;--mh:41px;--c1:#43E0CC;--c2:#10AD99"></i><i class="p" style="--a:0.20;--b:0.60;--x:50.000%;--y:0px;--w:9.375%;--h:246px;--mx:0.000%;--my:220px;--mw:18.718%;--mh:123px;--c1:#FF70C6;--c2:#CC3D93"><span>obrazy</span></i><i class="p" style="--a:0.22;--b:0.62;--x:59.375%;--y:0px;--w:15.625%;--h:99px;--mx:18.718%;--my:220px;--mw:31.282%;--mh:49px;--c1:#FF70C6;--c2:#CC3D93"></i><i class="p" style="--a:0.24;--b:0.64;--x:59.375%;--y:99px;--w:5.208%;--h:147px;--mx:18.718%;--my:269px;--mw:10.513%;--mh:74px;--c1:#FF70C6;--c2:#CC3D93"></i><i class="p" style="--a:0.27;--b:0.67;--x:64.583%;--y:99px;--w:5.208%;--h:147px;--mx:29.231%;--my:269px;--mw:10.256%;--mh:74px;--c1:#FF70C6;--c2:#CC3D93"></i><i class="p" style="--a:0.29;--b:0.69;--x:69.792%;--y:99px;--w:5.208%;--h:147px;--mx:39.487%;--my:269px;--mw:10.513%;--mh:74px;--c1:#FF70C6;--c2:#CC3D93"></i><i class="p" style="--a:0.31;--b:0.71;--x:50.000%;--y:246px;--w:12.500%;--h:194px;--mx:0.000%;--my:343px;--mw:25.128%;--mh:97px;--c1:#FFAE63;--c2:#CC7B30"><span>programy</span></i><i class="p" style="--a:0.33;--b:0.73;--x:62.500%;--y:246px;--w:12.500%;--h:129px;--mx:25.128%;--my:343px;--mw:16.410%;--mh:97px;--c1:#FFAE63;--c2:#CC7B30"></i><i class="p" style="--a:0.36;--b:0.76;--x:62.500%;--y:375px;--w:12.500%;--h:65px;--mx:41.538%;--my:343px;--mw:8.462%;--mh:97px;--c1:#FFAE63;--c2:#CC7B30"></i><i class="p" style="--a:0.38;--b:0.78;--x:75.000%;--y:0px;--w:12.500%;--h:158px;--mx:50.000%;--my:220px;--mw:24.872%;--mh:79px;--c1:#D8E655;--c2:#A5B322"><span>archiwa</span></i><i class="p" style="--a:0.40;--b:0.80;--x:87.500%;--y:0px;--w:6.250%;--h:158px;--mx:74.872%;--my:220px;--mw:12.564%;--mh:79px;--c1:#D8E655;--c2:#A5B322"></i><i class="p" style="--a:0.42;--b:0.82;--x:93.750%;--y:0px;--w:6.250%;--h:158px;--mx:87.436%;--my:220px;--mw:12.564%;--mh:79px;--c1:#D8E655;--c2:#A5B322"></i><i class="p" style="--a:0.44;--b:0.84;--x:75.000%;--y:158px;--w:10.972%;--h:188px;--mx:50.000%;--my:299px;--mw:21.795%;--mh:94px;--c1:#64B0FF;--c2:#317DCC"><span>system</span></i><i class="p" style="--a:0.47;--b:0.87;--x:75.000%;--y:346px;--w:10.972%;--h:94px;--mx:50.000%;--my:393px;--mw:21.795%;--mh:47px;--c1:#64B0FF;--c2:#317DCC"></i><i class="p" style="--a:0.49;--b:0.89;--x:85.972%;--y:158px;--w:4.653%;--h:157px;--mx:71.795%;--my:299px;--mw:9.487%;--mh:78px;--c1:#FF8383;--c2:#CC5050"><span>kod</span></i><i class="p" style="--a:0.51;--b:0.91;--x:90.625%;--y:158px;--w:9.375%;--h:79px;--mx:81.282%;--my:299px;--mw:18.718%;--mh:39px;--c1:#FF8383;--c2:#CC5050"></i><i class="p" style="--a:0.53;--b:0.93;--x:90.625%;--y:237px;--w:9.375%;--h:78px;--mx:81.282%;--my:338px;--mw:18.718%;--mh:39px;--c1:#FF8383;--c2:#CC5050"></i><i class="p" style="--a:0.56;--b:0.96;--x:85.972%;--y:315px;--w:9.306%;--h:125px;--mx:71.795%;--my:377px;--mw:18.718%;--mh:63px;--c1:#D995FF;--c2:#A662CC"><span>dźwięk</span></i><i class="p" style="--a:0.58;--b:0.98;--x:95.278%;--y:315px;--w:4.722%;--h:125px;--mx:90.513%;--my:377px;--mw:9.487%;--mh:63px;--c1:#D995FF;--c2:#A662CC"></i></div>
+</section>
+</main>
+<footer><div class="w"><span class="marka"><svg viewBox="0 0 12 12" width="18" height="18" aria-hidden="true"><path d="M0 0h12v1h-12zM0 1h1v1h-1zM6 1h1v1h-1zM11 1h1v1h-1zM0 2h1v1h-1zM6 2h1v1h-1zM11 2h1v1h-1zM0 3h1v1h-1zM6 3h1v1h-1zM11 3h1v1h-1zM0 4h1v1h-1zM6 4h1v1h-1zM11 4h1v1h-1zM0 5h1v1h-1zM6 5h6v1h-6zM0 6h1v1h-1zM6 6h1v1h-1zM9 6h1v1h-1zM11 6h1v1h-1zM0 7h1v1h-1zM6 7h1v1h-1zM9 7h1v1h-1zM11 7h1v1h-1zM0 8h8v1h-8zM9 8h1v1h-1zM11 8h1v1h-1zM0 9h1v1h-1zM7 9h1v1h-1zM9 9h1v1h-1zM11 9h1v1h-1zM0 10h12v1h-12z"/><path opacity=".45" d="M2 2h3v1h-3zM8 2h2v1h-2zM2 3h3v1h-3zM8 3h2v1h-2zM2 4h3v1h-3zM2 5h3v1h-3zM2 6h3v1h-3z"/></svg>pixtree</span><a href="https://github.com/6sta3rs/Pixtree">GitHub</a><a href="https://github.com/6sta3rs/Pixtree#po-polsku">Dokumentacja</a><a href="https://github.com/6sta3rs/Pixtree/releases">Wydania</a><a href="https://github.com/6sta3rs/Pixtree/issues">Zgłoszenia</a></div></footer>
+
+<script>
+document.querySelectorAll('[data-jezyk]').forEach(a=>a.onclick=()=>{try{localStorage.jezyk=a.dataset.jezyk}catch(e){}});
+(()=>{
+  const sceny=[...document.querySelectorAll('[data-s]')].filter(e=>!e.closest('.start')),
+    spokoj=matchMedia('(prefers-reduced-motion:reduce)'),
+    przypnij=matchMedia('(min-width:1180px) and (min-height:620px) and (prefers-reduced-motion:no-preference)');
+  let czeka=0;
+  function rysuj(){
+    czeka=0;
+    const H=innerHeight, zostalo=document.documentElement.scrollHeight-H-scrollY;
+    sceny.map(e=>{
+      const r=e.getBoundingClientRect(), typ=e.dataset.s;
+      if(spokoj.matches) return 1;
+      if(przypnij.matches){ if(typ=='krok') return ''; if(typ=='pin') return -r.top/(r.height-H) }
+      // start, gdy góra sceny wchodzi od dołu ekranu; koniec na 38% wysokości albo na końcu strony
+      return (H*.94-r.top)/Math.max(1,H*.94-Math.max(H*.38,r.top-zostalo));
+    }).forEach((s,i)=>{
+      const e=sceny[i], v=s===''?'':Math.min(1,Math.max(0,s)).toFixed(4);
+      if(e._s!==v){ e._s=v; e.style.setProperty('--s',v) }
+      if(s>.3) e.classList.add('jest');
+    });
+  }
+  const popros=()=>{czeka||=requestAnimationFrame(rysuj)};
+  addEventListener('scroll',popros,{passive:true}); addEventListener('resize',popros); addEventListener('load',popros);
+  spokoj.addEventListener('change',popros); rysuj();
+})();
+</script>
+</body>
+</html>
