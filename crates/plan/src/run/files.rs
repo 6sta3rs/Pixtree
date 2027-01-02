@@ -1,8 +1,8 @@
 //! Zmiany nazw, usuwanie i sprzątanie po nieudanej kopii.
 use super::{
     bad,
-    list::{list, Ent, K},
-    why, Fail,
+    list::{each, list, Ent, K},
+    why, Fail, FILES,
 };
 use crate::{path::*, plan::exists, sys, Exec, Why};
 use px_core::trf;
@@ -10,7 +10,10 @@ use std::fs;
 use std::io;
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::{
+    atomic::{AtomicU32, Ordering::Relaxed},
+    Mutex,
+};
 use std::time::Duration;
 
 /// Krótkie ponawianie (antywirus i indeksowanie chwilowo trzymają świeże pliki).
@@ -91,9 +94,10 @@ pub(super) fn del_one(p: &Path, k: K) -> io::Result<()> {
     })
 }
 /// Usuwa dokładnie to, co jest w spisie (nic, co pojawiło się później). Zwraca pierwszy błąd.
+/// Pliki i dowiązania na kilku wątkach, foldery po nich i po kolei, od najgłębszych.
 pub(super) fn del_listed(root: &Path, l: &[Ent]) -> Option<String> {
-    let mut first = None;
-    for e in l.iter().rev() {
+    let first = Mutex::new(None);
+    let one = |e: &&Ent| {
         let p = e.at(root);
         let ok = match fs::symlink_metadata(&p) {
             Ok(m) if e.kind == K::File && (m.len(), m.last_write_time()) != (e.size, e.mtime) => Err(trf!(
@@ -105,10 +109,13 @@ pub(super) fn del_listed(root: &Path, l: &[Ent]) -> Option<String> {
             Err(x) => Err(why(&x, &p.to_string_lossy())),
         };
         if let Err(x) = ok {
-            first.get_or_insert(x);
+            first.lock().unwrap().get_or_insert(x);
         }
-    }
-    first
+        Ok(())
+    };
+    let (dirs, rest): (Vec<&Ent>, Vec<&Ent>) = l.iter().rev().partition(|e| e.kind == K::Dir);
+    let r = each(FILES, &rest, one).and_then(|_| each(1, &dirs, one));
+    first.into_inner().unwrap().or_else(|| r.err().and_then(Fail::text))
 }
 /// Usuwa wycofaną kopię według jej spisu; tekst, gdy zostało w niej coś, czego nie skopiowaliśmy.
 pub(super) fn unmade(part: &Path, copy: &[Ent]) -> Option<String> {
